@@ -21,6 +21,9 @@ var back: Texture2D               # package.png with the space around the badge 
 var badge := Rect2(0, 0, 320, 320)  # the badge's bounds in package.png
 var sheet: Texture2D = preload("res://art/arcade/ui/splash/wave_sheet.png")
 var view: Control
+# The astronaut's sounds (Z, 12 Dec): his hop up into the window from frame 8, his wave from frame 78
+# (tools/dev/gloaming_sounds.py splash). [frame, sound, played]
+var cues := [[8, "gt_splash_hop", false], [78, "gt_splash_wave", false]]
 
 
 func _ready() -> void:
@@ -43,7 +46,24 @@ func _process(delta: float) -> void:
 		finished.emit()
 		queue_free()
 		return
+	var f := int((t - FADE_IN) * FPS)
+	for cue in cues:
+		if not cue[2] and f >= int(cue[0]) and leaving < 0.0:
+			cue[2] = true
+			_play(str(cue[1]))
 	view.queue_redraw()
+
+
+func _play(sound: String) -> void:
+	var path := "res://audio/%s.wav" % sound
+	if not ResourceLoader.exists(path):
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = load(path)
+	p.bus = "Sounds" if AudioServer.get_bus_index("Sounds") >= 0 else "Master"
+	p.volume_db = -3.0
+	add_child(p)
+	p.play()
 
 
 func _input(event: InputEvent) -> void:
