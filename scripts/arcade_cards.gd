@@ -2895,18 +2895,25 @@ func _draw_hunt_story(felt: Rect2) -> void:
 	cv.draw_rect(felt, Color(0.04, 0.02, 0.08, 0.72))
 	var r := Rect2(felt.get_center() - Vector2(190, 74), Vector2(380, 148)).abs()
 	r.position = r.position.round()
-	host.panel(r)
+	# (Z: "can it have the art like the rest of the UI") the run record's gem-cornered frame, her picture in a
+	# gold rim, and her name on a plate cut from the button art
+	_af_frame(r, host.GOLD)
 	if sorrel_pic == null:
 		sorrel_pic = _texture("res://art/arcade/dealers/sorrel/portrait.png")
 	var pic: Texture2D = sorrel_pic
+	var pr := Rect2(r.position + Vector2(12, 12), Vector2(96, 96))
+	cv.draw_rect(pr.grow(2), Color("#080611"))
+	cv.draw_rect(pr.grow(1), Color(host.GOLD, 0.7))
+	cv.draw_rect(pr, Color("#2a1f45"))
 	if pic != null:
 		var cell := _portrait_cell("sorrel", str(HUNT_STORY_FACES[hunt_story]), clock - hunt_story_t)
-		cv.draw_texture_rect_region(pic, Rect2(r.position + Vector2(8, 10), Vector2(96, 96)), Rect2(cell * 128, Vector2(128, 128)))
-	host.txt_c(r.position.x + 56, r.position.y + 110, "SORREL", "micro", host.GOLD)
-	host.wrap(Vector2(r.position.x + 114, r.position.y + 14), r.size.x - 128, str(HUNT_STORY[hunt_story]), "label", host.INK, 13.0)
+		cv.draw_texture_rect_region(pic, pr, Rect2(cell * 128, Vector2(128, 128)))
+	TableButtons._part(cv, Vector2(pr.get_center().x - 36, pr.end.y + 6), int(TableButtons.ORIGINS[72]), 0, 72, 20)
+	host.txt_c(pr.get_center().x, pr.end.y + 7, "Sorrel", "label", host.GOLD)
+	host.wrap(Vector2(r.position.x + 122, r.position.y + 16), r.size.x - 136, str(HUNT_STORY[hunt_story]), "label", host.IVORY, 13.0)
 	for i in HUNT_STORY.size():
-		cv.draw_rect(Rect2(Vector2(r.position.x + 114 + i * 10, r.end.y - 14), Vector2(6, 2)), host.GOLD if i <= hunt_story else host.MUTED)
-	TableButtons.draw(host, clock, "hunt_story", Rect2(r.end.x - 108, r.end.y - 30, 100, 20), "Next" if hunt_story < HUNT_STORY.size() - 1 else "On to the Hunt", true)
+		cv.draw_rect(Rect2(Vector2(r.position.x + 122 + i * 10, r.end.y - 16), Vector2(6, 2)), host.GOLD if i <= hunt_story else host.MUTED)
+	TableButtons.draw(host, clock, "hunt_story", Rect2(r.end.x - 112, r.end.y - 32, 100, 20), "Next" if hunt_story < HUNT_STORY.size() - 1 else "On to the Hunt", true)
 
 
 # Which cell of a dealer's portrait sheet (128 x 128, same rows and timing as her table sheet) to show, t seconds
