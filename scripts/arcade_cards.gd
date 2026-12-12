@@ -198,6 +198,10 @@ const DECKS := {
 	"seelie": ["Seelie Deck", "No 2s or 3s, and every court card is gilded. You start with 8 gold, not 12.", "#ffe08a"],
 	"bones": ["Puck's Bones", "Every 2 to 6 of Spring and Summer is a die card. You know Redraw from the start.", "#9fe0b0"],
 	"hunt": ["Wild Hunt Deck", "The four Aces are wild. Every dealer comes with half again as much gold.", "#ff9a8a"],
+	# The full version's decks (12 Dec, the content plan; Claude's drafts), opened by further wins
+	"hollow": ["Hollow Deck", "Forty cards: no 2s, 3s or 4s. One more charm slot.", "#8fd0c8"],
+	"moon": ["Moon Deck", "No face cards, and eight Aces. The Moon Hare sits with you from the start.", "#c8d4f0"],
+	"changeling": ["Changeling Deck", "Each time a new dealer sits down, four of your cards change rank.", "#b0e070"],
 }
 const TALK := {
 	"sorrel": {"sit": ["First time at my table? Sit. I'll be gentle.", "Fairy gold spends like any other. For now."],
@@ -627,7 +631,7 @@ func hint() -> String:
 	if phase == "title":
 		return "CLICK, SPACE OR ENTER TO PLAY   ESC LEAVE"
 	if phase == "decks":
-		return "1-5 PICK A DECK   ARROWS OATH   ENTER PLAY   ESC LEAVE"
+		return "1-%d PICK A DECK   ARROWS OATH   ENTER PLAY   ESC LEAVE" % DECKS.size()
 	return "H HIT   S END TURN   D DOUBLE   P SPLIT   1-5 SPELLS   ESC LEAVE"
 
 
@@ -644,6 +648,8 @@ func _fresh_run() -> void:
 	patrons.clear()
 	if deck_id == "unseelie":
 		patrons.append("magpie")
+	if deck_id == "moon":
+		patrons.append("moonhare")
 	if deck_id == "bones":
 		spells.append("redraw")
 	wagers.clear()
@@ -681,6 +687,10 @@ func _build_deck() -> void:
 		for rank in range(1, 14):
 			if deck_id == "seelie" and rank in [2, 3]:
 				continue
+			if deck_id == "hollow" and rank in [2, 3, 4]:
+				continue
+			if deck_id == "moon" and rank >= 11:
+				continue
 			var c := _card(rank, suit)
 			match deck_id:
 				"fair":
@@ -697,6 +707,19 @@ func _build_deck() -> void:
 				"hunt":
 					if rank == 1: c["star"] = true
 			deck.append(c)
+	if deck_id == "moon":                # four more Aces: one more of each court
+		for suit in 4:
+			deck.append(_card(1, suit))
+
+
+# The Changeling Deck: as each new dealer sits down, four of your cards (not wild ones) turn to another rank, for good.
+func _changeling_shift() -> void:
+	var pool := deck.filter(func(c): return not bool(c["star"]) and not bool(c.get("name", false)))
+	for c in _some(pool, 4):
+		var r := int(c["rank"])
+		while r == int(c["rank"]):
+			r = 1 + _rand(13)
+		c["rank"] = r
 
 
 # How many runs have been won (each unlocks the next deck), and whether a deck is open yet.
@@ -967,8 +990,12 @@ func _begin_round() -> void:
 	for id in patrons:
 		_saw("patron/" + str(id))
 	host.sfx("gt_arrive", 1.0, -2.0)    # a new dealer sits down: a rush, a harp, a gong (10 Dec)
+	if deck_id == "changeling" and round_no > 1:
+		_changeling_shift()
 	_shuffle_shoe()                      # she shuffles and cuts a fresh shoe
 	_to_bet()
+	if deck_id == "changeling" and round_no > 1:
+		message = "The Changeling deck stirs: four of your cards have changed rank."
 	_talk("sit")
 
 
@@ -3654,7 +3681,7 @@ func _swap(i: int) -> void:
 
 # A charm is used at once: on one of five cards from your deck, or (a seal) on one of your spells.
 func _charm_slots() -> int:
-	return CHARM_SLOTS + _n("bowerbird")
+	return CHARM_SLOTS + _n("bowerbird") + (1 if deck_id == "hollow" else 0)
 
 
 func _held_used() -> int:
@@ -5562,6 +5589,9 @@ func key(code: int) -> void:
 	if phase == "decks" and code in [KEY_LEFT, KEY_RIGHT]:
 		_oath_step(-1 if code == KEY_LEFT else 1)
 		return
+	if phase == "decks" and code >= KEY_6 and code <= KEY_9:
+		_deck_pick(code - KEY_1)
+		return
 	match code:
 		KEY_H: _hit()
 		KEY_S: _stand()
@@ -7289,7 +7319,7 @@ func _draw_decks(felt: Rect2) -> void:
 			_draw_back(Rect2(at, Vector2(45, 63)), tint)
 		if not open:
 			host.txt_c(bc.x, bc.y - 6, "LOCKED", "micro", host.MUTED)
-		host.wrap(Vector2(r.position.x + 4, r.position.y + 80), w - 8, str(DECKS[id][0]) if open else "?", "micro", host.GOLD if open else host.MUTED, 9.0)
+		host.wrap(Vector2(r.position.x + 4, r.position.y + 80), w - 8, str(DECKS[id][0]).trim_suffix(" Deck") if open else "?", "micro", host.GOLD if open else host.MUTED, 9.0)
 		if int(host.best.get("cards_won_" + id, 0)) > 0:
 			_suit(1, Vector2(r.end.x - 7, r.position.y + 7), 4.0, Color("#f0cc60"))     # won with this deck
 		if not open:
