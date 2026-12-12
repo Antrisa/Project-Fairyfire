@@ -60,10 +60,53 @@ static func stamp(host, felt:Rect2, word:String, tint:Color, gold:int, clock:flo
     var rect:=Rect2(at-Vector2(0,10),Vector2(w,20))
     cv.draw_set_transform(Vector2.ZERO)
     draw(cv,at+Vector2(sw+dw/2,-10),dw-6,gold,clock,alpha,17 if compact else 48)
-    cv.draw_colored_polygon(host.cut_rect(rect,3),Color(GOLD,alpha))
-    cv.draw_colored_polygon(host.cut_rect(rect.grow(-1),2),Color(INK,alpha))
-    cv.draw_rect(Rect2(at+Vector2(sw,-6),Vector2(1,12)),Color("#9a7424",alpha))
+    _payout_frame(host, rect, sw, gold, alpha)      # (Z's Win Border pack, 12 Dec)
     host.txt(at+Vector2(6,-6),word,"micro",Color(tint,alpha))
-    cv.draw_set_transform(at+Vector2(sw,-9 if font=="strong" else -6),0.0,Vector2(fit,1))
-    host.txt(Vector2(8,0),txt,font,Color(GOLD,alpha))
+    # the number centred in the space right of the jewel (Z: "make sure the score is centered")
+    var tw:float=host.width(txt,font)*fit
+    var left:=sw+4.0
+    var right:=w-2.0
+    cv.draw_set_transform(at+Vector2(roundf(left+(right-left-tw)/2.0),-9 if font=="strong" else -6),0.0,Vector2(fit,1))
+    host.txt(Vector2.ZERO,txt,font,Color(GOLD,alpha))
     cv.draw_set_transform(Vector2.ZERO)
+
+
+# A beveled tab and a small jewel keyed to the existing flame tier.
+static func _payout_frame(host, rect:Rect2, label_w:float, gold:int, alpha:float) -> void:
+    var cv:CanvasItem = host.canvas
+    var p := rect.position
+    var w := rect.size.x
+    var tier := heat(gold)
+    var jewel:Color = [Color("#bf95ff"),Color("#ff7654"),Color("#60bcff"),Color("#e2faff")][tier]
+    var shade:Color = [Color("#694895"),Color("#9c3c32"),Color("#3563ab"),Color("#779ac1")][tier]
+    var tab := Color("#392458")
+    var bronze := Color("#b47c39")
+    for y in [3,16]:
+        cv.draw_rect(Rect2(p+Vector2(1,y),Vector2(1,1)),Color(INK,alpha))
+        cv.draw_rect(Rect2(p+Vector2(w-2,y),Vector2(1,1)),Color(INK,alpha))
+    cv.draw_rect(Rect2(p+Vector2(2,2),Vector2(w-4,16)),Color(INK,alpha))
+    for y in [1,18]:
+        cv.draw_rect(Rect2(p+Vector2(3,y),Vector2(w-6,1)),Color(INK,alpha))
+    cv.draw_rect(Rect2(p+Vector2(2,2),Vector2(label_w-2,16)),Color(tab,alpha))
+    cv.draw_rect(Rect2(p+Vector2(4,1),Vector2(label_w-4,1)),Color("#9563ba",alpha))
+    cv.draw_rect(Rect2(p+Vector2(4,18),Vector2(label_w-4,1)),Color("#694895",alpha))
+    cv.draw_rect(Rect2(p+Vector2(3,0),Vector2(w-6,1)),Color(GOLD,alpha))
+    cv.draw_rect(Rect2(p+Vector2(3,19),Vector2(w-6,1)),Color(bronze,alpha))
+    cv.draw_rect(Rect2(p+Vector2(label_w+2,1),Vector2(w-label_w-6,1)),Color(shade,alpha))
+    for i in 2:
+        var x := 0.0 if i==0 else w-1
+        var inward := 1.0 if i==0 else -1.0
+        cv.draw_rect(Rect2(p+Vector2(x,3),Vector2(1,14)),Color(GOLD,alpha))
+        cv.draw_rect(Rect2(p+Vector2(x+inward,4),Vector2(1,12)),Color(bronze,alpha))
+        for j in 4:
+            var u := x+inward*j
+            cv.draw_rect(Rect2(p+Vector2(u,3-j),Vector2(1,1)),Color("#fff0a2",alpha))
+            cv.draw_rect(Rect2(p+Vector2(u,16+j),Vector2(1,1)),Color(GOLD,alpha))
+    var center := p+Vector2(label_w,9)
+    cv.draw_rect(Rect2(center+Vector2(0,-8),Vector2(1,18)),Color("#d99c4e",alpha))
+    for i in range(-3,4):
+        var r := 3-absi(i)
+        cv.draw_rect(Rect2(center+Vector2(-r,i),Vector2(2*r+1,1)),Color("#21112e",alpha))
+        if r>0:
+            cv.draw_rect(Rect2(center+Vector2(1-r,i),Vector2(2*r-1,1)),Color(jewel if i<=0 else shade,alpha))
+    cv.draw_rect(Rect2(center+Vector2(0,-1),Vector2(1,2)),Color("#fff5cf",alpha))
