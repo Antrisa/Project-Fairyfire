@@ -20,6 +20,7 @@ var ask_yes: Callable           # ... and what Yes does
 var credits_page := 0
 var clock := 0.0
 var title_in := 0.0             # the main menu's fade in, 0..1
+var skip_intro := false         # back from a run: the title, settled, without the opening's long intro (Z, 12 Dec)
 
 
 func _init(h, m) -> void:
@@ -56,6 +57,14 @@ func update(delta: float) -> void:
 	clock += delta
 	var g = host.game
 	var op = g.opening if g != null and "opening" in g else null
+	if op != null and is_instance_valid(op) and skip_intro:
+		skip_intro = false
+		if float(op.time) < 20.75:
+			op.time = 20.75
+			op.get_node("Music").play(20.75)
+			op.paused = false
+	elif g != null and str(g.phase) != "title":
+		skip_intro = false
 	if op != null and is_instance_valid(op):
 		op.show_prompt = not title_menu()    # our menu takes the place of the opening's "click to play"
 		op.show_header = false               # (Z, 12 Dec: no cabinet bar along the top in the standalone)

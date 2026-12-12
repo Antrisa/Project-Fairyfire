@@ -22,75 +22,104 @@ const LOOP_FROM := {"gloaming_table_title": 18.03}
 
 var host = null                 # scripts/host.gd
 var on := true                  # M turns the music off and on (main.gd saves it)
-var player: AudioStreamPlayer
+var player: AudioStreamPlayer   # the one playing now (song_time reads it)
+var _players: Array = []        # two, so a song can cross-fade into itself at its loop, or into the next
+var _gain := [0.0, 0.0]         # each player's loudness, 0..1, moving toward _goal
+var _goal := [0.0, 0.0]
+var _cur := 0
 var _song := ""                 # the song playing ("" none)
-var _fading := false
 var _streams := {}
+
+const XFADE := 2.5              # seconds the opening's end and a change of song cross-fade over (Z, 12 Dec: "the loop is
+                                # harsh"). A song going round jumps to its loop point, as its file was cut for.
 
 
 func _ready() -> void:
-	player = AudioStreamPlayer.new()
-	player.bus = "Music"
-	add_child(player)
-	player.finished.connect(_on_finished)
+	for i in 2:
+		var p := AudioStreamPlayer.new()
+		p.bus = "Music"
+		add_child(p)
+		p.finished.connect(_on_finished.bind(i))
+		_players.append(p)
+	player = _players[0]
 
 
 func _process(delta: float) -> void:
 	var want := ""
+	var op_music: AudioStreamPlayer = _opening_music()
 	if on and host != null and host.open and host.game != null and host.game.has_method("music"):
 		want = str(host.game.music())
 		if want != "" and not _exists(want):
 			want = "gloaming_table_main"
 		if not _exists(want):
 			want = ""
-		if want == "" and _opening_done():
+		if want == "" and _opening_ending(op_music):
 			# the opening's score is 40 s long and doesn't go round, but its title does (Z, 12 Dec: "the music cut
-			# out"): when it ends, the title's song carries on from past its intro
+			# out"): as it ends, the title's song comes in under it, from past its intro, and the score fades away
 			want = "gloaming_table_title"
-	if want == _song and not _fading:
-		return
-	if _song != "" and player.playing:
-		_fading = true                   # the old song fades out first
-		player.volume_db -= (40.0 / FADE) * delta
-		if player.volume_db > _level(_song) - 40.0:
-			return
-		player.stop()
-	_fading = false
-	_song = ""
-	if want != "":
-		_start(want, float(LOOP_FROM.get(want, 0.0)) if _opening_done() else 0.0)
+	if op_music != null and op_music.playing and want != "":
+		op_music.volume_db -= (30.0 / XFADE) * delta
+	if want != _song:
+		_goal[_cur] = 0.0                # the old song fades out ...
+		if want != "":
+			var from := float(LOOP_FROM.get(want, 0.0)) if op_music != null else 0.0
+			_start(want, from, 1.0 / FADE if _song == "" else 0.0)
+		_song = want
+	for i in 2:
+		var p: AudioStreamPlayer = _players[i]
+		var rate: float = (1.0 / XFADE) if _goal[i] > _gain[i] else (1.0 / FADE)
+		_gain[i] = move_toward(float(_gain[i]), float(_goal[i]), rate * delta)
+		if p.playing:
+			p.volume_db = _level(_song if i == _cur else str(p.get_meta("song", ""))) + linear_to_db(maxf(float(_gain[i]), 0.0001))
+			if float(_gain[i]) <= 0.0 and float(_goal[i]) <= 0.0:
+				p.stop()
 
 
-# The opening scene is up on the title and its own score has played out.
-func _opening_done() -> bool:
-	var g = host.game if host != null else null
-	if g == null or str(g.phase) != "title" or not "opening" in g:
-		return false
-	var op = g.opening
-	if op == null or not is_instance_valid(op) or op.paused:
-		return false
-	return not op.get_node("Music").playing and float(op.time) > 20.75
-
-
-func _start(song: String, from: float = 0.0) -> void:
+# The new song starts on the other player and fades in while the one before fades out.
+func _start(song: String, from: float, _unused: float) -> void:
 	var stream := _stream(song)
 	if stream == null:
 		return
+	_goal[_cur] = 0.0
+	_cur = 1 - _cur
+	player = _players[_cur]
 	player.stream = stream
-	player.volume_db = _level(song)
-	_song = song
+	player.set_meta("song", song)
+	_gain[_cur] = 0.0
+	_goal[_cur] = 1.0
+	player.volume_db = -60.0
 	player.play(from)
 
 
-func _on_finished() -> void:
-	if _song == "":
-		return
-	player.play(float(LOOP_FROM.get(_song, 0.0)))     # straight round again (past an intro)
+# A song going round: straight on from its loop point (past an intro), on the same player.
+func _on_finished(i: int) -> void:
+	if i == _cur and _song != "":
+		(_players[i] as AudioStreamPlayer).play(float(LOOP_FROM.get(_song, 0.0)))
+
+
+# The opening scene's score, while the title is up (null otherwise).
+func _opening_music() -> AudioStreamPlayer:
+	var g = host.game if host != null else null
+	if g == null or str(g.phase) != "title" or not "opening" in g:
+		return null
+	var op = g.opening
+	if op == null or not is_instance_valid(op) or op.paused:
+		return null
+	return op.get_node("Music")
+
+
+# The score is in its last seconds, or over, with the title settled.
+func _opening_ending(m: AudioStreamPlayer) -> bool:
+	if m == null or float(m.get_parent().time) <= 20.75:
+		return false
+	if not m.playing:
+		return true
+	return m.stream != null and m.get_playback_position() >= m.stream.get_length() - XFADE
 
 
 # Where the song is, in seconds, as heard; -1 when that song isn't playing.
 func song_time(song: String) -> float:
-	if _song != song or _fading or not player.playing:
+	if _song != song or not player.playing:
 		return -1.0
 	return player.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
 

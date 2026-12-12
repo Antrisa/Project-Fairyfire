@@ -178,6 +178,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_left(_from_phase: String) -> void:
 	save_game()
 	_open_title()
+	menu.skip_intro = true               # the intro was seen at launch: straight to the settled title
 
 
 # ---------------------------------------------------------------- the save
