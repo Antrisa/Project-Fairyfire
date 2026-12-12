@@ -62,7 +62,7 @@ func stats(g, p: Rect2) -> void:
 		var k := 0 if cash < minimum else (1 if cash <= 2*minimum else (2 if cash < 6*minimum else 3))
 		var dx := roundf(2.7 * shake * sin(54.0 * shake))
 		var dy := -roundf(3.0 * shake * absf(cos(39.0 * shake)))
-		var pos := p.position + Vector2(59+dx,11+dy)
+		var pos := p.position + Vector2(56+dx,12+dy)   # (3 px in: it clipped the box edge. Z, 12 Dec)
 		cv.draw_texture_rect_region(BAG,Rect2(pos,Vector2(20,18)),Rect2(k*20,0,20,18))
 
 # These are display states only. The table reserves the next opponent when it opens.
