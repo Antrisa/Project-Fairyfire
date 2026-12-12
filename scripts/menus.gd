@@ -58,6 +58,7 @@ func update(delta: float) -> void:
 	var op = g.opening if g != null and "opening" in g else null
 	if op != null and is_instance_valid(op):
 		op.show_prompt = not title_menu()    # our menu takes the place of the opening's "click to play"
+		op.show_header = false               # (Z, 12 Dec: no cabinet bar along the top in the standalone)
 	title_in = move_toward(title_in, 1.0 if title_menu() else 0.0, delta * 3.0)
 
 
