@@ -158,7 +158,7 @@ const HUNT_BOSSES := [3, 6]
 const HUNT_PURSE := {"": 9, "mid": 16, "final": 30}     # in low bets
 # id: [name, the dealer it wears for now, what it does (shown on its tile), the tricks it borrows]
 const FINAL_BOSSES := {
-	"erlking": ["The Erl-King", "winter_king", "The lord of the Wild Hunt. Stakes rise every game, and what you lose feeds his purse.", ["coin_hag", "piper", "spider"]],
+	"erlking": ["The Erl-Queen", "winter_king", "The lady of the Wild Hunt. Stakes rise every game, and what you lose feeds her purse.", ["coin_hag", "piper", "spider"]],
 	"moth_empress": ["The Moth Empress", "moth_queen", "She burns brightest last. Stakes rise every game, and what you lose feeds her purse.", ["glamourer", "puck", "thorn_queen"]],
 }
 
