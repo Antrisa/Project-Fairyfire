@@ -155,7 +155,7 @@ const OATHS := [
 	["The Hunt", "Bankrupt every dealer. Bosses at tables 3 and 6, a final boss at 8."],
 	["Deeper Purses", "Every dealer's purse is a quarter deeper."],
 	# (Z's sheet, 12 Dec: Early Cut and Lean Start dropped; Dear Market and Crowded Table reworked)
-	["Dear Market", "Patrons and spells in the market are cheap rentals: they break after two dealers."],
+	["Dear Market", "Patrons and spells are cheap rentals that break after two dealers."],
 	["Crowded Table", "-1 charm slot, -2 spell slots, +2 patron seats."],
 	["Bitter Losses", "Lost games cost a quarter more."],
 	["The Boss's Due", "Every boss's purse is half again as deep."],
@@ -6867,7 +6867,7 @@ func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: 
 		sheet = _texture("res://art/arcade/cards.png")
 	if face_down:
 		# a face-down card is the dealer's, so it wears her deck's back once Z's art for it is in (art/arcade/backs)
-		var own := _back_tex(back if back != "" else "dealer_" + _art_id())
+		var own := _back_tex(back if back != "" else "dealer_" + ("queen" if _art_id() == "shadow_queen" else _art_id()))
 		if own != null:
 			cv.draw_texture_rect(own, r, false)
 			return
