@@ -662,7 +662,31 @@ def spectacle_sounds():
     o["fx_charm"] = mix(0.8, (swish(0.25, 0.1, 0.6, 0.7), 0.0, 1.0), (bell(hz(87), 0.5, 5.0), 0.12, 0.6), (bell(hz(94), 0.5, 5.0), 0.18, 0.5))
     return {k: (hall(v, 1.0, 0.25), 0.5) for k, v in o.items()}
 
-if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "items":
+def splash_sounds():
+    """The studio splash's astronaut (Z, 12 Dec: "cute sounds for the jumping into window and waving"). Times are
+    from the wave sheet at 60 fps: hop starts at frame 8 (paws on the sill), wave at frame 78."""
+    out = {}
+    # hop: pit-pat paws on the sill, a little bloop as the helmet peeks up, a springy boing up, a soft tap down
+    x = np.zeros(int(SR * 1.6))
+    place(x, wood(1250, 0.12), 0.0, 0.55); place(x, wood(1480, 0.12), 0.07, 0.5)
+    place(x, chirp(520, 880, 0.14), (24 - 8) / 60, 0.7)
+    t = t_of(0.34); f = 330 * (3.0 ** (t / 0.34)) * (1 + 0.035 * np.sin(2 * np.pi * 26 * t))
+    boing = (np.sin(2 * np.pi * np.cumsum(f) / SR) + 0.25 * np.sin(4 * np.pi * np.cumsum(f) / SR)) * np.exp(-4.5 * t) * np.minimum(1, t / 0.006)
+    place(x, boing, (54 - 8) / 60, 0.8)
+    place(x, wood(980, 0.1), (78 - 8) / 60, 0.45)
+    out["splash_hop"] = (hall(x, 0.8, 0.18), 0.5)
+    # wave: a cheery "hi-hi" of two rising chirps, and a few twinkles as the hand swings
+    x = np.zeros(int(SR * 1.9))
+    place(x, chirp(880, 1320, 0.11), 0.0, 0.8); place(x, chirp(990, 1560, 0.13), 0.15, 0.8)
+    for k, (m, at) in enumerate([(88, 0.32), (93, 0.55), (91, 0.8), (96, 1.05)]):
+        place(x, bell(hz(m), 0.5, 9.0), at, 0.28 - 0.03 * k)
+    out["splash_wave"] = (hall(x, 1.0, 0.25), 0.45)
+    return out
+
+
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "splash":
+    print("made:", [save(n, *v) for n, v in splash_sounds().items()])
+elif __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "items":
     allsnd = {}
     allsnd.update(spell_sounds()); allsnd.update(patron_sounds()); allsnd.update(spectacle_sounds())
     print("made:", [save(n, *allsnd[n]) for n in NEW_ITEMS])
