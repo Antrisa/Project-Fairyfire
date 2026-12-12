@@ -7004,7 +7004,7 @@ func draw(area: Rect2) -> void:
 		"pickspell":
 			_draw_choices(felt, str(CHARMS[pick_kind][0]).to_upper(), "WHICH SPELL?" if pick_kind != "seal_red" else "WHICH SPELL? OR SEAL A CARD", _spell_list(), "seal", "Seal it", true, true)
 			if pick_kind == "seal_red":
-				TableButtons.draw(host, clock, "seal_card", Rect2(felt.get_center().x + 56, felt.position.y + 214, 100, 20), "Seal a card")
+				TableButtons.draw(host, clock, "seal_card", Rect2(felt.end.x - 112, felt.position.y + 12, 100, 20), "Seal a card")   # (in the header, clear of the spells and your hand: Z, 12 Dec)
 		"pick": _draw_pick(felt)
 		"shop": _draw_shop(felt)
 		"over", "won": _draw_over(felt)
