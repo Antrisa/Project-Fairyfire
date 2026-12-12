@@ -419,6 +419,7 @@ const CUT_AT := 12
 var shuffle_at := -10.0         # clock when she last shuffled and cut (the riffle on the table)
 var deck_view := false          # your whole deck laid out (click DECK in the side panel)
 var book_tab := 0               # the Grimoire's open page
+var book_page := 0              # ... and which leaf of it, when a page holds more than three rows
 var fp_depth := 0               # free play: how many dealers past the Queen
 # Packs and rewards as a spectacle (Zachary, 10 Dec: "opening packs from rewards or store should be a spectacle like
 # balatro with sounds to match"): the pack shakes, glows and bursts; the cards fly out and turn over one by one.
@@ -861,6 +862,7 @@ func _begin_round() -> void:
 	gold_round = false
 	if house_broken:
 		fp_depth += 1
+		_stat_max("free_play", fp_depth)
 	if has("fetch") and not held.is_empty():
 		var last := str(held[held.size() - 1]["id"])
 		for k in _n("fetch"):
@@ -1564,6 +1566,7 @@ func _finish() -> void:
 	else:
 		_react("push", "PUSH", Color("#d9f2e2"))
 	best_win = maxi(best_win, gold - before)
+	_stat_max("payout", best_win)
 	_settle_end()
 
 
@@ -1593,6 +1596,7 @@ func _settle(how: String, why: String, natural: bool = false, bust: bool = false
 	else:
 		_react("bust" if bust else "lose", "BUST" if bust else "LOSE", Color("#e0607a"))
 	best_win = maxi(best_win, gold - before)
+	_stat_max("payout", best_win)
 	_settle_end()
 
 
@@ -1827,8 +1831,10 @@ func _react(how: String, word: String, col: Color) -> void:
 	elif word != "MINUS 21!":
 		host.sfx("gt_" + how)            # gt_win, gt_lose, gt_bust or gt_push
 	games_played += 1
+	_stat_add("hands")
 	if how == "win":
 		games_won += 1
+		_stat_add("wins")
 		mood = "sad"
 		mood_t = 2.2
 	elif how != "push":
@@ -2182,6 +2188,7 @@ func _deck_go() -> void:
 	deck_id = deck_sel
 	oath = mini(oath_sel, _oath_open(deck_id))
 	host.best["cards_oath_sel"] = oath
+	_stat_add("runs")
 	host.best["cards_deck"] = deck_id
 	_fresh_run()                         # (Sorrel sits down and says hello)
 	host.sfx("gt_shuffle", 1.0, -2.0)
@@ -3823,6 +3830,7 @@ func save_market() -> void:
 
 func _enter_shop() -> void:
 	rounds_done += 1
+	_stat_add("dealers")
 	beaten.append(_name())
 	if has("leprechaun"):
 		lep_pot = ceili(lep_pot * 1.1)         # the pot earns its interest
@@ -4151,6 +4159,7 @@ func _record_queen_win() -> void:
 	new_best = host.record(rounds_done)
 	host.best["cards_wins"] = _wins() + 1          # each win opens the next deck
 	host.best["cards_won_" + deck_id] = 1
+	_stat_add("queens")
 	host.best["cards_oath_" + deck_id] = maxi(_oath_won(deck_id), oath)   # opens the next oath for this deck
 	flirt_line = ""
 
@@ -4931,6 +4940,7 @@ func _fx_tick(delta: float) -> void:
 	_habits(delta)
 	dip_t = maxf(0.0, dip_t - delta)
 	peak_gold = maxi(peak_gold, gold)
+	_stat_max("gold", peak_gold)
 	if phase == "won" and rng.randf() < delta * 14.0:     # gold falls over the win screen
 		_sparks(Vector2(rng.randf_range(felt_at.position.x + 20, felt_at.end.x - 20), felt_at.position.y + rng.randf_range(10, 60)), 3, Color("#f0cc60"), 50.0)
 	for f in fx.duplicate():
@@ -5148,6 +5158,10 @@ func press(id: String) -> void:
 	if phase == "book":
 		if id.begins_with("book_tab/"):
 			book_tab = id.substr(9).to_int()
+			book_page = 0
+		elif id.begins_with("book_leaf/"):
+			book_page += id.substr(10).to_int()
+			host.sfx("gt_flip", 1.1, -6.0)
 			host.sfx("gt_flip", 1.1, -6.0)
 		elif id == "book_close":
 			phase = "decks"
@@ -6601,7 +6615,63 @@ func _dim(felt: Rect2, title: String, sub: String) -> void:
 
 # The Grimoire (Zachary, 10 Dec: a collection book): every patron, spell, charm, wager and dealer you've come across,
 # the rest as shadows. Opened from the deck screen. What you've seen is kept in best["cards_seen"].
-const BOOK_TABS := [["PATRONS", "patron"], ["SPELLS", "spell"], ["CHARMS", "charm"], ["WAGERS", "wager"], ["DEALERS", "dealer"]]
+const BOOK_TABS := [["PATRONS", "patron"], ["SPELLS", "spell"], ["CHARMS", "charm"], ["WAGERS", "wager"], ["DEALERS", "dealer"], ["STATS", "stats"]]
+
+
+# Lifetime stats (the full version, 12 Dec), kept in the save as best["cards_stats"], shown on the Grimoire's last page.
+func _stats() -> Dictionary:
+	if not (host.best.get("cards_stats") is Dictionary):
+		host.best["cards_stats"] = {}
+	return host.best["cards_stats"]
+
+
+func _stat_add(key: String, n: int = 1) -> void:
+	var st := _stats()
+	st[key] = int(st.get(key, 0)) + n
+
+
+func _stat_max(key: String, v: int) -> void:
+	var st := _stats()
+	if v > int(st.get(key, 0)):
+		st[key] = v
+
+
+func _draw_stats(felt: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	var st := _stats()
+	var hands := int(st.get("hands", 0))
+	var wins := int(st.get("wins", 0))
+	var rows: Array = [
+		["RUNS STARTED", str(st.get("runs", 0))],
+		["NAMES WON BACK", str(st.get("queens", 0))],
+		["DEALERS BEATEN", str(st.get("dealers", 0))],
+		["BEST RUN", "%d DEALERS" % int(host.best.get("cards", 0))],
+		["HANDS PLAYED", str(hands)],
+		["HANDS WON", ("%d  (%d%%)" % [wins, roundi(100.0 * wins / hands)]) if hands > 0 else "0"],
+		["BEST PAYOUT", str(st.get("payout", 0))],
+		["MOST GOLD HELD", str(st.get("gold", 0))],
+		["DEEPEST FREE PLAY", str(st.get("free_play", 0))],
+		["MINUS TWENTY-ONES", str(host.best.get("minus21", 0))],
+	]
+	var l := Rect2(felt.position.x + 14, felt.position.y + 74, 226, 146)
+	var r := Rect2(l.end.x + 8, l.position.y, felt.end.x - 14 - l.end.x - 8, l.size.y)
+	for b in [l, r]:
+		cv.draw_colored_polygon(host.cut_rect(b, 3), Color(0.06, 0.05, 0.12, 0.92))
+	for i in rows.size():
+		var y := l.position.y + 6 + 14 * i
+		host.txt(Vector2(l.position.x + 8, y), str(rows[i][0]), "micro", Color("#b995e8"))
+		host.txt(Vector2(l.end.x - 8 - host.width(str(rows[i][1]), "micro"), y), str(rows[i][1]), "micro", host.IVORY)
+	host.txt(Vector2(r.position.x + 8, r.position.y + 6), "DECK", "micro", host.GOLD)
+	host.txt(Vector2(r.end.x - 8 - host.width("BEST OATH", "micro"), r.position.y + 6), "BEST OATH", "micro", host.GOLD)
+	var ids: Array = DECKS.keys()
+	for i in ids.size():
+		var id := str(ids[i])
+		var y := r.position.y + 22 + 14 * i
+		var open := _deck_open(id)
+		host.txt(Vector2(r.position.x + 8, y), str(DECKS[id][0]).to_upper() if open else "? ? ?", "micro", host.IVORY if open else host.MUTED)
+		var won := _oath_won(id)
+		var v := "-" if won < 0 else ("WON" if won == 0 else "%d  %s" % [won, str(OATHS[won][0]).to_upper()])
+		host.txt(Vector2(r.end.x - 8 - host.width(v, "micro"), y), v, "micro", host.TEAL if won >= 0 else host.MUTED)
 
 
 func _saw(o: String) -> void:
@@ -6620,6 +6690,7 @@ func _book_ids(kind: String) -> Array:
 		"spell": return SPELLS.keys()
 		"charm": return CHARMS.keys()
 		"wager": return WAGERS.keys()
+		"stats": return []
 	return DEALERS.keys()
 
 
@@ -6691,7 +6762,7 @@ func _draw_book(felt: Rect2) -> void:
 	var cv: CanvasItem = host.canvas
 	_dim(felt, "THE GRIMOIRE", "%d OF %d FOUND" % [_book_found(), _book_total()])
 	# the pages, as tabs
-	var tw := 72.0
+	var tw := 66.0
 	var tx := felt.get_center().x - (tw * BOOK_TABS.size() + 4.0 * (BOOK_TABS.size() - 1)) / 2.0
 	for i in BOOK_TABS.size():
 		var kind := str(BOOK_TABS[i][1])
@@ -6699,8 +6770,13 @@ func _draw_book(felt: Rect2) -> void:
 		for id in _book_ids(kind):
 			if _seen("%s/%s" % [kind, id]):
 				found += 1
-		TableButtons.draw(host, clock, "book_tab/%d" % i, Rect2(tx + i * (tw + 4), felt.position.y + 48, tw, 18), "%s %d" % [str(BOOK_TABS[i][0]).capitalize(), found], i == book_tab)
+		var cap := str(BOOK_TABS[i][0]).capitalize() + ("" if kind == "stats" else " %d" % found)
+		TableButtons.draw(host, clock, "book_tab/%d" % i, Rect2(tx + i * (tw + 4), felt.position.y + 48, tw, 18), cap, i == book_tab)
 	var kind := str(BOOK_TABS[book_tab][1])
+	if kind == "stats":
+		_draw_stats(felt)
+		TableButtons.draw(host, clock, "book_close", Rect2(felt.get_center().x - 50, felt.position.y + 227, 100, 20), "Back", true)
+		return
 	var ids := _book_ids(kind)
 	var hover_o := ""
 	if kind == "dealer":
@@ -6720,6 +6796,15 @@ func _draw_book(felt: Rect2) -> void:
 		var cell := Vector2(36, 32)
 		var per := int((felt.size.x - 28) / (cell.x + 4))
 		var gx := felt.get_center().x - (per * (cell.x + 4) - 4) / 2.0
+		# three rows a leaf (the full version has more patrons than fit): arrows turn the leaves
+		var leaf := per * 3
+		var leaves := maxi(1, ceili(ids.size() / float(leaf)))
+		book_page = clampi(book_page, 0, leaves - 1)
+		if leaves > 1:
+			TableButtons.draw(host, clock, "book_leaf/-1", Rect2(felt.position.x + 14, felt.position.y + 227, 40, 20), "<", false, book_page > 0)
+			TableButtons.draw(host, clock, "book_leaf/1", Rect2(felt.end.x - 54, felt.position.y + 227, 40, 20), ">", false, book_page < leaves - 1)
+			host.txt_c(felt.end.x - 84, felt.position.y + 232, "%d/%d" % [book_page + 1, leaves], "micro", host.MUTED)
+		ids = ids.slice(book_page * leaf, (book_page + 1) * leaf)
 		for i in ids.size():
 			var o := "%s/%s" % [kind, ids[i]]
 			var r := Rect2(gx + (i % per) * (cell.x + 4), felt.position.y + 74 + (i / per) * (cell.y + 4), cell.x, cell.y)
