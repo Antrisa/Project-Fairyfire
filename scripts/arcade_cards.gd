@@ -7293,6 +7293,8 @@ func _draw_side(p: Rect2) -> void:
 func _draw_peek(felt: Rect2) -> void:
 	if not peeked or pile.is_empty():
 		return
+	if not phase in ["bet", "deal", "insure", "turn", "dealer", "result"]:
+		return                           # only at the table: it sat over the market's tiles (Z, 12 Dec)
 	var w := Rect2(felt.end.x - 60, felt.end.y - PATRON_H - 82, 48, 66)
 	host.panel(w)
 	host.canvas.draw_rect(Rect2(w.position + Vector2(1, 1), Vector2(w.size.x - 2, 11)), Color("#8fd0ff", 0.22))
@@ -7377,7 +7379,7 @@ func _tile(r: Rect2, n: int, o: String, btn_id: String, btn: String, can: bool, 
 				words.remove_at(words.size() - 1)
 			desc = " ".join(words) + "..."
 		if room_lines >= 1:
-			host.wrap(Vector2(r.position.x + 7, y + 3), inner, desc, "label", host.MUTED, 12.0)
+			host.wrap(Vector2(r.position.x + 7, y + 3), inner, desc, "label", host.INK, 12.0)    # (Z, 12 Dec: the lilac was hard to read)
 	if host.hover == btn_id or r.has_point(cv.get_local_mouse_position()):
 		tip = "%s: %s" % [d[1], d[2]]     # (anywhere on the tile, not just its button)
 	TableButtons.draw(host, clock, btn_id, Rect2(r.position.x + 7, r.end.y - 27, r.size.x - 14, 20), btn, lit, can)
