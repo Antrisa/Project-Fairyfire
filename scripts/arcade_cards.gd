@@ -170,7 +170,7 @@ const HUNT_PURSE := {"": 9, "mid": 16, "final": 30}     # in low bets
 const MID_BOSSES := ["huntress", "spinner", "bean_nighe", "glaistig"]   # two of them a run: tables 3 and 6
 # Faces for the new dealers until Z's art packs arrive: id -> the dealer whose art, voice and moves it borrows.
 # Delete a line once that dealer's own art is in art/arcade (gloaming_<id>.png and friends).
-const STAND_IN := {"morrigan": "moth_queen"}
+const STAND_IN := {}
 # Habetrot's spells (Z, 12 Dec: "a list of compatibility spells she can take; ones not compatible she just can't
 # use, so it's like a freeze"). These she can cast on her own hand, once, when it helps her; any other spell she
 # spins away is only frozen for the game.
@@ -610,6 +610,7 @@ var new_best := false
 var tip := ""
 var trick_faces := {}          # the dealers' pictures, for the power tiles
 var clock := 0.0
+const CrowTiming = preload("res://scripts/morrigan_crows.gd")
 var _uid := 0
 # Effects (9 Dec, Zachary: "some more art and effects for blackjack"). Nothing here changes a rule: cards slide out
 # of the shoe, her hidden card turns over, coins fly from her stack to your gold on a win, the gold counts up or
@@ -1983,7 +1984,7 @@ func _talk(what: String) -> void:
 # they talk. Their laugh, gasp and "hmph" are gt_laugh_<dealer>, gt_gasp_<dealer> and gt_hmph_<dealer>.
 const SYLLABLE := {"sorrel": 0.075, "thorn_queen": 0.095, "winter_king": 0.125, "glamourer": 0.095, "puck": 0.06,
 	"moth_queen": 0.1, "piper": 0.08, "spider": 0.085, "coin_hag": 0.09, "changeling": 0.075, "queen": 0.085, "shadow_queen": 0.115,
-	"brollachan": 0.11, "mirror_maid": 0.09, "huntress": 0.085, "spinner": 0.1, "bean_nighe": 0.115, "glaistig": 0.085, "cailleach": 0.12}
+	"brollachan": 0.11, "mirror_maid": 0.09, "huntress": 0.085, "spinner": 0.1, "bean_nighe": 0.115, "glaistig": 0.085, "cailleach": 0.12, "morrigan": 0.1}
 
 
 # A line said aloud: a syllable for every few letters, with a lilt, rising at a question and bright at a "!".
@@ -2126,6 +2127,7 @@ const REACT := {
 	"bean_nighe": {"lose": ["", "sad", "sad"], "win": ["", "", "happy"], "big": ["cover", "sad", "gasp"]},  # mournful either way; she has seen how it ends
 	"glaistig": {"lose": ["shrug", "", "hmph"], "win": ["laugh", "laugh", "laugh"]},  # sweet on the hillside, delighted when you fall
 	"cailleach": {"lose": ["", "", "hmph"], "win": ["", "happy", "laugh"], "big": ["shrug", "sad", "hmph"]},  # old as winter, hard to move
+	"morrigan": {"lose": ["", "", "hmph"], "win": ["laugh", "laugh", "laugh"], "big": ["shrug", "gasp", "hmph"]},  # war is her joy; a loss barely lands
 	"queen": {"bust": ["laugh", "laugh", "laugh"], "lose": ["", "happy", "laugh"], "win": ["", "happy", "hmph"]},   # all smiles, even losing
 	"shadow_queen": {"bust": ["laugh", "laugh", "laugh"], "win": ["cover", "sad", "hmph"], "big": ["cover", "gasp", "gasp"]},
 }
@@ -2151,6 +2153,7 @@ const MOTION := {
 	"bean_nighe": [0.8, 1.0, 1.0, "", 0.0],               # slow, swaying like the ford
 	"glaistig": [1.4, 1.0, 1.0, "laugh", 11.0],           # light on her goat's feet
 	"cailleach": [0.7, 1.0, 0.0, "", 0.0],                # still as frost
+	"morrigan": [1.1, 1.0, 1.0, "laugh", 13.0],           # a queen of battle, at her ease
 }
 
 
@@ -2172,6 +2175,12 @@ func _stage(id: String) -> Dictionary:
 		var bg: Texture2D = _texture("res://art/arcade/gloaming_%s_background.png" % id)
 		stages[id] = {} if bg == null else {"bg": bg, "amb": _texture("res://art/arcade/gloaming_%s_ambient.png" % id),
 			"table": _texture("res://art/arcade/gloaming_%s_table.png" % id)}
+		if id == "morrigan" and not stages[id].is_empty():
+			# Z's Morrigan pack (v3): five ambient strips, one with the crows flying now and then (scripts/morrigan_crows.gd)
+			var strips: Array = []
+			for suffix in CrowTiming.SUFFIXES:
+				strips.append(_texture("res://art/arcade/gloaming_morrigan_ambient%s.png" % suffix))
+			stages[id]["crows"] = strips
 	return stages[id]
 
 
@@ -5506,9 +5515,9 @@ func _draw_critter(f: Dictionary) -> void:
 # and little events behind the dealer. Motes: art/arcade/flourish/motes.png, 16 x 16 pairs, one pair per dealer in
 # AF_CAST order, then leaves (12), birds (13) and shards (14). Dealers after the pack (the Brollachan on) borrow the
 # Shadow Queen's motes (11) until the sheet has their own.
-const AF_CAST := ["sorrel", "winter_king", "glamourer", "puck", "moth_queen", "piper", "spider", "coin_hag", "changeling", "thorn_queen", "queen", "shadow_queen", "brollachan", "mirror_maid", "huntress", "spinner", "bean_nighe", "glaistig", "cailleach"]
-const AF_MOTE_OF := {12: 11, 13: 2, 14: 12, 15: 6, 16: 14, 17: 0, 18: 1}   # the Brollachan has the Shadow Queen's motes, the Mirror Maid the Glamourer's, the Huntress leaves, Habetrot the Weaver's threads, the Bean Nighe water drops (14), the Glaistig heather (Sorrel's flowers), the Cailleach snow
-const AF_TONES := ["#ffc2df", "#a1e7ff", "#ff8fd0", "#f0a050", "#ffdfa7", "#f0cc60", "#b995e8", "#d8aa3f", "#7fd6b4", "#ff7280", "#f0cc60", "#cb84ff", "#cc65ec", "#c8e0f0", "#9fd070", "#f0b8a0", "#9cc8dc", "#e0a0d8", "#dceeff"]
+const AF_CAST := ["sorrel", "winter_king", "glamourer", "puck", "moth_queen", "piper", "spider", "coin_hag", "changeling", "thorn_queen", "queen", "shadow_queen", "brollachan", "mirror_maid", "huntress", "spinner", "bean_nighe", "glaistig", "cailleach", "morrigan"]
+const AF_MOTE_OF := {12: 11, 13: 2, 14: 12, 15: 6, 16: 14, 17: 0, 18: 1, 19: 13}   # the Brollachan has the Shadow Queen's motes, the Mirror Maid the Glamourer's, the Huntress leaves, Habetrot the Weaver's threads, the Bean Nighe water drops (14), the Glaistig heather (Sorrel's flowers), the Cailleach snow, the Morrigan crows
+const AF_TONES := ["#ffc2df", "#a1e7ff", "#ff8fd0", "#f0a050", "#ffdfa7", "#f0cc60", "#b995e8", "#d8aa3f", "#7fd6b4", "#ff7280", "#f0cc60", "#cb84ff", "#cc65ec", "#c8e0f0", "#9fd070", "#f0b8a0", "#9cc8dc", "#e0a0d8", "#dceeff", "#d04050"]
 var af_at := -10.0              # when the last farewell or entrance began
 var af_k := 0
 var af_kind := ""               # "farewell" or "encounter"
@@ -5619,6 +5628,9 @@ func _draw_af_farewell(felt: Rect2) -> void:
 			16: p += Vector2(14 * sin(i * 7 + 2 * a), 160 * a * a + 10 * a)                 # the Bean Nighe: dripping away like wash water
 			17: p += Vector2(-150 * a + 20 * sin(i * 5 + 6 * a), -60 * a + 26 * sin(i + 4 * a))   # the Glaistig: heather blown off the hill
 			18: p = c + Vector2.from_angle(i * 2.4 + 2 * a) * Vector2(170, 100) * a + Vector2(0, 40 * a * a)   # the Cailleach: a blizzard swirling out
+			19:                                                                              # the Morrigan: a flock of crows taking off
+				p += Vector2(side * (60 + 40 * sin(i * 3)) * a, -150 * a + 14 * sin(i + 10 * a))
+				ang = side * 0.25
 		if not felt.grow(-2).has_point(p):
 			continue
 		if i % 3:
@@ -6294,7 +6306,12 @@ func draw(area: Rect2) -> void:
 			if stage["amb"] != null:
 				var af := int(clock * 8.0) % 12                  # 12 frames of 466 x 144, 4 across, at 8 a second
 				var kk := felt.size.x / 466.0
-				cv.draw_texture_rect_region(stage["amb"], Rect2(felt.position, Vector2(466, 144) * kk), Rect2((af % 4) * 466, (af / 4) * 144, 466, 144))
+				var amb: Texture2D = stage["amb"]
+				if stage.has("crows"):
+					var strip: Texture2D = stage["crows"][CrowTiming.strip_index(int(clock * 1000.0))]
+					if strip != null:
+						amb = strip
+				cv.draw_texture_rect_region(amb, Rect2(felt.position, Vector2(466, 144) * kk), Rect2((af % 4) * 466, (af / 4) * 144, 466, 144))
 			_af_ambient(felt)
 		else:
 			cv.draw_texture_rect(parts["back"], felt, false)

@@ -178,6 +178,7 @@ DEALER_VOICES = {
     "bean_nighe":  ("whisper", (175, 215), 0.115, 0.03, 0.12, 0.10, "sigh"),     # low and mournful, by the water
     "glaistig":    ("reed",    (360, 450), 0.085, 0.03, 0.20, 0.05, "giggle"),   # sweet and coaxing, with a bleat in it
     "cailleach":   ("hum",     (140, 175), 0.12, 0.02, 0.06, 0.30, "cackle"),    # old and cold, breath like wind
+    "morrigan":    ("reed",    (230, 280), 0.10, 0.04, 0.12, 0.15, "cackle"),    # a war-queen's voice, crow-rough
 }
 
 
