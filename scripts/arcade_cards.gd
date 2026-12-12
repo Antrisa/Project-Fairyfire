@@ -733,6 +733,7 @@ var sheet_at := 0.0             # when it started (clock)
 var sheets := {}                # dealer id -> table.png sheet, or null
 var sheet_frame := 0            # which frame of its clip the sheet is on
 var unmask_tex: Texture2D = null
+var boss_title_art := {}           # the bosses' title cards (art/arcade/ui/boss_titles), or null until they land
 var stages := {}                # setting id -> {"bg", "amb", "table"} (Z's table and background pack, 11 Dec), or {}
 var twitch_t := 0.0
 var mood_t := 0.0
@@ -1417,6 +1418,8 @@ func _begin_round() -> void:
 	queen_full = dealer_stack
 	bar_ghost = dealer_stack
 	stack_seen = dealer_stack
+	if boss != "":
+		_af_encounter(maxi(0, AF_CAST.find(_skin(dealer))), 0.3)   # the Hunt's bosses get a title card too
 	shift_done = true
 	queen_gone = false
 	dealer_left = false
@@ -5453,10 +5456,7 @@ func _queen_shed() -> void:
 	shift_done = false
 	sheet_clip = "unmask"                # the mask shatters and shadow spreads through her wings (5.4 s)
 	sheet_at = clock
-	af_kind = "encounter"                # then her name card, once the shadow has her
-	af_k = 11
-	af_at = clock + 5.4
-	sounds_due.append([5.4, "gt_af_rare", 0.8, -2.0])
+	_af_encounter(11, 5.4)               # then her name card, once the shadow has her, and her red bar refills
 	var face := _queen_face()
 	_sparks(face, 30, Color("#f0cc60"), 110.0)
 	host.sfx("gt_crack", 0.7, 0.0)
@@ -6093,11 +6093,37 @@ func _af_farewell(who: String) -> void:
 	host.sfx("gt_af_farewell", 1.0, -2.0)
 
 
-func _af_encounter(k: int) -> void:
+func _af_encounter(k: int, after: float = 0.0) -> void:
 	af_k = k
 	af_kind = "encounter"
-	af_at = clock
-	host.sfx("gt_af_rare", 1.0, -2.0)
+	af_at = clock + after
+	sounds_due.append([after, "gt_af_rare", 1.0, -2.0])
+	_bar_reveal_sounds(after)
+
+
+# The health bar fills in with the title card (Z, 12 Dec: "time the health bar and health bar title reveal with the
+# new title splash"): empty as the card sweeps in, filling from 0.6 s to 1.8 s with rising ticks, its title line
+# fading in from 1.2 s, a flash and a chime as it's full. [how full to draw it, the title line's alpha, the flash]
+const BAR_FILL_AT := 0.6
+const BAR_FULL_AT := 1.8
+const BAR_TITLE_AT := 1.2
+
+
+func _bar_reveal() -> Array:
+	if af_kind != "encounter":
+		return [1.0, 1.0, 0.0]
+	var t := clock - af_at
+	if t >= BAR_FULL_AT + 0.4:
+		return [1.0, 1.0, 0.0]
+	var u := clampf((t - BAR_FILL_AT) / (BAR_FULL_AT - BAR_FILL_AT), 0.0, 1.0)
+	var flash_a := clampf(1.0 - (t - BAR_FULL_AT) / 0.4, 0.0, 1.0) if t >= BAR_FULL_AT else 0.0
+	return [u * u * (3.0 - 2.0 * u), clampf((t - BAR_TITLE_AT) / 0.4, 0.0, 1.0), flash_a]
+
+
+func _bar_reveal_sounds(after: float) -> void:
+	for i in 8:
+		sounds_due.append([after + BAR_FILL_AT + i * (BAR_FULL_AT - BAR_FILL_AT) / 8.0, "gt_tick", 0.9 + 0.08 * i, -8.0])
+	sounds_due.append([after + BAR_FULL_AT, "gt_ding", 1.0, -4.0])
 
 
 func _af_busy() -> bool:
@@ -6211,11 +6237,22 @@ func _draw_af_encounter(felt: Rect2) -> void:
 	var out := 1.0 - clampf((t - 2.4) / 0.6, 0.0, 1.0)
 	var c := Vector2(felt.get_center().x, felt.position.y + 170)
 	var x := roundf(170.0 * u)
-	if x > 5 and out > 0.02:
+	var id := "queen" if af_k == 10 else ("shadow_queen" if af_k == 11 else _skin(dealer))
+	if not boss_title_art.has(id):
+		boss_title_art[id] = _texture("res://art/arcade/ui/boss_titles/title_%s.png" % id)   # Z's title cards, when they land
+	var art: Texture2D = boss_title_art[id]
+	if art != null and out > 0.02:
+		var w := roundf(art.get_width() * u / 2.0)    # wiped in from the middle
+		if w > 1:
+			var r := Rect2(c.x - w, c.y - 1, w * 2, art.get_height())
+			host.canvas.draw_texture_rect_region(art, r, Rect2(art.get_width() / 2.0 - w, 0, w * 2, art.get_height()), Color(1, 1, 1, out))
+	elif x > 5 and out > 0.02:
 		_af_frame(Rect2(c.x - x, c.y, x * 2, 70), Color(col, out))
 		if x >= 160:
-			host.txt_c(c.x, c.y + 14, "AURELITH", "micro", Color(col, out))
-			host.txt_c(c.x, c.y + 30, "THE GILDED QUEEN" if af_k == 10 else "THE SHADOW QUEEN", "strong", Color(host.IVORY, out))
+			var small := "AURELITH" if af_k in [10, 11] else ("FINAL BOSS" if boss == "final" else "MINI BOSS")
+			var big := "THE GILDED QUEEN" if af_k == 10 else ("THE SHADOW QUEEN" if af_k == 11 else _name().to_upper())
+			host.txt_c(c.x, c.y + 14, small, "micro", Color(col, out))
+			host.txt_c(c.x, c.y + 30, big, "strong", Color(host.IVORY, out))
 	for i in 18:
 		var a := fmod(t * 0.54 + i * 0.318, 1.0)
 		_af_spark(Vector2(felt.position.x + 50 + (i * 53) % 360, felt.position.y + 150 - 127 * a), 1.6 * sin(a * PI), col, sin(a * PI) * u * out)
@@ -8763,18 +8800,21 @@ func _draw_boss_bar(felt: Rect2) -> void:
 	var big := _big_bar()
 	cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 30 if big else 22)), Color(0.04, 0.03, 0.09, 0.8))
 	var who := "%s   TABLE %d OF %d   GAME %d   %s" % ["FINAL BOSS" if final_ else "BOSS", round_no, HUNT_LEN, game_no, _name().to_upper()]
-	host.txt(Vector2(felt.position.x + 8, felt.position.y + 1), who, "micro", ink)
-	var stack := "HER GOLD %d" % roundi(stack_shown)
-	host.txt(Vector2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1), stack, "micro", host.GOLD)
+	var rv := _bar_reveal()
+	host.txt(Vector2(felt.position.x + 8, felt.position.y + 1), who, "micro", Color(ink, float(rv[1])))
+	var stack := "HER GOLD %d" % roundi(stack_shown * float(rv[0]))
+	host.txt(Vector2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1), stack, "micro", Color(host.GOLD, float(rv[1])))
 	var bar := Rect2(felt.position.x + 8, felt.position.y + 11, felt.size.x - 16, 15 if big else 7)
 	cv.draw_rect(bar.grow(2 if big else 1), Color("#ff3048" if big else "#150f24", 0.5 + 0.25 * sin(clock * 3.0)) if big else Color("#150f24"))
 	cv.draw_rect(bar.grow(1), Color("#150f24"))
 	cv.draw_rect(bar, Color("#2a1c47"))
 	var full := maxf(1.0, float(queen_full))
-	var f := clampf(stack_shown / full, 0.0, 1.0)
-	var g := clampf(bar_ghost / full, 0.0, 1.0)
+	var f := clampf(stack_shown / full, 0.0, 1.0) * float(rv[0])
+	var g := clampf(bar_ghost / full, 0.0, 1.0) * float(rv[0])
 	if g > f:
 		cv.draw_rect(Rect2(bar.position.x + bar.size.x * f, bar.position.y, bar.size.x * (g - f), bar.size.y), Color(1.0, 0.95, 0.85, 0.85))
+	if float(rv[2]) > 0.0:
+		cv.draw_rect(bar.grow(1), Color(1, 1, 1, 0.6 * float(rv[2])))
 	var body := Color("#b0303e") if final_ else Color("#8f5fd0")
 	var top := Color("#ff9aa0") if final_ else Color("#e0c4ff")
 	if big:
@@ -8801,15 +8841,18 @@ func _draw_queen_bar(felt: Rect2) -> void:
 	var cv: CanvasItem = host.canvas
 	var shadow := _shadow()
 	cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 31)), Color(0.04, 0.03, 0.09, 0.8))
-	host.txt(Vector2(felt.position.x + 8, felt.position.y + 1), "FINAL TABLE   GAME %d   %s" % [queen_games + 1, _name().to_upper()], "micro", Color("#ff6070") if shadow else host.GOLD)
-	var stack := "HER GOLD %d" % roundi(stack_shown)
-	host.txt(Vector2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1), stack, "micro", host.GOLD)
+	var rv := _bar_reveal()
+	host.txt(Vector2(felt.position.x + 8, felt.position.y + 1), "FINAL TABLE   GAME %d   %s" % [queen_games + 1, _name().to_upper()], "micro", Color(Color("#ff6070") if shadow else host.GOLD, float(rv[1])))
+	var stack := "HER GOLD %d" % roundi(stack_shown * float(rv[0]))
+	host.txt(Vector2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1), stack, "micro", Color(host.GOLD, float(rv[1])))
 	var bar := Rect2(felt.position.x + 8, felt.position.y + 11, felt.size.x - 16, 8)
 	cv.draw_rect(bar.grow(1), Color("#150f24"))
 	cv.draw_rect(bar, Color("#2a1c47"))
+	if float(rv[2]) > 0.0:
+		cv.draw_rect(bar.grow(1), Color(1, 1, 1, 0.6 * float(rv[2])))
 	var full := maxf(1.0, float(queen_full))
-	var f := clampf(stack_shown / full, 0.0, 1.0)
-	var g := clampf(bar_ghost / full, 0.0, 1.0)
+	var f := clampf(stack_shown / full, 0.0, 1.0) * float(rv[0])
+	var g := clampf(bar_ghost / full, 0.0, 1.0) * float(rv[0])
 	if g > f:
 		cv.draw_rect(Rect2(bar.position.x + bar.size.x * f, bar.position.y, bar.size.x * (g - f), bar.size.y), Color(1.0, 0.95, 0.85, 0.85))
 	var body := Color("#8a1e3a") if shadow else Color("#d8aa3f")
