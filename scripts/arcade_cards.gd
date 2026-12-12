@@ -56,7 +56,7 @@ const SPELLS := {
 	"hex": ["Hex", "The dealer's next card is a shadow: it counts minus its value.", "#9a6ad0"],
 	"stall": ["Stall", "This game the dealer stops one sooner: on 16, not 17.", "#6fb0a0"],
 	"fortune": ["Fortune", "Your next card is an Ace or a face card, if one is left in your deck.", "#ffb347"],
-	"wane": ["Wane", "Your last card drops two ranks. A face card becomes an 8.", "#a0b8e0"],
+	"wane": ["Wane", "Your last card drops two ranks for this hand. A face card becomes an 8.", "#a0b8e0"],
 }
 # id: [name, what it does, price, is it a bargain]
 const PATRONS := {
@@ -107,7 +107,7 @@ const PATRONS := {
 	"fetch": ["The Fetch", "Every round, creates a shadow copy of your rightmost charm (it takes no slot). Using any charm costs 2 gold.", 6, true],
 	# The full version's patrons (12 Dec, the content plan). Names and numbers are Claude's drafts for Z to tune.
 	"gancanagh": ["Gancanagh", "Each Queen in a winning hand adds x0.5 to the win.", 6, false],
-	"salamander": ["Salamander", "Each 7 in a winning hand adds x0.5 to the win.", 6, false],
+	"salamander": ["Salamander", "Each 7 in a winning hand adds x0.5 to the win. Exactly three 7s: x5.", 6, false],
 	"heron": ["Grey Heron", "Win while standing on 16 or less and it pays x2.", 6, false],
 	"cusith": ["Cu Sith", "After a lost game, your next win pays x2.", 6, false],
 	"bogle": ["Bogle", "Bust by exactly one and it's a push.", 7, false],
@@ -149,10 +149,9 @@ const OATHS := [
 	["Classic", "The mini game's rules: survive five games at each of ten dealers, then the Queen."],
 	["The Hunt", "Bankrupt every dealer. Bosses at tables 3 and 6, a final boss at 8."],
 	["Deeper Purses", "Every dealer's purse is a quarter deeper."],
-	["Dear Market", "Everything in the market costs 1 more."],
-	["Early Cut", "The cut card comes up at 18 cards, not 12."],
-	["Lean Start", "You start with 4 less gold."],
-	["Crowded Table", "One fewer patron seat."],
+	# (Z's sheet, 12 Dec: Early Cut and Lean Start dropped; Dear Market and Crowded Table reworked)
+	["Dear Market", "Market prices 25% off, but what you buy leaves after two dealers."],
+	["Crowded Table", "-1 charm slot, -2 spell slots, +2 patron seats."],
 	["Bitter Losses", "Lost games cost a quarter more."],
 	["The Boss's Due", "Every boss's purse is half again as deep."],
 ]
@@ -458,6 +457,8 @@ var borrowed: Array = []        # tricks this dealer has borrowed from others (d
 var crowned := false            # the tenth dealer: two borrowed tricks, a deeper purse
 var deck_id := "fair"           # the deck this run is played with (DECKS)
 var oath := 0                   # the run's oath (OATHS)
+var rented: Array = []          # Dear Market (oath 3): [kind, id, the round it was bought in] for what's bought there
+var rent_note := ""
 var oath_sel := 0               # the one picked on the deck screen
 var boss := ""                  # the Hunt: "" a regular table, "mid" a boss, "final" the final boss
 var frost_card := {}            # the Cailleach: your first card at her table, frozen; it comes back every game
@@ -681,7 +682,8 @@ func _init(h) -> void:
 		saved = saved.duplicate(true)
 		for field in MARKET_FIELDS:
 			set(field, saved[field])
-		oath = int(saved.get("oath", 0))
+		oath = mini(int(saved.get("oath", 0)), OATHS.size() - 1)
+		rented = Array(saved.get("rented", []))
 		cu_ready = bool(saved.get("cu_ready", false))
 		final_boss = str(saved.get("final_boss", "erlking"))
 		if not FINAL_BOSSES.has(final_boss):
@@ -732,8 +734,9 @@ func _fresh_run() -> void:
 	spells = ["flip", "peek"]
 	seals.clear()
 	dark.clear()
-	seats = START_SEATS - (1 if _oath(6) else 0)
-	max_spells = START_SPELLS
+	seats = START_SEATS + (2 if _oath(4) else 0)
+	max_spells = START_SPELLS - (2 if _oath(4) else 0)
+	rented.clear()
 	patrons.clear()
 	if deck_id == "unseelie":
 		patrons.append("magpie")
@@ -744,7 +747,7 @@ func _fresh_run() -> void:
 	wagers.clear()
 	wager_on = ""
 	dealers_met.clear()
-	gold = START_GOLD - (4 if deck_id == "seelie" else 0) - (4 if _oath(5) else 0)
+	gold = START_GOLD - (4 if deck_id == "seelie" else 0)
 	round_no = 1
 	rounds_done = 0
 	new_best = false
@@ -1151,10 +1154,14 @@ func _begin_round() -> void:
 	host.sfx("gt_arrive", 1.0, -2.0)    # a new dealer sits down: a rush, a harp, a gong (10 Dec)
 	if deck_id == "changeling" and round_no > 1:
 		_changeling_shift()
+	_rentals_leave()
 	_shuffle_shoe()                      # she shuffles and cuts a fresh shoe
 	_to_bet()
 	if deck_id == "changeling" and round_no > 1:
 		message = "The Changeling deck stirs: four of your cards have changed rank."
+	if rent_note != "":
+		message = rent_note
+		rent_note = ""
 	_talk("sit")
 
 
@@ -2390,7 +2397,11 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			var gm := 1.0 + 0.5 * queens * _n("gancanagh")
 			base = ceili(base * gm)
 			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(snappedf(gm, 0.1)), "sum": base, "patron": "gancanagh"})
-		if has("salamander") and sevens > 0:
+		if has("salamander") and sevens == 3:
+			for k in _n("salamander"):
+				base *= 5                # (Z's sheet, 12 Dec: exactly three 7s is x5)
+				_tally_add({"wait": 0.5, "do": "mult", "text": "x5", "sum": base, "patron": "salamander"})
+		elif has("salamander") and sevens > 0:
 			var sm := 1.0 + 0.5 * sevens * _n("salamander")
 			base = ceili(base * sm)
 			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(snappedf(sm, 0.1)), "sum": base, "patron": "salamander"})
@@ -2465,7 +2476,7 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			cost *= 2
 		if _shadow():
 			cost *= 2
-		if _oath(7):
+		if _oath(5):
 			cost = ceili(cost * 1.25)
 		if has("mouse"):
 			cost = maxi(1, ceili(cost * pow(0.9, _n("mouse"))))
@@ -2729,13 +2740,13 @@ func _oath(k: int) -> bool:
 func _oath_purse(p: int) -> int:
 	if _oath(2):
 		p = ceili(p * 1.25)
-	if _oath(8) and (dealer == "queen" or boss != ""):
+	if _oath(6) and (dealer == "queen" or boss != ""):
 		p = ceili(p * 1.5)
 	return p
 
 
 func _cut_at() -> int:
-	return 18 if _oath(4) else CUT_AT
+	return CUT_AT
 
 
 func _draw_title(area: Rect2) -> void:
@@ -4041,6 +4052,7 @@ func _take_reward(i: int) -> void:
 # A new spell: straight in if you know fewer than five, otherwise you choose one to replace (or keep yours).
 func _gain_spell(id: String) -> void:
 	if _spells_used() < max_spells:
+		_rent("spell", id)
 		spells.append(id)
 		charges[id] = _uses(id)
 		_resume()
@@ -4053,6 +4065,7 @@ func _swap(i: int) -> void:
 	if phase != "swap" or i < 0 or i >= spells.size():
 		return
 	_forget(str(spells[i]))
+	_rent("spell", swap_new)
 	spells.append(swap_new)
 	charges[swap_new] = _uses(swap_new)
 	host.sfx("gt_buy")
@@ -4061,7 +4074,7 @@ func _swap(i: int) -> void:
 
 # A charm is used at once: on one of five cards from your deck, or (a seal) on one of your spells.
 func _charm_slots() -> int:
-	return CHARM_SLOTS + _n("bowerbird") + (1 if deck_id == "hollow" else 0)
+	return CHARM_SLOTS + _n("bowerbird") + (1 if deck_id == "hollow" else 0) - (1 if _oath(4) else 0)
 
 
 func _held_used() -> int:
@@ -4384,6 +4397,7 @@ func save_market() -> void:
 		for field in MARKET_FIELDS:
 			snapshot[field] = get(field)
 		snapshot["oath"] = oath
+		snapshot["rented"] = rented.duplicate(true)
 		snapshot["cu_ready"] = cu_ready
 		snapshot["final_boss"] = final_boss
 		host.best["glimmerjack_market"] = snapshot.duplicate(true)
@@ -4445,7 +4459,36 @@ func _sell_price(id: String) -> int:
 	return maxi(SELL_PATRON, lep_pot) if id == "leprechaun" else SELL_PATRON
 
 
+# Dear Market (oath 3): what the market sells stays for two dealers, then leaves.
+func _rent(kind: String, id: String) -> void:
+	if _oath(3) and (phase == "shop" or resume_to == "shop"):
+		rented.append([kind, id, round_no])
+
+
+func _rentals_leave() -> void:
+	var gone: Array = []
+	for k in range(rented.size() - 1, -1, -1):
+		var e: Array = rented[k]
+		if round_no <= int(e[2]) + 2:
+			continue
+		rented.remove_at(k)
+		var id := str(e[1])
+		if str(e[0]) == "patron":
+			var at := patrons.find(id)
+			if at < 0:
+				continue
+			_undark("patron/" + id)
+			patrons.remove_at(at)
+			gone.append(str(PATRONS[id][0]))
+		elif spells.has(id):
+			_forget(id)
+			gone.append(str(SPELLS[id][0]))
+	if not gone.is_empty():
+		rent_note = "Your market time is up: %s leave%s." % [" and ".join(PackedStringArray(gone)), "s" if gone.size() == 1 else ""]
+
+
 func _seat_patron(id: String) -> void:
+	_rent("patron", id)
 	patrons.append(id)
 	if id == "pool":
 		pool_at = rounds_done
@@ -4505,7 +4548,7 @@ func _stock() -> void:
 		shop_items[shop_items.size() - 1] = {"kind": "wager", "id": w, "price": int(WAGERS[w][3]), "sold": false}
 	if _oath(3):
 		for item in shop_items:
-			item["price"] = int(item["price"]) + 1
+			item["price"] = maxi(1, roundi(int(item["price"]) * 0.75))
 
 
 func _can_buy(item: Dictionary) -> bool:
@@ -7327,7 +7370,7 @@ func _draw_stats(felt: Rect2) -> void:
 		var open := _deck_open(id)
 		host.txt(Vector2(r.position.x + 8, y), str(DECKS[id][0]).to_upper() if open else "? ? ?", "micro", host.IVORY if open else host.MUTED)
 		var won := _oath_won(id)
-		var v := "-" if won < 0 else ("WON" if won == 0 else "%d  %s" % [won, str(OATHS[won][0]).to_upper()])
+		var v := "-" if won < 0 else ("WON" if won == 0 else "%d  %s" % [won, str(OATHS[mini(won, OATHS.size() - 1)][0]).to_upper()])
 		host.txt(Vector2(r.end.x - 8 - host.width(v, "micro"), y), v, "micro", host.TEAL if won >= 0 else host.MUTED)
 
 
@@ -7796,6 +7839,8 @@ func _draw_oath_pick(felt: Rect2, show: String) -> void:
 		line = "Win a run to open the first oath: the Hunt." if top == 0 else "CLASSIC: the mini game's rules. Swear an oath with the arrows, or < and >."
 	else:
 		line = "%s: %s" % [str(OATHS[k][0]).to_upper(), OATHS[k][1]] + ("  Plus oaths 1-%d." % (k - 1) if k > 2 else ("  Plus oath 1." if k == 2 else ""))
+	if host.width(line, "micro") > felt.size.x - 40 and line.find("  Plus") > 0:
+		line = line.substr(0, line.find("  Plus"))      # (no room: the oaths before it go unsaid)
 	host.txt(Vector2(felt.position.x + 24, felt.position.y + 199), line, "micro", host.GOLD if k > 0 else host.MUTED)
 
 
