@@ -7,6 +7,8 @@ extends Node
 #   user://settings.cfg      yours, not the run's: [volume] master/music/sounds, [music] on, [window] fullscreen.
 #                            [window] fullscreen, scale (the window is 640 x 360 times this).
 # Keys: F11 fullscreen or a window, M music off and on, Esc the pause menu in a run (scripts/menus.gd).
+# In a browser (the itch.io build, Z 12 Dec; is_web()): no Quit, the page owns the window (fullscreen is only asked for
+# from a click and never saved, no window size), and the splash waits for a click so the browser lets the sound play.
 # A run saved when the game was left (the market, or the start of a hand) waits in saved_run while the title is up,
 # so the title and its menu come first; Continue puts it back and the game deals you in (arcade_cards.gd _init).
 const Host = preload("res://scripts/host.gd")
@@ -61,6 +63,7 @@ var host                        # scripts/host.gd
 var music_director              # scripts/music_player.gd (the game asks it for the title's timing)
 var volumes := {"master": 1.0, "music": 0.8, "sounds": 1.0}
 var fullscreen := true
+static var web := OS.has_feature("web")   # the itch.io browser build
 var window_scale := 2           # the window's size: 640 x 360 times this
 var saved_run = null            # a run left earlier, held back while the title is up (Continue brings it back)
 var menu                        # scripts/menus.gd
@@ -96,6 +99,8 @@ func _ready() -> void:
 		_open_title()
 	else:
 		var splash = Splash.new()        # the studio splash first, once a launch (Z, 12 Dec)
+		splash.host = host
+		splash.wait_click = web          # (a browser keeps the sound off until the first click)
 		splash.finished.connect(_open_title)
 		add_child(splash)
 
@@ -144,7 +149,13 @@ func quit_game() -> void:
 	if host.game != null:
 		host.game.save_market()
 	save_game()
+	if web:
+		return                           # (a browser page can't close itself; the menus show no Quit there)
 	get_tree().quit()
+
+
+static func is_web() -> bool:
+	return web
 
 
 # One line about the saved run, under Continue.
@@ -255,13 +266,16 @@ func _load_settings() -> void:
 	for k in volumes:
 		volumes[k] = clampf(float(cfg.get_value("volume", k, volumes[k])), 0.0, 1.0)
 	fullscreen = bool(cfg.get_value("window", "fullscreen", fullscreen))
+	if web:
+		fullscreen = false               # (a page can only go fullscreen from a click)
 	window_scale = int(cfg.get_value("window", "scale", window_scale))
 
 
 func set_fullscreen(on: bool) -> void:
 	fullscreen = on
 	_apply_window()
-	_save_setting("window", "fullscreen", fullscreen)
+	if not web:
+		_save_setting("window", "fullscreen", fullscreen)
 
 
 func set_window_scale(n: int) -> void:
@@ -283,6 +297,12 @@ func _apply_window() -> void:
 		return
 	if Engine.is_embedded_in_editor():
 		return                           # (run inside the editor's Game tab, the editor owns the window's size)
+	if web:
+		# the page owns the canvas's size; fullscreen is the browser's, asked for from a click (Settings or F11)
+		var is_full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		if fullscreen != is_full:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+		return
 	if fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	else:
@@ -298,6 +318,8 @@ func _apply_window() -> void:
 # and the text stays crisp. When a whole multiple would leave a wide black border (Z, 12 Dec: "full screen is not full
 # screen": 1228 x 691 only fits 1x), it is scaled to fill instead.
 func _fit_scale() -> void:
+	if web:                              # (the browser's own Esc or F11 may have left fullscreen)
+		fullscreen = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 	var root := get_tree().root
 	var w := Vector2(root.size)
 	var fit := minf(w.x / 640.0, w.y / 360.0)

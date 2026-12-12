@@ -14,6 +14,11 @@ const FADE_IN := 0.35
 const HOLD := 0.7
 const FADE_OUT := 0.45
 static var shown := false
+# In a browser (scripts/main.gd is_web) the splash first waits on black for a click or a key: the browser keeps the
+# sound off until the page is clicked, and the click also gives the game the keyboard.
+var wait_click := false
+var host                          # scripts/host.gd (its bitmap fonts draw the "click to play" words)
+var words: Node2D
 
 var t := 0.0
 var leaving := -1.0              # when the fade out began
@@ -35,9 +40,18 @@ func _ready() -> void:
 	view.mouse_filter = Control.MOUSE_FILTER_STOP
 	view.draw.connect(_draw_view)
 	add_child(view)
+	words = Node2D.new()
+	words.draw.connect(_draw_words)
+	add_child(words)
 
 
 func _process(delta: float) -> void:
+	if wait_click:
+		t = 0.0
+		view.queue_redraw()
+		words.queue_redraw()
+		return
+	words.visible = false
 	t += delta
 	var play := FADE_IN + FRAMES / FPS
 	if leaving < 0.0 and t >= play + HOLD:
@@ -68,6 +82,12 @@ func _play(sound: String) -> void:
 
 func _input(event: InputEvent) -> void:
 	if leaving >= 0.0:
+		return
+	if wait_click:
+		if (event is InputEventKey and event.pressed and not event.echo) or (event is InputEventMouseButton and event.pressed) \
+				or (event is InputEventScreenTouch and event.pressed):
+			wait_click = false           # (this click lets the sound start; the splash plays from here)
+			get_viewport().set_input_as_handled()
 		return
 	if (event is InputEventKey and event.pressed and not event.echo) or (event is InputEventMouseButton and event.pressed) \
 			or (event is InputEventScreenTouch and event.pressed) or (event is InputEventJoypadButton and event.pressed):
@@ -153,3 +173,15 @@ func _cut_badge(img: Image) -> void:
 	back = ImageTexture.create_from_image(img)
 	if hi.x >= lo.x:
 		badge = Rect2(lo, hi - lo + Vector2i.ONE)
+
+
+func _draw_words() -> void:
+	if host == null or not wait_click:
+		return
+	var keep = host.canvas
+	host.canvas = words
+	var c := view.size / 2.0
+	host.txt_c(c.x, c.y - 26, "Glimmerjack", "title", host.GOLD)
+	var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() / 400.0)
+	host.txt_c(c.x, c.y + 14, "CLICK TO PLAY", "strong", Color(host.INK, pulse))
+	host.canvas = keep

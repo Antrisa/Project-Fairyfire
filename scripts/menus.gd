@@ -103,7 +103,7 @@ func cancel() -> bool:
 	if g == null:
 		return false
 	if str(g.phase) == "title":
-		if title_menu():
+		if title_menu() and not main.is_web():     # (no Quit in a browser)
 			confirm("Quit Glimmerjack?", func(): main.quit_game())
 			return true
 		return false
@@ -228,16 +228,21 @@ func _draw_title_menu(view: Rect2) -> void:
 	_btn("new", Rect2(x0 + w + gap, y, w, BTN_H), "New run", not has_run)
 	_btn("grimoire", Rect2(x0 + 2 * (w + gap), y, w, BTN_H), "Grimoire")
 	y += BTN_H + 6
-	_btn("settings", Rect2(x0, y, w, BTN_H), "Settings")
-	_btn("credits", Rect2(x0 + w + gap, y, w, BTN_H), "Credits")
-	_btn("quit", Rect2(x0 + 2 * (w + gap), y, w, BTN_H), "Quit")
+	if main.is_web():                    # (no Quit in a browser: the two left are centred under the three)
+		_btn("settings", Rect2(x0 + (w + gap) / 2.0, y, w, BTN_H), "Settings")
+		_btn("credits", Rect2(x0 + (w + gap) * 1.5, y, w, BTN_H), "Credits")
+	else:
+		_btn("settings", Rect2(x0, y, w, BTN_H), "Settings")
+		_btn("credits", Rect2(x0 + w + gap, y, w, BTN_H), "Credits")
+		_btn("quit", Rect2(x0 + 2 * (w + gap), y, w, BTN_H), "Quit")
 	if has_run:
 		var s: String = main.saved_run_line()
 		host.txt_c(view.get_center().x, y + BTN_H + 6, s, "label", host.MUTED)
 
 
 func _draw_pause(view: Rect2) -> void:
-	var r := Rect2(view.get_center() - Vector2(110, 82), Vector2(220, 164)).abs()
+	var web: bool = main.is_web()        # (no Quit to desktop in a browser)
+	var r := Rect2(view.get_center() - Vector2(110, 69 if web else 82), Vector2(220, 138 if web else 164)).abs()
 	r.position = r.position.round()
 	var y := _box(r, "Paused")
 	var x := r.position.x + 20
@@ -245,7 +250,8 @@ func _draw_pause(view: Rect2) -> void:
 	_btn("resume", Rect2(x, y, w, BTN_H), "Resume", true)
 	_btn("settings", Rect2(x, y + 26, w, BTN_H), "Settings")
 	_btn("leave", Rect2(x, y + 52, w, BTN_H), "Save and leave")
-	_btn("quit_run", Rect2(x, y + 78, w, BTN_H), "Quit to desktop")
+	if not web:
+		_btn("quit_run", Rect2(x, y + 78, w, BTN_H), "Quit to desktop")
 	host.txt_c(r.get_center().x, r.end.y - 18, "ESC RESUME", "micro", host.MUTED)
 
 
@@ -272,13 +278,18 @@ func _draw_settings(view: Rect2) -> void:
 	_btn("fullscreen", Rect2(cx, y, 94, BTN_H), "Fullscreen", main.fullscreen)
 	_btn("windowed", Rect2(cx + 100, y, 94, BTN_H), "Window", not main.fullscreen)
 	y += 28
-	host.txt(Vector2(lx, y + 4), "Window size", "label", host.INK if not main.fullscreen else host.MUTED)
-	var can: bool = not main.fullscreen
-	_btn("scale_down", Rect2(cx, y, 40, BTN_H), "-", false, can and main.window_scale > 1)
-	var size_s := "%dx   %d x %d" % [main.window_scale, 640 * main.window_scale, 360 * main.window_scale]
-	host.txt_c(cx + 97, y + 4, size_s, "label", host.INK if can else host.MUTED)
-	_btn("scale_up", Rect2(cx + 154, y, 40, BTN_H), "+", false, can and main.window_scale < main.max_window_scale())
-	y += 34
+	if main.is_web():                    # (in a browser the page sets the size)
+		host.txt(Vector2(lx, y + 4), "Window size", "label", host.MUTED)
+		host.txt(Vector2(cx, y + 4), "Set by your browser", "label", host.MUTED)
+		y += 34
+	else:
+		host.txt(Vector2(lx, y + 4), "Window size", "label", host.INK if not main.fullscreen else host.MUTED)
+		var can: bool = not main.fullscreen
+		_btn("scale_down", Rect2(cx, y, 40, BTN_H), "-", false, can and main.window_scale > 1)
+		var size_s := "%dx   %d x %d" % [main.window_scale, 640 * main.window_scale, 360 * main.window_scale]
+		host.txt_c(cx + 97, y + 4, size_s, "label", host.INK if can else host.MUTED)
+		_btn("scale_up", Rect2(cx + 154, y, 40, BTN_H), "+", false, can and main.window_scale < main.max_window_scale())
+		y += 34
 	# sound
 	for row in [["master", "Master volume"], ["music", "Music"], ["sounds", "Sounds"]]:
 		var which: String = row[0]
