@@ -6524,10 +6524,11 @@ func draw(area: Rect2) -> void:
 			_draw_card(mine[i], Vector2.ZERO, turn_k < 0.5)
 			cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			continue
-		_draw_card(mine[i], card_at, false)
 		if host.hover == "look/m%d" % i or host.hover == "hand/%d" % i:
-			lift_i = i
+			lift_i = i                   # drawn once, lifted, after the rest (Z, 12 Dec: the card showed under it)
 			lift_at = card_at
+		else:
+			_draw_card(mine[i], card_at, false)
 		if not (armed >= 0 and phase == "turn") and _card_tip(mine[i]) != "":
 			host.hits.append(["look/m%d" % i, Rect2(card_at, Vector2(30, 42)), true])
 		if armed >= 0 and phase == "turn":
