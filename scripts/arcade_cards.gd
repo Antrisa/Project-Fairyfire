@@ -129,6 +129,15 @@ const DEALERS := {
 	"spider": ["The Weaver", "One of your spells is tied up this round."],
 	"coin_hag": ["The Hag", "Each game she takes one of your patrons and uses it against you."],
 	"changeling": ["The Changeling", "After the deal, your first card is replaced with one from her deck."],
+	# The full version's dealers and bosses (12 Dec; Z picked them, all of them women). Their faces are stand-ins until
+	# Z's art packs arrive (STAND_IN, below).
+	"brollachan": ["The Brollachan", "A shapeless shadow. Her face-up card stays dark until she plays."],
+	"mirror_maid": ["The Mirror Maid", "Her deck is full of mirror cards: each counts as a copy of her last card, or 2."],
+	# the Hunt's mini bosses (tables 3 and 6)
+	"huntress": ["The Huntress", "Every third game is the Hunt: the bets are doubled. Her hound cards bite when she wins."],
+	"spinner": ["Habetrot the Spinner", "Each game she spins away one of your patrons and one of your spells, for that game only. Some spells she can cast herself."],
+	# a final boss
+	"cailleach": ["The Cailleach", "Your first card freezes: it comes back as your first card every game at her table."],
 	# the final boss (the final table, below): not one of the run's ten
 	"queen": ["Queen Aurelith", "She holds your name. Bankrupt her to win it back."],
 }
@@ -156,10 +165,46 @@ const OATHS := [
 const HUNT_LEN := 8
 const HUNT_BOSSES := [3, 6]
 const HUNT_PURSE := {"": 9, "mid": 16, "final": 30}     # in low bets
+const MID_BOSSES := ["huntress", "spinner"]             # one at table 3, the other at table 6
+# Faces for the new dealers until Z's art packs arrive: id -> the dealer whose art, voice and moves it borrows.
+# Delete a line once that dealer's own art is in art/arcade (gloaming_<id>.png and friends).
+const STAND_IN := {"brollachan": "changeling", "mirror_maid": "glamourer", "huntress": "puck", "spinner": "spider",
+	"cailleach": "coin_hag"}
+# Habetrot's spells (Z, 12 Dec: "a list of compatibility spells she can take; ones not compatible she just can't
+# use, so it's like a freeze"). These she can cast on her own hand, once, when it helps her; any other spell she
+# spins away is only frozen for the game.
+const SPIN_CASTS := ["flip", "redraw", "trim", "wane", "echo"]
+# The house decks (Z, 12 Dec: "every dealer should have some special cards and decks unique to them, with mini
+# bosses having more special cards, and bosses even more and maybe unique special cards"). Each new shoe marks
+# that many of her 52 cards. id (a dealer, or a final boss) -> {kind: how many}. Crowned dealers add 2 gilt.
+const HOUSE_DECKS := {
+	"thorn_queen": {"gilt": 2, "shade": 1}, "winter_king": {"gilt": 2, "frost": 1}, "glamourer": {"gilt": 2, "mirror": 1},
+	"puck": {"gilt": 2, "shade": 1}, "moth_queen": {"gilt": 2, "flame": 1}, "piper": {"gilt": 3},
+	"spider": {"gilt": 2, "spindle": 1}, "coin_hag": {"gilt": 3}, "changeling": {"gilt": 2, "shade": 1},
+	"brollachan": {"shade": 4, "gilt": 1}, "mirror_maid": {"mirror": 4, "gilt": 1},
+	"huntress": {"hound": 5, "horn": 2, "gilt": 2}, "spinner": {"spindle": 5, "shade": 2, "gilt": 2},
+	"cailleach": {"frost": 6, "shade": 3, "gilt": 3, "hound": 2},
+	"erlking": {"horn": 5, "hound": 4, "shade": 3, "gilt": 3},
+	"moth_empress": {"flame": 5, "mirror": 3, "shade": 3, "gilt": 3},
+}
+# The house's special cards: kind -> [name, what it does (the hover tip), its colour]. Gilt is the ordinary gilded
+# card (in her hand it costs you 2 more when she wins).
+const HOUSE_KINDS := {
+	"gilt": ["Gilded", "If she wins with it, you pay 2 gold more.", "#d8aa3f"],
+	"shade": ["Shade", "Stays dark until the hand is over.", "#6a5a90"],
+	"mirror": ["Mirror", "Counts as a copy of her last card, or 2, whichever is better for her.", "#c8e0f0"],
+	"hound": ["Hound", "If she wins with it, you pay another low bet.", "#c0603a"],
+	"horn": ["Horn", "When she draws it, the bet rises by the low bet.", "#e0a040"],
+	"spindle": ["Spindle", "When she draws it, one of your spells loses a charge.", "#d890c0"],
+	"frost": ["Frost", "Counts nothing if it would bust her.", "#a8e0ff"],
+	"flame": ["Moth flame", "While she holds it, she can go one higher before she busts.", "#ff9a50"],
+}
 # id: [name, the dealer it wears for now, what it does (shown on its tile), the tricks it borrows]
 const FINAL_BOSSES := {
 	"erlking": ["The Erl-Queen", "winter_king", "The lady of the Wild Hunt. Stakes rise every game, and what you lose feeds her purse.", ["coin_hag", "piper", "spider"]],
 	"moth_empress": ["The Moth Empress", "moth_queen", "She burns brightest last. Stakes rise every game, and what you lose feeds her purse.", ["glamourer", "puck", "thorn_queen"]],
+	# (Z's pick, 12 Dec) her own dealer entry, so her freeze is her trick; she wears the Hag's face for now
+	"cailleach": ["The Cailleach", "cailleach", "The winter hag. Your first card freezes and comes back every game. Stakes rise every game, and what you lose feeds her purse.", ["moth_queen", "brollachan"]],
 }
 
 # The final table (10 Dec; Zachary: "a final boss, a lot of money, and there are no rounds, you just have to bankrupt
@@ -191,7 +236,7 @@ const MINUS_21 := "Minus twenty-one! The table turns inside out."
 # The dealers in three tiers (Zachary, 10 Dec: "make some of the later dealers more powerful and/or interesting").
 # Dealers 2-4 come from the first tier, 5-7 the second, 8-10 the third, each tier in a random order. From dealer 6
 # each one also borrows a trick from another dealer; the tenth is Crowned: two borrowed tricks and a deeper purse.
-const DEALER_TIERS := [["thorn_queen", "piper", "moth_queen"], ["puck", "glamourer", "changeling"], ["winter_king", "spider", "coin_hag"]]
+const DEALER_TIERS := [["thorn_queen", "piper", "moth_queen"], ["puck", "glamourer", "changeling", "brollachan"], ["winter_king", "spider", "coin_hag", "mirror_maid"]]
 const TRICK_SHORT := {
 	"thorn_queen": "Thorns (her face cards raise the bet)",
 	"winter_king": "Frost (three actions a game)",
@@ -202,6 +247,8 @@ const TRICK_SHORT := {
 	"spider": "Web (one spell tied up)",
 	"coin_hag": "Hag's grasp (takes a patron)",
 	"changeling": "Swap (your first card replaced)",
+	"brollachan": "Shroud (her face-up card dark)",
+	"mirror_maid": "Looking-glass (mirror cards)",
 }
 # The decks (Zachary, 10 Dec: "a few special cards in the generic deck so you don't have to buy them to experience
 # them, then some other themed decks you unlock by beating the game"). Each win unlocks the next deck in the list.
@@ -237,7 +284,10 @@ const TALK := {
 	"thorn_queen": {"sit": ["Every crown I turn will cost you.", "Mind the thorns, little guest."],
 		"lose": ["A scratch. Nothing more.", "Enjoy it while it lasts."], "win": ["Roses want feeding.", "It stings, doesn't it?"],
 		"out": ["You've stripped my garden bare."]},
-	"winter_king": {"sit": ["Three moves. Spend them wisely.", "Cold hands, clear head."],
+	"winter_king": {"sit": ["Three moves. Spend them wisely.", "Cold hands, clear head.",
+			# (Z, 12 Dec: the name's a pun; she should say something about it)
+			"King? I am. Of winter. Nobody said a king had to be a man.", "Yes, King. Queen was taken, and look how she ended.",
+			"Call me Queen and I'll freeze your tongue to the table."],
 		"lose": ["Hm. A thaw.", "The ice gives, this once."], "win": ["Winter always collects.", "Too slow."],
 		"out": ["My vaults are empty. Spring comes early."]},
 	"glamourer": {"sit": ["Two faces, darling. Guess which is mine.", "Nothing here is what it seems."],
@@ -258,6 +308,22 @@ const TALK := {
 	"coin_hag": {"sit": ["Lend me a friend, dearie.", "What's yours is mine, a game at a time."],
 		"lose": ["Keep it, then. For now.", "Bah."], "win": ["Into the purse it goes.", "I'll have that, and that."],
 		"out": ["Robbed! Me! The cheek of it."]},
+	# the full version's dealers (Claude's placeholder lines)
+	"brollachan": {"sit": ["You can't see me. That's rather the point.", "I have no shape. I'll borrow yours."],
+		"lose": ["The light found me.", "Hm. A gap in the dark."], "win": ["You never saw it coming.", "Darkness keeps what it takes."],
+		"out": ["Nothing left of me but shadow."]},
+	"mirror_maid": {"sit": ["Look closely. Which of us is dealing?", "Whatever I draw, I draw twice."],
+		"lose": ["A crack in the glass.", "You've spoiled my reflection."], "win": ["You lost to yourself.", "Same again, darling."],
+		"out": ["Shattered. Seven years for you, I'm afraid."]},
+	"huntress": {"sit": ["Run, little quarry. It's more fun.", "Every third game the horn blows. Listen for it."],
+		"lose": ["A clean miss.", "You're quicker than you look."], "win": ["The hounds have you.", "Caught by the heel."],
+		"out": ["The hunt is over. You're the hunter now."]},
+	"spinner": {"sit": ["Sit, sit. I'll just borrow a thread or two.", "Everything unravels. I simply help it along."],
+		"lose": ["A dropped stitch.", "The thread snaps."], "win": ["Spun into my cloth.", "That trick of yours suits me."],
+		"out": ["My wheel's run dry."]},
+	"cailleach": {"sit": ["Winter is long, and I am older than it.", "Your first card is mine now. Keep it. Forever."],
+		"lose": ["A thaw. It won't last.", "The ice cracks, a little."], "win": ["The cold takes everything in the end.", "Frozen fast."],
+		"out": ["Spring. At last. Go on, then."]},
 	"queen": {"sit": ["At last! The one who climbed all the way up. Sit, sit.", "I've kept your name safe, darling. Win it back.",
 			"Such a long climb for such a little name.", "Shall we play for it? Everything else is so dull."],
 		"lose": ["Oh, how lovely for you!", "Take it, take it. I have plenty.", "Clever thing!", "Oh, you ARE fun.",
@@ -394,6 +460,10 @@ var deck_id := "fair"           # the deck this run is played with (DECKS)
 var oath := 0                   # the run's oath (OATHS)
 var oath_sel := 0               # the one picked on the deck screen
 var boss := ""                  # the Hunt: "" a regular table, "mid" a boss, "final" the final boss
+var frost_card := {}            # the Cailleach: your first card at her table, frozen; it comes back every game
+var spun := ""                  # Habetrot: the spell she's spun away this game
+var spun_used := false          # ...and whether she's cast it
+var shades_open := false        # her shade cards turn up once the hand is over
 var final_boss := "erlking"     # the Hunt's final boss this run (FINAL_BOSSES)
 var queen_full := 0             # the Queen's purse when she sat down
 var queen_phase := 0            # 0 the Gilded Queen ... 3 the Shadow Queen
@@ -618,7 +688,7 @@ func _init(h) -> void:
 			final_boss = FINAL_BOSSES.keys()[0]
 		gold_shown = gold
 		gold_hold = gold
-		scenes[dealer] = _texture("res://art/arcade/gloaming_%s.png" % dealer)
+		scenes[_skin(dealer)] = _texture("res://art/arcade/gloaming_%s.png" % _skin(dealer))
 		phase = "shop"
 		return
 	_fresh_run()
@@ -637,7 +707,7 @@ func music() -> String:
 		return ""                        # the opening plays its own score
 	if phase == "title" or (round_no == 1 and not house_broken and not opening_seen):
 		return "gloaming_table_title"
-	if house_broken or dealer in ["thorn_queen", "winter_king", "moth_queen", "spider", "coin_hag", "queen"]:
+	if house_broken or boss != "" or dealer in ["thorn_queen", "winter_king", "moth_queen", "spider", "coin_hag", "queen", "mirror_maid"]:
 		return "gloaming_table_boss"
 	return "gloaming_table_main" if round_no % 2 == 1 else "gloaming_table_main_2"
 
@@ -832,7 +902,11 @@ func _limit(h: Array = []) -> int:
 
 
 func _dealer_limit() -> int:
-	return (22 if _trick("moth_queen") or (dealer == "queen" and queen_phase >= 2) else 21) + (1 if hag_took == "moth" else 0)
+	var flames := 0
+	for c in theirs:
+		if _hk(c) == "flame":
+			flames += 1
+	return (22 if _trick("moth_queen") or (dealer == "queen" and queen_phase >= 2) else 21) + (1 if hag_took == "moth" else 0) + flames
 
 
 # Does the dealer take another card on t? Normally she draws to 17. Against the Kelpie she plays freely: she can
@@ -861,6 +935,44 @@ func _value(c: Dictionary) -> int:
 
 
 func total(hand: Array, lim: int = 21) -> int:
+	# a mirror card counts as a copy of the card before it, or 2; a frost card counts nothing if it would bust her.
+	# Each takes whichever reading gives the best hand that isn't over (or, if every reading is over, the lowest).
+	for i in hand.size():
+		var kind := _hk(hand[i])
+		if kind != "mirror" and kind != "frost":
+			continue
+		var a: Dictionary = hand[i].duplicate()
+		var b: Dictionary = hand[i].duplicate()
+		a.erase("hk")
+		b.erase("hk")
+		if kind == "mirror":
+			a["rank"] = 2
+			a["neg"] = false
+			if i > 0:
+				var prev: Dictionary = hand[i - 1]
+				for f in ["rank", "neg", "star", "die", "pick", "opts"]:
+					b.erase(f)
+					if prev.has(f):
+						b[f] = prev[f]
+				if _hk(prev) != "":
+					b["hk"] = prev["hk"]     # (a mirror of a mirror, or of frost, reads the same way)
+			else:
+				b = a
+		else:
+			b["rank"] = 0
+		var ha := hand.duplicate()
+		var hb := hand.duplicate()
+		ha[i] = a
+		hb[i] = b
+		var ta := total(ha, lim)
+		var tb := total(hb, lim)
+		if ta <= lim and tb <= lim:
+			return maxi(ta, tb)
+		if ta <= lim:
+			return ta
+		if tb <= lim:
+			return tb
+		return mini(ta, tb)
 	var sum := 0
 	var aces := 0
 	var stars := 0
@@ -921,6 +1033,11 @@ func _choose_dealer(number: int) -> String:
 		return str(FINAL_BOSSES[final_boss][1])
 	if rounds_done >= RUN_LEN and not house_broken and not _hunt():
 		return "queen"
+	if _hunt_table() and HUNT_BOSSES.has(number):
+		var mids: Array = MID_BOSSES.filter(func(m): return not dealers_met.has(m))
+		if mids.is_empty():
+			mids = MID_BOSSES.duplicate()
+		return str(mids[_rand(mids.size())])
 	var tier: int = clampi((number - 2) / 3, 0, 2)
 	if _hunt_table():
 		tier = 0 if number <= 3 else (1 if number <= 6 else 2)
@@ -953,6 +1070,7 @@ func _begin_round() -> void:
 	queen_games = 0
 	queen_phase = 0
 	boss = ""
+	game_no = 1                          # (before her purse is counted: the Huntress doubles every third game's bets)
 	if _hunt_table():
 		if round_no >= HUNT_LEN:
 			boss = "final"
@@ -975,16 +1093,18 @@ func _begin_round() -> void:
 		var n := 0
 		if round_no >= 6:
 			n = 1
-		if round_no >= RUN_LEN or house_broken or boss == "mid":
+		if round_no >= RUN_LEN or house_broken:
 			n = 2 + (fp_depth / 2 if house_broken else 0)   # free play: one more borrowed trick every second dealer
 			crowned = true
+		if boss == "mid":
+			n = 1                        # a mini boss: her own trick and deck, and one borrowed trick
 		var pool: Array = []
 		for id in TRICK_SHORT:
 			if id != dealer and not (id == "winter_king" and not crowned):
 				pool.append(id)
 		borrowed = _some(pool, n)
-	if not scenes.has(dealer):
-		scenes[dealer] = _texture("res://art/arcade/gloaming_%s.png" % dealer)
+	if not scenes.has(_skin(dealer)):
+		scenes[_skin(dealer)] = _texture("res://art/arcade/gloaming_%s.png" % _skin(dealer))
 	dealer_stack = (QUEEN_PURSE if dealer == "queen" else (12 if crowned else 9)) * _bets()[0]
 	if _hunt_table():
 		dealer_stack = int(HUNT_PURSE[boss]) * int(_bets()[0])
@@ -1016,6 +1136,7 @@ func _begin_round() -> void:
 	for id in spells:
 		charges[id] = _uses(id)
 	tied = ""
+	frost_card = {}
 	if _trick("spider") and not spells.is_empty():
 		tied = str(spells[_rand(spells.size())])
 		_sheet_play("weaving")
@@ -1049,7 +1170,7 @@ func _name() -> String:
 func _regulars() -> Array:
 	var out: Array = []
 	for id in DEALERS:
-		if not id in ["sorrel", "queen"]:
+		if not id in ["sorrel", "queen", "cailleach"] and not MID_BOSSES.has(id):
 			out.append(id)
 	return out
 
@@ -1058,9 +1179,14 @@ func _shadow() -> bool:
 	return dealer == "queen" and queen_phase >= SHADOW_AT
 
 
-# Whose face, voice and manner are at the table: the Queen turns into the Shadow Queen.
+# Whose face, voice and manner are at the table: the Queen turns into the Shadow Queen, and a new dealer wears
+# her stand-in's face until her own art arrives.
 func _art_id() -> String:
-	return "shadow_queen" if _shadow() else dealer
+	return "shadow_queen" if _shadow() else _skin(dealer)
+
+
+func _skin(id: String) -> String:
+	return str(STAND_IN.get(id, id))
 
 
 # What's drawn: the Shadow Queen only once the gold mask has finished breaking.
@@ -1075,11 +1201,18 @@ func _trick(id: String) -> bool:
 	return dealer == id or borrowed.has(id)
 
 
+# The Huntress: every third game is the Hunt, and the bets are doubled.
+func _hunt_game() -> bool:
+	return _trick("huntress") and game_no % 3 == 0
+
+
 # The three bets on offer this round: low, middle, high.
 func _bets() -> Array:
 	var u: int = round_no * (2 if _trick("piper") else 1)
 	if dealer == "queen" or boss == "final":
 		u = (round_no + queen_games) * (2 if _trick("piper") else 1)   # the stakes rise every game at the final table
+	if _hunt_game():
+		u *= 2
 	if house_broken and fp_depth > 0:
 		# free play: the stakes climb x1.6 every dealer, and her purse with them (it's counted in low bets), so the
 		# bets never fall behind her gold, and the high bet is four times the low (Zachary, 10 Dec: "betting needs
@@ -1188,10 +1321,26 @@ func _deal() -> void:
 	pick_later.clear()
 	message = ""
 	hag_took = ""
+	shades_open = false
+	spun = ""
+	spun_used = false
 	if _trick("coin_hag") and not patrons.is_empty():
 		hag_took = str(patrons[_rand(patrons.size())])
 		_sheet_play("coin_flip")
 		message = "The Hag takes your %s for this game." % PATRONS[hag_took][0]
+	if _trick("spinner"):
+		# Habetrot spins away a patron and a spell for this game only (Z, 12 Dec): what she doesn't use, she loses
+		var took: Array = []
+		if hag_took == "" and not patrons.is_empty():
+			hag_took = str(patrons[_rand(patrons.size())])
+			took.append(str(PATRONS[hag_took][0]))
+		var live: Array = spells.filter(func(id): return id != tied and int(charges.get(id, 0)) > 0)
+		if not live.is_empty():
+			spun = str(live[_rand(live.size())])
+			took.append(str(SPELLS[spun][0]) + ("" if SPIN_CASTS.has(spun) else " (frozen)"))
+		if not took.is_empty():
+			_sheet_play("weaving")
+			message = "Habetrot spins away your %s for this game." % " and ".join(PackedStringArray(took))
 	phase = "deal"
 	queue = [[0.25, "p"], [0.25, "d"], [0.25, "p"], [0.25, "d"]]
 	if _trick("glamourer"):
@@ -1214,12 +1363,54 @@ func _shuffle_shoe() -> void:
 	if dealer == "queen":
 		pile.append(_name_card())        # your name, in your deck and hers
 		house.append(_name_card())
+	house.shuffle()
+	_mark_house()
 	pile.shuffle()
 	house.shuffle()
 	shuffle_at = clock
 	host.sfx("gt_shuffle", 0.95, -3.0)
 	sounds_due.append([0.45, "gt_shuffle", 1.1, -4.0])
 	sounds_due.append([0.95, "gt_flip", 0.8, -3.0])      # the cut
+
+
+# The dealer's house deck: some of her cards are special (HOUSE_DECKS). Her borrowed tricks bring a little of
+# their owners' decks with them.
+func _house_kinds() -> Dictionary:
+	var out: Dictionary = {}
+	var own: Dictionary = HOUSE_DECKS.get(final_boss if boss == "final" else dealer, {})
+	for k in own:
+		out[k] = int(own[k])
+	if crowned:
+		out["gilt"] = int(out.get("gilt", 0)) + 2
+	for b in borrowed:
+		if b == "mirror_maid":
+			out["mirror"] = int(out.get("mirror", 0)) + 2
+		elif b == "brollachan":
+			out["shade"] = int(out.get("shade", 0)) + 2
+	return out
+
+
+func _mark_house() -> void:
+	var kinds := _house_kinds()
+	var at := 0
+	for k in kinds:
+		for n in int(kinds[k]):
+			while at < house.size() and bool(house[at]["star"]):
+				at += 1
+			if at >= house.size():
+				return
+			var c: Dictionary = house[at]
+			at += 1
+			if k == "gilt":
+				c["gilt"] = true
+				continue
+			c["hk"] = k
+			if k == "mirror":
+				c["rank"] = 2            # (a mirror card shows a 2: what it counts when there's nothing to copy)
+
+
+func _hk(c: Dictionary) -> String:
+	return str(c.get("hk", ""))
 
 
 # A change to a card in your deck reaches its copy waiting in the shoe (or takes it out, if it's gone from the deck).
@@ -1317,7 +1508,13 @@ func _call_theirs() -> void:
 	card_pop[int(theirs[n - 1]["id"])] = clock
 	var step: int = clampi(n - 2, 0, PENTA.size() - 1)
 	var note: float = minf(2.2, pow(2.0, float(PENTA[step]) / 12.0))
-	if t > dl:
+	if t > dl and _shades_dark():
+		_word(at, "?", host.IVORY)       # (a shade card hides her count until the hand is over)
+		host.sfx("gt_score", note * 0.7, -3.0)
+	elif _shades_dark():
+		_word(at, "?", host.IVORY)
+		host.sfx("gt_score", note * 0.7, -3.0)
+	elif t > dl:
 		_word(at, "BUST %d" % t, Color("#7fd6b4"))
 		_sparks(at + Vector2(0, 16), 22, Color("#7fd6b4"), 110.0)
 		host.sfx("gt_mult", 0.8, -2.0)
@@ -1340,6 +1537,33 @@ func _draw_theirs() -> void:
 	host.sfx("gt_card", rng.randf_range(0.82, 0.95), -4.0)
 	if not (hidden and theirs.size() == 2):          # (her hidden card pricks when it's turned up)
 		_thorn(c)
+		_house_card(c)
+
+
+# A house card's effect as she draws it (the Horn and the Spindle; the rest work in the count or the payout).
+func _house_card(c: Dictionary) -> void:
+	match _hk(c):
+		"horn":
+			stake += int(_bets()[0])
+			message = "A horn card: the bet rises to %d." % stake
+			host.sfx("gt_arrive", 1.4, -8.0)
+		"spindle":
+			var live: Array = spells.filter(func(id): return int(charges.get(id, 0)) > 0 and int(charges.get(id, 0)) < 99)
+			if not live.is_empty():
+				var id := str(live[_rand(live.size())])
+				charges[id] = int(charges[id]) - 1
+				message = "A spindle card: your %s loses a charge." % str(SPELLS[id][0])
+				_sparks(_house_at(), 10, Color(str(HOUSE_KINDS["spindle"][2])), 60.0)
+
+
+# Her shade cards still dark?
+func _shades_dark() -> bool:
+	if shades_open or phase in ["result", "farewell", "over"]:
+		return false
+	for c in theirs:
+		if _hk(c) == "shade":
+			return true
+	return false
 
 
 # The Thorn Queen: each face card she shows raises the bet by the low bet.
@@ -1352,6 +1576,10 @@ func _thorn(c: Dictionary) -> void:
 
 
 func _face_down(i: int) -> bool:
+	if i < theirs.size() and _hk(theirs[i]) == "shade" and not shades_open and not phase in ["result", "farewell", "over"]:
+		return true                      # a shade card stays dark until the hand is over
+	if i == 0 and hidden and _trick("brollachan") and not (has("firefly") or glimpsed):
+		return true                      # the Brollachan: her face-up card is dark too
 	if not hidden:
 		return false
 	if i == 1:
@@ -1364,7 +1592,20 @@ func _face_down(i: int) -> bool:
 func _run(action: String) -> void:
 	match action:
 		"p":
-			_draw_mine()
+			if _trick("cailleach") and mine.is_empty() and not frost_card.is_empty():
+				var fc: Dictionary = frost_card.duplicate(true)   # the Cailleach: your frozen first card, back again
+				_uid += 1
+				fc["id"] = _uid
+				fc["frozen"] = true
+				_take(fc)
+				host.sfx("gt_card", 0.7, -4.0)
+				_sparks(_hand_at() + Vector2(-17, 0), 10, Color("#a8e0ff"))
+			else:
+				_draw_mine()
+				if _trick("cailleach") and mine.size() == 1 and frost_card.is_empty():
+					frost_card = mine[0].duplicate(true)
+					mine[0]["frozen"] = true
+					message = "The Cailleach breathes on your first card: it freezes."
 		"d":
 			_draw_theirs()
 		"g":
@@ -1399,6 +1640,7 @@ func _run(action: String) -> void:
 			flip_at = clock
 			if theirs.size() > 1:
 				_thorn(theirs[1])
+				_house_card(theirs[1])
 			host.sfx("gt_flip", 1.0, -2.0)
 			queue.append([TURN_OVER, "callout"])
 		"callout":
@@ -1411,6 +1653,9 @@ func _run(action: String) -> void:
 		"step":
 			var dl := _dealer_limit()
 			var t := total(theirs, dl)
+			if _spin_cast(t, dl):
+				queue.append([0.7, "step"])
+				return
 			if t > dl:
 				if _trick("puck") and not puck_used:
 					puck_used = true
@@ -1444,7 +1689,62 @@ func _run(action: String) -> void:
 			host.sfx("gt_roll", 1.0, -3.0)
 			queue.append([0.95, "end"])
 		"end":
+			if _shades_dark():
+				shades_open = true       # her shade cards turn up
+				flip_at = clock
+				host.sfx("gt_flip", 0.8, -2.0)
+				_call_theirs()
+				queue.append([0.8, "end"])
+				return
 			_finish()
+
+
+# Habetrot casts the spell she's spun away, once, when it helps her: Trim, Redraw, Wane or Flip to save a bust, Echo
+# to catch up when she'd stand and lose. It costs you its charge.
+func _spin_cast(t: int, dl: int) -> bool:
+	if spun == "" or spun_used or not SPIN_CASTS.has(spun) or theirs.size() < 2:
+		return false
+	var last: Dictionary = theirs[theirs.size() - 1]
+	var did := false
+	if t > dl:
+		match spun:
+			"trim":
+				theirs.pop_back()
+				did = true
+			"redraw":
+				theirs.pop_back()
+				_draw_theirs()
+				did = true
+			"wane":
+				if int(last["rank"]) >= 3 and not bool(last["star"]):
+					var w: Dictionary = last.duplicate()
+					w["rank"] = 8 if int(w["rank"]) >= 11 else int(w["rank"]) - 2
+					theirs[theirs.size() - 1] = w
+					did = total(theirs, dl) <= dl
+					if not did:
+						theirs[theirs.size() - 1] = last
+			"flip":
+				if not bool(last["neg"]):
+					var f: Dictionary = last.duplicate()
+					f["neg"] = true
+					theirs[theirs.size() - 1] = f
+					did = true
+	elif spun == "echo" and not _dealer_hits(t) and _my_total() <= _limit() and t < _to_beat():
+		var e: Dictionary = last.duplicate()
+		_uid += 1
+		e["id"] = _uid
+		if total(theirs + [e], dl) <= dl:
+			theirs.append(e)
+			born[_uid] = clock
+			did = true
+	if not did:
+		return false
+	spun_used = true
+	charges[spun] = maxi(0, int(charges.get(spun, 0)) - 1)
+	message = "Habetrot casts your %s on her own hand." % str(SPELLS[spun][0])
+	_sparks(_house_at(), 16, Color(str(SPELLS[spun][2])), 90.0)
+	host.sfx("gt_sparkle", 0.9, -4.0)
+	return true
 
 
 # "the 7 of Autumn", for a line of text.
@@ -1610,7 +1910,7 @@ func _talk(what: String) -> void:
 		return
 	if what == "out" and _teach("out"):
 		return
-	var lines: Array = TALK.get(_art_id(), {}).get(what, [])
+	var lines: Array = TALK.get(dealer if TALK.has(dealer) and not _shadow() else _art_id(), {}).get(what, [])
 	if lines.is_empty():
 		return
 	said = str(lines[_rand(lines.size())])
@@ -2172,6 +2472,14 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			_chimes(["mouse"], 0.2)
 		if has("pixie"):
 			cost += _n("pixie")
+		var hounds := 0
+		var gilts := 0
+		for c in theirs:
+			hounds += 1 if _hk(c) == "hound" else 0
+			gilts += 1 if bool(c["gilt"]) else 0
+		if hounds + gilts > 0:
+			cost += hounds * maxi(1, int(_bets()[0])) + gilts * 2      # her house cards bite
+			why += "  Her %s cost you more." % ("hounds" if gilts == 0 else ("gilded cards" if hounds == 0 else "hounds and gilt"))
 		var silvered := false
 		for c in mine:
 			if bool(c.get("silver", false)):
@@ -3539,7 +3847,7 @@ func _double() -> void:
 
 
 func _can_cast(id: String) -> bool:
-	return phase == "turn" and id != tied and int(charges.get(id, 0)) > 0 and not mine.is_empty() and (not _trick("winter_king") or actions > 0)
+	return phase == "turn" and id != tied and id != spun and int(charges.get(id, 0)) > 0 and not mine.is_empty() and (not _trick("winter_king") or actions > 0)
 
 
 func _cast(id: String) -> void:
@@ -4995,7 +5303,7 @@ const AF_EXIT_SECONDS := 2.0
 
 func _af_farewell(who: String) -> void:
 	phase = "farewell"
-	af_k = maxi(0, AF_CAST.find(who))
+	af_k = maxi(0, AF_CAST.find(_skin(who)))
 	af_name = _name().to_upper()
 	af_kind = "farewell"
 	af_at = clock
@@ -5923,7 +6231,7 @@ func draw(area: Rect2) -> void:
 		if house_bust_at > 0.0 and phase == "result":
 			cv.draw_colored_polygon(host.cut_rect(Rect2(their_at, Vector2(30, 42)), 3), Color(0.88, 0.2, 0.3, 0.28))
 	if not theirs.is_empty():
-		var shown := "?" if hidden else str(total(theirs, _dealer_limit()))
+		var shown := "?" if hidden or _shades_dark() else str(total(theirs, _dealer_limit()))
 		var total_x := dx + (shown_cards - 1) * dstep + 34
 		var tag_width: float = host.width(shown, "micro") + 8
 		if total_x + tag_width > _shoe_at().x - 36:
@@ -5934,6 +6242,8 @@ func draw(area: Rect2) -> void:
 		say = "Place your bet. Bankrupt her to win back your name." if dealer == "queen" else "Place your bet. Empty her stack before game %d for a big prize." % GAMES
 		if _hunt_table():
 			say = "Place your bet. Bankrupt %s to move on." % ("the boss" if boss != "" else "her")
+		if _hunt_game():
+			say = "The horn sounds: this game is the Hunt. Bets doubled."
 	if say != "":
 		var mw: float = host.width(say, "label") + 16
 		cv.draw_rect(Rect2(mid - mw / 2.0, felt.position.y + 187, mw, 17), Color(0.04, 0.03, 0.09, 0.8))
@@ -6214,16 +6524,40 @@ func _card_tip(c: Dictionary) -> String:
 		bits.append("Bloom: +%d gold in a winning hand, growing by 1 each time." % bloom)
 	if bool(c.get("crystal", false)):
 		bits.append("Crystal: x2 in a winning hand; 1 in 4 it breaks after.")
+	if HOUSE_KINDS.has(_hk(c)):
+		bits.append("%s: %s" % [str(HOUSE_KINDS[_hk(c)][0]), str(HOUSE_KINDS[_hk(c)][1])])
+	if bool(c.get("frozen", false)):
+		bits.append("Frozen: the Cailleach brings it back as your first card every game.")
 	if int(c.get("ember", 0)) > 0:
 		bits.append("Ember: +5 gold in a winning hand, %d more win%s before it burns out." % [int(c["ember"]), "" if int(c["ember"]) == 1 else "s"])
 	if bits.is_empty():
 		return ""
+	if bool(c["gilt"]) and theirs.has(c):
+		bits[bits.find("Gilded: pays 2 gold in a winning hand.")] = "Gilded: if she wins with it, you pay 2 gold more."
 	var title := "Wild card" if bool(c["star"]) and not bool(c.get("name", false)) else ("Your name" if bool(c.get("name", false)) else _card_name(c))
 	return title + ": " + " ".join(PackedStringArray(bits))
 
 
 func _card_marks(c: Dictionary, at: Vector2) -> void:
 	var cv: CanvasItem = host.canvas
+	var hk := _hk(c)
+	if HOUSE_KINDS.has(hk):                  # a house card: a band in its colour across the foot, with its name
+		var col := Color(str(HOUSE_KINDS[hk][2]))
+		cv.draw_rect(Rect2(at + Vector2(1, 31), Vector2(28, 9)), Color(0.05, 0.03, 0.1, 0.9))
+		var word: String = {"spindle": "SPIN", "flame": "FLAME", "mirror": "COPY"}.get(hk, str(HOUSE_KINDS[hk][0]).to_upper())
+		host.txt_c(at.x + 15, at.y + 31, word, "micro", col.lightened(0.2))
+		var rim: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
+		rim.append(rim[0])
+		cv.draw_polyline(rim, col, 1.0)
+	if bool(c.get("frozen", false)):         # the Cailleach's frozen card: frost at the corners
+		cv.draw_colored_polygon(host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3), Color("#a8e0ff", 0.3))
+		var ice: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
+		ice.append(ice[0])
+		cv.draw_polyline(ice, Color("#8fd8ff"), 2.0)
+		for q in [at + Vector2(6, 6), at + Vector2(24, 36)]:
+			cv.draw_circle(q, 4.5, Color(0.05, 0.1, 0.2, 0.7))
+			for d in [Vector2(4, 0), Vector2(0, 4), Vector2(3, 3), Vector2(3, -3)]:
+				cv.draw_line(q - d, q + d, Color("#e8fbff"), 1.0)
 	if bool(c.get("crystal", false)):        # crystal: a pale blue rim and a glint
 		var rim: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
 		rim.append(rim[0])
@@ -6585,8 +6919,8 @@ func _spell_button(id: String, r: Rect2, n: int) -> void:
 		_motif(id, Vector2(r.position.x + 9, r.get_center().y), 5.0, 0.95 if can else 0.4)
 	var both: bool = seal != "" and dark.has("spell/" + id)     # (two marks at the left: the words start after them)
 	host.txt(Vector2(r.position.x + (24 if both else 20), r.position.y + (r.size.y - 13) / 2.0), "%d  %s" % [n, SPELLS[id][0]], "label", host.INK if can else host.MUTED)
-	var left := "TIED" if id == tied else ("ANY" if seal == "glass" else str(int(charges.get(id, 0))))
-	host.txt(Vector2(r.end.x - 5 - host.width(left, "micro"), r.position.y + 3), left, "micro", host.RED if id == tied else (host.GOLD if can else host.MUTED))
+	var left := "TIED" if id == tied else "SPUN" if id == spun else ("ANY" if seal == "glass" else str(int(charges.get(id, 0))))
+	host.txt(Vector2(r.end.x - 5 - host.width(left, "micro"), r.position.y + 3), left, "micro", host.RED if id == tied or id == spun else (host.GOLD if can else host.MUTED))
 	if seal != "" and not finished:
 		var s := Vector2(r.end.x - 34, r.get_center().y)
 		var sc := Color("#e889b8") if seal == "red" else (Color("#ffd75a") if seal == "gold" else Color("#c8f0ff"))
@@ -7048,14 +7382,15 @@ func _trick_tile(r: Rect2, id: String, title: String, body: String, edge: Color)
 	cv.draw_colored_polygon(host.cut_rect(r.grow(1), 3), Color(0.03, 0.02, 0.07, 0.9))
 	cv.draw_colored_polygon(host.cut_rect(r, 3), edge.darkened(0.55))
 	var inner := r.grow(-2)
+	var skin := _skin(id)
 	if not trick_faces.has(id):
-		var tile: Texture2D = _texture("res://art/arcade/dealers/%s/power_tile.png" % id)
+		var tile: Texture2D = _texture("res://art/arcade/dealers/%s/power_tile.png" % skin)
 		if tile != null:
 			trick_faces[id] = tile
 	if not trick_faces.has(id):
-		var got: Texture2D = _texture("res://art/arcade/gloaming_%s_dealer.png" % id)
+		var got: Texture2D = _texture("res://art/arcade/gloaming_%s_dealer.png" % skin)
 		if got == null:
-			got = _texture("res://art/arcade/gloaming_%s.png" % id)
+			got = _texture("res://art/arcade/gloaming_%s.png" % skin)
 		trick_faces[id] = got
 	var pic: Texture2D = trick_faces[id]
 	if pic != null:
@@ -7108,10 +7443,11 @@ func _draw_book(felt: Rect2) -> void:
 		for i in ids.size():
 			var id := str(ids[i])
 			var o := "dealer/" + id
-			var r := Rect2(felt.position.x + 14 + (i % 3) * (cw + 8), felt.position.y + 76 + (i / 3) * 26, cw, 21)
+			var rs := 26 if ids.size() <= 12 else 17      # (sixteen dealers now: closer rows, clear of the plate)
+			var r := Rect2(felt.position.x + 14 + (i % 3) * (cw + 8), felt.position.y + (76 if rs == 26 else 72) + (i / 3) * rs, cw, rs - (5 if rs == 26 else 2))
 			var known := _seen(o)
 			cv.draw_colored_polygon(host.cut_rect(r, 3), Color(0.12, 0.09, 0.2, 0.95) if known else Color(0.06, 0.05, 0.1, 0.9))
-			host.txt(r.position + Vector2(6, 6), str(DEALERS[id][0]) if known else "? ? ?", "label", host.GOLD if known else host.MUTED)
+			host.txt(r.position + Vector2(6, 6 if rs == 26 else 2), str(DEALERS[id][0]) if known else "? ? ?", "label", host.GOLD if known else host.MUTED)
 			host.hits.append(["book/" + o, r, false])
 			if r.has_point(cv.get_local_mouse_position()):
 				hover_o = o
