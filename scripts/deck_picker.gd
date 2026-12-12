@@ -100,12 +100,11 @@ static func _panel(g, pos: Vector2, badge: int, title: String, rules: String, co
 	cv.draw_texture_rect_region(Badges, Rect2(pos+Vector2(6, 3), Vector2(24, 24)), Rect2(badge*24, 0, 24, 24))
 	h.txt(pos + Vector2(35, 5), title, "strong" if h.width(title,"strong") <= (248 if badge == 0 else 135) else "label", color)
 	var rows := rules.split("\n", false)
-	var face := "body"
+	# (Z, 12 Dec: "text hard to read here") the hand-drawn label font, not the cramped body one
+	var face := "label"
 	var n := 0
 	for row in rows:
 		n += h.lines(276, row, face)
-	if n > 3:
-		face = "label"
 	var y := pos.y + (34.0 if n < 3 else 29.0)
 	for row in rows:
 		var note := row.begins_with("Includes Oath")
