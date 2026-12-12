@@ -8983,19 +8983,20 @@ func _draw_over(felt: Rect2) -> void:
 	# the left: the crown or the purse, the word, what it means
 	var lx := felt.position.x + 112
 	var ly := felt.position.y + 108
-	# Z's Bankrupt UI pack (12 Dec): on a loss the moonlit frame behind the empty purse, the old diamond on a win
-	var moon_frame = null if won else _pack_part("bankrupt_frame")
-	if moon_frame != null:
-		cv.draw_texture(moon_frame, Vector2(lx - 110, ly - 97), Color(1, 1, 1, 0.93 + 0.07 * sin(t * 2.0)))
+	# Z's Bankrupt UI and Victory art packs (12 Dec): the moonlit frame behind the purse, the victory frame behind the crown
+	var result_frame = _pack_part("victory_frame" if won else "bankrupt_frame")
+	if result_frame != null:
+		cv.draw_texture(result_frame, Vector2(lx - 110, ly - 97), Color(1, 1, 1, 0.93 + 0.07 * sin(t * 2.0)))
 	else:
 		cv.draw_colored_polygon(PackedVector2Array([Vector2(lx, ly - 90), Vector2(lx + 100, ly), Vector2(lx, ly + 90), Vector2(lx - 100, ly)]), Color(tone, 0.08 + 0.03 * sin(t * 2.0)))
 	var pic := _pack_part("crown" if won else "purse")
+	var lift := h + (roundf(3.0 * sin(t * 2.0)) if won else 0.0)
 	if pic != null:
-		cv.draw_texture(pic, Vector2(roundf(lx - 85), roundf(ly - 58 + h + (roundf(3.0 * sin(t * 2.0)) if won else 0.0))))
+		cv.draw_texture(pic, Vector2(roundf(lx - 85), roundf(ly - 58 + lift)))
 	if won:
 		for j in 5:
-			var pt: Vector2 = [Vector2(-70, -12), Vector2(0, -41), Vector2(48, -29), Vector2(11, 27), Vector2(-35, -13)][j]
-			_af_spark(Vector2(lx, ly) + pt, 5.0 * (0.5 + 0.5 * sin((t + j * 0.44) * TAU / 2.42)), Color.WHITE, 1.0)
+			var pt: Vector2 = [Vector2(-65, -3), Vector2(0, -31), Vector2(33, -18), Vector2(-4, 7), Vector2(-34, 10)][j]
+			_af_spark(Vector2(lx, ly + lift) + pt, 4.0 * (0.5 + 0.5 * sin((t + j * 0.44) * TAU / 2.42)), Color.WHITE, 1.0)
 	else:
 		for i in 7:
 			var a := fmod(0.19 * i + t * 0.29, 1.0)

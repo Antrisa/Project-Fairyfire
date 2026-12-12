@@ -1,5 +1,6 @@
 extends SceneTree
-# tools/dev: the run's end screens, BANKRUPT then VICTORY, as user://shot_bankrupt*.png and user://shot_victory.png.
+# tools/dev: the run's end screens, BANKRUPT then VICTORY (Classic, then the Hunt's caption), as
+# user://shot_bankrupt*.png, user://shot_victory.png and user://shot_victory_hunt.png.
 #   xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --resolution 1280x720 --fixed-fps 30 \
 #     --audio-driver Dummy --script res://tools/dev/bankrupt_shot.gd --path .
 
@@ -34,6 +35,10 @@ func _process(_delta: float) -> bool:
 		g.over_at = g.clock
 	if frame == 340:
 		_shot("user://shot_victory.png")
+		g.oath = 1
+		g.over_at = g.clock
+	if frame == 430:
+		_shot("user://shot_victory_hunt.png")
 		return true
 	return false
 
