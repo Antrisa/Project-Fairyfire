@@ -6,6 +6,7 @@ extends CanvasLayer
 # datapad look stay in Echo Landing. Drawn in the base 640 x 360 canvas (the window shows it at a whole multiple).
 const Pad = preload("res://scripts/fonts.gd")
 const Cards = preload("res://scripts/arcade_cards.gd")
+const Menus = preload("res://scripts/menus.gd")
 
 var CREAM := Color("#1d1830")
 var PANEL := Color("#2b2344")
@@ -49,6 +50,8 @@ var drag_id := ""               # a button held down that can be carried (patron
 var drag_from := Vector2.ZERO
 var dragging := false           # ... and it has moved far enough to be a drag, not a click
 var view := Rect2(0, 0, 640, 360)
+var menu = null                # scripts/menus.gd: the main menu, Settings, pause, credits (main.gd makes it)
+var top: Node2D                 # where the menus draw: above the table and above the opening scene
 
 signal left(from_phase: String)  # the game asked to close (Esc): main.gd decides what that means here
 
@@ -58,6 +61,9 @@ func _ready() -> void:
 	canvas = Node2D.new()
 	add_child(canvas)
 	canvas.draw.connect(_draw_all)
+	top = Node2D.new()
+	add_child(top)
+	top.draw.connect(_draw_menus)
 	visible = false
 
 
@@ -65,7 +71,7 @@ func start(_which: String = "cards") -> void:
 	drag_id = ""
 	dragging = false
 	for ch in get_children():
-		if ch != canvas:
+		if ch != canvas and ch != top:
 			ch.queue_free()              # (an opening left from before)
 	game = Cards.new(self)
 	open = true
@@ -84,7 +90,7 @@ func hide_game() -> void:
 	visible = false
 	game = null
 	for ch in get_children():
-		if ch != canvas:
+		if ch != canvas and ch != top:
 			ch.queue_free()              # (the opening scene, if it was up)
 	left.emit(from)
 
@@ -105,13 +111,22 @@ func sfx(sound: String, pitch: float = 1.0, db: float = 0.0) -> void:
 func _process(delta: float) -> void:
 	if not open or game == null:
 		return
-	game.update(minf(delta, 0.05))
+	if menu != null:
+		menu.update(delta)
+	if menu == null or not menu.pausing():
+		game.update(minf(delta, 0.05))   # (the table stands still under the pause menu and its screens)
+	if top.get_index() != get_child_count() - 1:
+		move_child(top, -1)              # the menus stay over the opening scene the game adds
 	canvas.queue_redraw()
+	top.queue_redraw()
 
 
 func handle_input(event: InputEvent) -> void:
 	if game == null:
 		return
+	if menu != null and (menu.active() or event.is_action_pressed("cancel")):
+		if _menu_input(event):
+			return
 	if event is InputEventMouseMotion:
 		var was := hover
 		hover = _hit_at(canvas.get_local_mouse_position())
@@ -153,6 +168,51 @@ func handle_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		game.key(event.keycode)
+
+
+# The menus' share of the input; false lets the game have it (Esc where the menus have nothing to say).
+var menu_hits: Array = []
+
+
+func _menu_input(event: InputEvent) -> bool:
+	if event.is_action_pressed("cancel"):
+		return menu.cancel()
+	if event is InputEventMouseMotion:
+		var was := hover
+		hover = _menu_hit_at(top.get_local_mouse_position())
+		if hover != "" and hover != was:
+			sfx("gt_hover", randf_range(0.94, 1.08), -12.0)
+		return true
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var id := _menu_hit_at(top.get_local_mouse_position())
+		if id != "":
+			sfx(menu.press_sound(id))
+			menu.press(id)
+		return true
+	if event is InputEventKey and event.pressed and not event.echo:
+		return menu.key(event.keycode)
+	return true
+
+
+func _menu_hit_at(p: Vector2) -> String:
+	for h in menu_hits:
+		if bool(h[2]) and (h[1] as Rect2).has_point(p):
+			return str(h[0])
+	return ""
+
+
+func _draw_menus() -> void:
+	if menu == null or game == null:
+		return
+	# the drawing helpers draw on `canvas` and list their buttons in `hits`: point them at the menu layer for now
+	var table_canvas := canvas
+	var table_hits := hits
+	canvas = top
+	hits = []
+	menu.draw(top.get_viewport_rect())
+	menu_hits = hits
+	canvas = table_canvas
+	hits = table_hits
 
 
 func _hit_at(p: Vector2) -> String:

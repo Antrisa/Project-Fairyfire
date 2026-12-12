@@ -5,13 +5,28 @@ extends Node
 #   user://glimmerjack.cfg   the save: [progress] best = the host's best dictionary (best run, wins, decks, tips
 #                            seen, the market snapshot). Written to a .tmp file first, the last good one kept as .bak.
 #   user://settings.cfg      yours, not the run's: [volume] master/music/sounds, [music] on, [window] fullscreen.
-# Keys: F11 fullscreen or a window, M music off and on, Esc leave (back to the title; on the title, quit).
+#                            [window] fullscreen, scale (the window is 640 x 360 times this).
+# Keys: F11 fullscreen or a window, M music off and on, Esc the pause menu in a run (scripts/menus.gd).
+# A run saved when the game was left (the market, or the start of a hand) waits in saved_run while the title is up,
+# so the title and its menu come first; Continue puts it back and the game deals you in (arcade_cards.gd _init).
 const Host = preload("res://scripts/host.gd")
 const MusicPlayer = preload("res://scripts/music_player.gd")
+const Menus = preload("res://scripts/menus.gd")
 
 const SAVE_PATH := "user://glimmerjack.cfg"
 const SAVE_VERSION := 1
 const SETTINGS_PATH := "user://settings.cfg"
+const RUN_KEY := "glimmerjack_market"     # where the game keeps a left run in the save (arcade_cards.gd save_market)
+
+# The credits screen: [heading, lines]. (A first version: Z to check the wording and names.)
+const CREDITS := [
+	["", ["A game by Z"]],
+	["Music", ["Composed by Z, played with Suno"]],
+	["Art", ["Z's art packs, made with ChatGPT and Gemini"]],
+	["Code", ["Z, with Claude"]],
+	["Made with", ["Godot Engine"]],
+	["", ["Thank you for playing."]],
+]
 
 # The table's sounds (Echo Landing's ARCADE_SOUNDS, tools/dev/gloaming_sounds.py), plus the three plain ones the game
 # borrows. Each is audio/<name>.ogg or .wav, or several takes audio/<name>_1.ogg, _2.ogg ... played at random.
@@ -43,6 +58,9 @@ var host                        # scripts/host.gd
 var music_director              # scripts/music_player.gd (the game asks it for the title's timing)
 var volumes := {"master": 1.0, "music": 0.8, "sounds": 1.0}
 var fullscreen := true
+var window_scale := 2           # the window's size: 640 x 360 times this
+var saved_run = null            # a run left earlier, held back while the title is up (Continue brings it back)
+var menu                        # scripts/menus.gd
 var sounds := {}                # name -> [AudioStreamPlayer, ...] (a few each, so quick repeats overlap)
 var sound_takes := {}           # name -> [AudioStream, ...] when it has several takes
 var last_take := {}
@@ -66,15 +84,69 @@ func _ready() -> void:
 	_saved_text = var_to_str(host.best)
 	host.left.connect(_on_left)
 	music_director.host = host
+	menu = Menus.new(host, self)
+	host.menu = menu
 	_apply_window()
+	_open_title()
+
+
+# The title: any run left from before waits in saved_run (and stays in the save file) until Continue or a new run.
+func _open_title() -> void:
+	if host.best.has(RUN_KEY):
+		saved_run = host.best[RUN_KEY]
+		host.best.erase(RUN_KEY)
 	host.start("cards")
+
+
+func continue_run() -> void:
+	if saved_run == null:
+		return
+	host.best[RUN_KEY] = saved_run
+	saved_run = null
+	menu.stack.clear()
+	host.start("cards")                  # the game finds the run and deals you back in
+
+
+# From the title to the deck screen. The saved run is only let go once a new run really starts (_process).
+func new_run() -> void:
+	var g = host.game
+	if g == null:
+		return
+	menu.stack.clear()
+	if g.opening != null and is_instance_valid(g.opening):
+		g.opening.get_node("Music").stop()
+	g._opening_close()
+	g._to_decks()
+
+
+func quit_game() -> void:
+	if host.game != null:
+		host.game.save_market()
+	save_game()
+	get_tree().quit()
+
+
+# One line about the saved run, under Continue.
+func saved_run_line() -> String:
+	if not saved_run is Dictionary:
+		return ""
+	var r: Dictionary = saved_run
+	var deck := str(r.get("deck_id", "fair"))
+	var deck_name: String = str(host.game.DECKS[deck][0]) if host.game != null and host.game.DECKS.has(deck) else deck.capitalize()
+	var where := "In the market" if str(r.get("at", "shop")) == "shop" else "Game %d" % int(r.get("game_no", 1))
+	return "%s.  Dealer %d.  %s.  %d gold" % [deck_name, int(r.get("rounds_done", 0)) + 1, where, int(r.get("gold", 0))]
 
 
 func _process(delta: float) -> void:
 	# the game writes into host.best as it goes (a run's end, a deck picked, a tip seen): save soon after it changes
+	var g = host.game if host != null else null
+	if saved_run != null and g != null and not str(g.phase) in ["title", "decks", "book"]:
+		saved_run = null                 # a new run has begun: the old one is gone
 	_save_wait -= delta
 	if _save_wait <= 0.0:
 		_save_wait = 1.0
+		if g != null and saved_run == null:
+			g.save_market()              # the run as it stands (the start of this hand), in case the game is closed hard
 		save_game()
 
 
@@ -88,9 +160,7 @@ func _notification(what: int) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F11 or (event.keycode == KEY_ENTER and event.alt_pressed):
-			fullscreen = not fullscreen
-			_apply_window()
-			_save_setting("window", "fullscreen", fullscreen)
+			set_fullscreen(not fullscreen)
 			get_viewport().set_input_as_handled()
 			return
 		if event.keycode == KEY_M:
@@ -102,13 +172,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		host.handle_input(event)
 
 
-# Esc in the game: from a run, back to the title (a market left open is saved and resumes); from the title, quit.
-func _on_left(from_phase: String) -> void:
+# The game closed itself (Save and leave in the pause menu, or Esc on the deck screen): back to the title.
+func _on_left(_from_phase: String) -> void:
 	save_game()
-	if from_phase == "title":
-		get_tree().quit()
-		return
-	host.start("cards")
+	_open_title()
 
 
 # ---------------------------------------------------------------- the save
@@ -125,12 +192,15 @@ func _load_save() -> Dictionary:
 func save_game() -> void:
 	if host == null:
 		return
-	var text := var_to_str(host.best)
+	var data: Dictionary = host.best.duplicate(true)
+	if saved_run != null:
+		data[RUN_KEY] = saved_run        # (held back while the title is up, but still saved)
+	var text := var_to_str(data)
 	if text == _saved_text:
 		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("save", "version", SAVE_VERSION)
-	cfg.set_value("progress", "best", host.best.duplicate(true))
+	cfg.set_value("progress", "best", data)
 	var tmp := SAVE_PATH + ".tmp"
 	if cfg.save(tmp) != OK:
 		return
@@ -163,6 +233,27 @@ func _load_settings() -> void:
 	for k in volumes:
 		volumes[k] = clampf(float(cfg.get_value("volume", k, volumes[k])), 0.0, 1.0)
 	fullscreen = bool(cfg.get_value("window", "fullscreen", fullscreen))
+	window_scale = int(cfg.get_value("window", "scale", window_scale))
+
+
+func set_fullscreen(on: bool) -> void:
+	fullscreen = on
+	_apply_window()
+	_save_setting("window", "fullscreen", fullscreen)
+
+
+func set_window_scale(n: int) -> void:
+	window_scale = clampi(n, 1, max_window_scale())
+	_apply_window()
+	_save_setting("window", "scale", window_scale)
+
+
+# The biggest whole multiple of 640 x 360 that fits the screen (with room for the title bar).
+func max_window_scale() -> int:
+	if DisplayServer.get_name() == "headless":
+		return 6
+	var screen := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+	return maxi(1, mini(floori(screen.size.x / 640.0), floori((screen.size.y - 40) / 360.0)))
 
 
 func _apply_window() -> void:
@@ -172,9 +263,11 @@ func _apply_window() -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	else:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-		DisplayServer.window_set_size(Vector2i(1280, 720))
-		var screen := DisplayServer.screen_get_usable_rect()
-		DisplayServer.window_set_position(screen.position + (screen.size - Vector2i(1280, 720)) / 2)
+		window_scale = clampi(window_scale, 1, max_window_scale())
+		var size := Vector2i(640, 360) * window_scale
+		DisplayServer.window_set_size(size)
+		var screen := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+		DisplayServer.window_set_position(screen.position + (screen.size - size) / 2)
 
 
 func _setup_input() -> void:

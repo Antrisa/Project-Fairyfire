@@ -1,0 +1,318 @@
+extends RefCounted
+# The standalone game's own screens, drawn over the table by scripts/host.gd in the game's look (the table buttons,
+# the fae panels): the main menu under the title, Settings, the pause menu (Esc in a run), a yes/no box and the
+# credits. None of them is in Echo Landing; the game script (arcade_cards.gd) knows nothing of them.
+#   title     Continue (a saved run), New run, Grimoire, Settings, Credits, Quit
+#   pause     Resume, Settings, Save and leave (back to the title, the run kept), Quit to desktop
+#   settings  fullscreen or a window, window size, Master / Music / Sounds, the keys
+#   credits   who made it, and Godot's licence (its MIT licence asks for the notice)
+#   confirm   a question and Yes / No
+const TableButtons := preload("res://art/arcade/controls/table_buttons.gd")
+
+const BTN_H := 20.0
+const VOL_STEPS := 10
+
+var host                        # scripts/host.gd
+var main                        # scripts/main.gd (settings, the saved run, quitting)
+var stack: Array = []           # the screens open, the top one last: "pause", "settings", "credits", "confirm"
+var ask := ""                   # the confirm box's question
+var ask_yes: Callable           # ... and what Yes does
+var credits_page := 0
+var clock := 0.0
+var title_in := 0.0             # the main menu's fade in, 0..1
+
+
+func _init(h, m) -> void:
+	host = h
+	main = m
+
+
+func top() -> String:
+	return "" if stack.is_empty() else str(stack[-1])
+
+
+# The main menu shows once the title has landed (the opening scene's own "click to play" is hidden for it).
+func title_menu() -> bool:
+	var g = host.game
+	if g == null or str(g.phase) != "title":
+		return false
+	var op = g.opening if "opening" in g else null
+	if op != null and is_instance_valid(op):
+		return float(op.time) >= 20.75
+	return g._title_time() >= float(g.TITLE_HIT)
+
+
+# True while a screen of ours is up: the table underneath doesn't take clicks or keys.
+func active() -> bool:
+	return not stack.is_empty() or title_menu()
+
+
+# The game stands still under these (not under the main menu: the title keeps playing).
+func pausing() -> bool:
+	return not stack.is_empty() and host.game != null and str(host.game.phase) != "title"
+
+
+func update(delta: float) -> void:
+	clock += delta
+	var g = host.game
+	var op = g.opening if g != null and "opening" in g else null
+	if op != null and is_instance_valid(op):
+		op.show_prompt = not title_menu()    # our menu takes the place of the opening's "click to play"
+	title_in = move_toward(title_in, 1.0 if title_menu() else 0.0, delta * 3.0)
+
+
+func open(screen: String) -> void:
+	stack.append(screen)
+	if screen == "credits":
+		credits_page = 0
+	host.hover = ""
+
+
+func close() -> void:
+	if not stack.is_empty():
+		stack.pop_back()
+	host.hover = ""
+
+
+func confirm(question: String, yes: Callable) -> void:
+	ask = question
+	ask_yes = yes
+	open("confirm")
+
+
+# ---------------------------------------------------------------- input
+# Esc: closes the screen on top; in a run it opens the pause menu; on the title it asks to quit.
+func cancel() -> bool:
+	if not stack.is_empty():
+		host.sfx("gt_flip", 1.0, -8.0)
+		close()
+		return true
+	var g = host.game
+	if g == null:
+		return false
+	if str(g.phase) == "title":
+		if title_menu():
+			confirm("Quit Glimmerjack?", func(): main.quit_game())
+			return true
+		return false
+	if str(g.phase) in ["decks", "book"]:
+		return false                     # not a run yet: Esc goes back to the title, as before
+	if g._af_busy():
+		return false
+	host.sfx("gt_flip", 0.9, -6.0)
+	open("pause")
+	return true
+
+
+func key(code: int) -> bool:
+	if top() == "" and not title_menu():
+		return false
+	if code == KEY_ENTER or code == KEY_SPACE or code == KEY_KP_ENTER:
+		match top():
+			"confirm": press("yes")
+			"pause": press("resume")
+			"": press("continue" if main.saved_run != null else "new")
+	return true
+
+
+func press(id: String) -> void:
+	var g = host.game
+	match id:
+		"continue":
+			if main.saved_run != null:
+				main.continue_run()
+		"new":
+			if main.saved_run != null:
+				confirm("Start a new run? Your saved run will be lost.", func(): main.new_run())
+			else:
+				main.new_run()
+		"grimoire":
+			main.new_run()
+			if g != null:
+				g.phase = "book"
+		"settings": open("settings")
+		"credits": open("credits")
+		"quit":
+			confirm("Quit Glimmerjack?", func(): main.quit_game())
+		"resume": close()
+		"leave":
+			stack.clear()
+			if g != null:
+				g.cancel()               # the run is kept (saved) and the title comes back
+		"quit_run":
+			confirm("Quit to desktop? Your run is saved at the start of this hand.", func(): main.quit_game())
+		"yes":
+			var yes := ask_yes
+			close()
+			if yes.is_valid():
+				yes.call()
+		"no", "back": close()
+		"fullscreen": main.set_fullscreen(true)
+		"windowed": main.set_fullscreen(false)
+		"scale_down": main.set_window_scale(main.window_scale - 1)
+		"scale_up": main.set_window_scale(main.window_scale + 1)
+		"credits_next": credits_page = 1 - credits_page
+		_:
+			if id.begins_with("vol/"):
+				var p := id.split("/")
+				var which := p[1]
+				var v: float = float(main.volumes[which])
+				match p[2]:
+					"down": v -= 1.0 / VOL_STEPS
+					"up": v += 1.0 / VOL_STEPS
+					_: v = p[2].to_float() / VOL_STEPS
+				main.set_volume(which, snappedf(clampf(v, 0.0, 1.0), 1.0 / VOL_STEPS))
+
+
+func press_sound(id: String) -> String:
+	if id.begins_with("vol/"):
+		return "gt_chip"
+	return "gt_flip" if id in ["back", "no", "resume", "credits_next"] else "gt_card"
+
+
+# ---------------------------------------------------------------- drawing
+func draw(view: Rect2) -> void:
+	if title_menu() and stack.is_empty():
+		_draw_title_menu(view)
+	for screen in stack:
+		host.canvas.draw_rect(view, Color(0.04, 0.02, 0.08, 0.62))     # each screen dims the one under it
+		if screen == stack[-1]:
+			match screen:
+				"pause": _draw_pause(view)
+				"settings": _draw_settings(view)
+				"credits": _draw_credits(view)
+				"confirm": _draw_confirm(view)
+
+
+func _btn(id: String, r: Rect2, caption: String, main_one: bool = false, enabled: bool = true) -> void:
+	TableButtons.draw(host, clock, id, Rect2(r.position.round(), r.size), caption, main_one, enabled)
+
+
+func _box(r: Rect2, heading: String) -> float:
+	host.panel(r)
+	var inset := r.grow(-3)
+	host.canvas.draw_rect(inset, Color(host.GOLD, 0.35), false, 1.0)
+	host.txt_c(r.get_center().x, r.position.y + 8, heading, "strong", host.GOLD)
+	host.canvas.draw_rect(Rect2(r.position.x + 12, r.position.y + 30, r.size.x - 24, 1), host.RULE)
+	return r.position.y + 38
+
+
+func _draw_title_menu(view: Rect2) -> void:
+	if title_in <= 0.01:
+		return
+	var has_run: bool = main.saved_run != null
+	var w := 118.0
+	var gap := 6.0
+	var x0 := roundf(view.get_center().x - (3 * w + 2 * gap) / 2.0)
+	var y := 280.0 + roundf(8.0 * (1.0 - title_in))
+	var shade := Rect2(x0 - 10, y - 8, 3 * w + 2 * gap + 20, 2 * BTN_H + 6 + 16)
+	host.canvas.draw_rect(shade, Color(0.05, 0.03, 0.1, 0.55 * title_in))
+	_btn("continue", Rect2(x0, y, w, BTN_H), "Continue", has_run, has_run)
+	_btn("new", Rect2(x0 + w + gap, y, w, BTN_H), "New run", not has_run)
+	_btn("grimoire", Rect2(x0 + 2 * (w + gap), y, w, BTN_H), "Grimoire")
+	y += BTN_H + 6
+	_btn("settings", Rect2(x0, y, w, BTN_H), "Settings")
+	_btn("credits", Rect2(x0 + w + gap, y, w, BTN_H), "Credits")
+	_btn("quit", Rect2(x0 + 2 * (w + gap), y, w, BTN_H), "Quit")
+	if has_run:
+		var s: String = main.saved_run_line()
+		host.txt_c(view.get_center().x, y + BTN_H + 6, s, "label", host.MUTED)
+
+
+func _draw_pause(view: Rect2) -> void:
+	var r := Rect2(view.get_center() - Vector2(110, 82), Vector2(220, 164)).abs()
+	r.position = r.position.round()
+	var y := _box(r, "Paused")
+	var x := r.position.x + 20
+	var w := r.size.x - 40
+	_btn("resume", Rect2(x, y, w, BTN_H), "Resume", true)
+	_btn("settings", Rect2(x, y + 26, w, BTN_H), "Settings")
+	_btn("leave", Rect2(x, y + 52, w, BTN_H), "Save and leave")
+	_btn("quit_run", Rect2(x, y + 78, w, BTN_H), "Quit to desktop")
+	host.txt_c(r.get_center().x, r.end.y - 18, "ESC RESUME", "micro", host.MUTED)
+
+
+func _draw_confirm(view: Rect2) -> void:
+	var w := 300.0
+	var lines: int = host.lines(w - 40, ask, "label")
+	var r := Rect2(roundf(view.get_center().x - w / 2), 0, w, 38 + lines * 11 + 14 + BTN_H + 14)
+	r.position.y = roundf(view.get_center().y - r.size.y / 2)
+	var y := _box(r, "Are you sure?")
+	y = host.wrap(Vector2(r.position.x + 20, y), w - 40, ask, "label", host.INK)
+	y += 12
+	_btn("yes", Rect2(r.get_center().x - 96, y, 90, BTN_H), "Yes", true)
+	_btn("no", Rect2(r.get_center().x + 6, y, 90, BTN_H), "No")
+
+
+func _draw_settings(view: Rect2) -> void:
+	var r := Rect2(view.get_center() - Vector2(264, 150), Vector2(528, 300))
+	r.position = r.position.round()
+	var y := _box(r, "Settings")
+	var lx := r.position.x + 20
+	var cx := r.position.x + 130
+	# display
+	host.txt(Vector2(lx, y + 4), "Display", "label", host.INK)
+	_btn("fullscreen", Rect2(cx, y, 94, BTN_H), "Fullscreen", main.fullscreen)
+	_btn("windowed", Rect2(cx + 100, y, 94, BTN_H), "Window", not main.fullscreen)
+	y += 28
+	host.txt(Vector2(lx, y + 4), "Window size", "label", host.INK if not main.fullscreen else host.MUTED)
+	var can: bool = not main.fullscreen
+	_btn("scale_down", Rect2(cx, y, 40, BTN_H), "-", false, can and main.window_scale > 1)
+	var size_s := "%dx   %d x %d" % [main.window_scale, 640 * main.window_scale, 360 * main.window_scale]
+	host.txt_c(cx + 97, y + 4, size_s, "label", host.INK if can else host.MUTED)
+	_btn("scale_up", Rect2(cx + 154, y, 40, BTN_H), "+", false, can and main.window_scale < main.max_window_scale())
+	y += 34
+	# sound
+	for row in [["master", "Master volume"], ["music", "Music"], ["sounds", "Sounds"]]:
+		var which: String = row[0]
+		host.txt(Vector2(lx, y + 4), str(row[1]), "label", host.INK)
+		_btn("vol/%s/down" % which, Rect2(cx, y, 40, BTN_H), "-", false, float(main.volumes[which]) > 0.001)
+		var on := roundi(float(main.volumes[which]) * VOL_STEPS)
+		var bx := cx + 46
+		for i in VOL_STEPS:
+			var cell := Rect2(bx + i * 10, y + 3, 8, 14)
+			host.hits.append(["vol/%s/%d" % [which, i + 1], cell.grow_individual(1, 3, 1, 3), true])
+			var lit := i < on
+			host.canvas.draw_rect(cell, host.EDGE)
+			host.canvas.draw_rect(cell.grow(-1), host.GOLD if lit else host.BTN_OFF)
+			if host.hover == "vol/%s/%d" % [which, i + 1]:
+				host.canvas.draw_rect(cell, host.IVORY, false, 1.0)
+		_btn("vol/%s/up" % which, Rect2(cx + 154, y, 40, BTN_H), "+", false, float(main.volumes[which]) < 0.999)
+		host.txt(Vector2(cx + 202, y + 4), "%d%%" % roundi(float(main.volumes[which]) * 100), "label", host.MUTED)
+		y += 26
+	# the keys, on the right
+	var kx := r.position.x + 386
+	var ky := r.position.y + 38
+	host.txt(Vector2(kx, ky), "Keys", "label", host.GOLD)
+	ky += 14
+	for k in [["H", "Hit"], ["S", "End turn"], ["D", "Double"], ["P", "Split"], ["1-5", "Spells"], ["Esc", "Pause"],
+			["M", "Music on/off"], ["F11", "Fullscreen"]]:
+		host.txt(Vector2(kx, ky), str(k[0]), "label", host.INK)
+		host.txt(Vector2(kx + 34, ky), str(k[1]), "label", host.MUTED)
+		ky += 12
+	_btn("back", Rect2(r.get_center().x - 50, r.end.y - 30, 100, BTN_H), "Back", true)
+
+
+func _draw_credits(view: Rect2) -> void:
+	var r := Rect2(view.get_center() - Vector2(260, 158), Vector2(520, 316))
+	r.position = r.position.round()
+	var y := _box(r, "Glimmerjack: Fae Casino" if credits_page == 0 else "Licences")
+	var x := r.position.x + 24
+	var w := r.size.x - 48
+	if credits_page == 0:
+		for row in main.CREDITS:
+			if str(row[0]) != "":
+				host.txt_c(r.get_center().x, y, str(row[0]), "label", host.GOLD)
+				y += 12
+			for line in row[1]:
+				host.txt_c(r.get_center().x, y, str(line), "label", host.INK)
+				y += 11
+			y += 7
+	else:
+		host.txt(Vector2(x, y), "This game uses Godot Engine (godotengine.org/license).", "label", host.INK)
+		y += 15
+		var text := Engine.get_license_text().replace("\n\n", " \n ").replace("\n", " ")
+		for para in text.split(" \n ", false):
+			y = host.wrap(Vector2(x, y), w, para.strip_edges(), "micro", host.MUTED, 9.0) + 3
+	_btn("credits_next", Rect2(r.position.x + 20, r.end.y - 30, 100, BTN_H), "Licences" if credits_page == 0 else "Credits")
+	_btn("back", Rect2(r.end.x - 120, r.end.y - 30, 100, BTN_H), "Back", true)
