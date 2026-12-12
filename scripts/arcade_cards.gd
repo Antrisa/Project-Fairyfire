@@ -677,7 +677,6 @@ var pack_kind := ""
 var pack_choices: Array = []
 var new_best := false
 var tip := ""
-var trick_faces := {}          # the dealers' pictures, for the power tiles
 var clock := 0.0
 const CrowTiming = preload("res://scripts/morrigan_crows.gd")
 var _uid := 0
@@ -761,6 +760,9 @@ var title_open := 0.0           # the title screen: seconds since it opened (a s
 var title_skip := false         # clicked before the title landed: show it now
 # Z's opening (12 Dec, Glimmerjack_Opening_v3): its own scene, res://opening/opening.tscn, with its own score, played
 # unchanged over the cabinet while the title is up. The drawn title below is only the fallback if it's missing.
+const Waymarks = preload("res://scripts/waymarks.gd")
+var waymarks := Waymarks.new()
+var preview_boot := false
 var opening: Node = null
 var opening_seen := false        # (then the table theme, not the title's build again, on the deck screen and dealer 1)
 var title_cards: Array = []
@@ -801,11 +803,16 @@ func _init(h) -> void:
 			stack_shown = dealer_stack
 			queen_full = maxi(queen_full, dealer_stack)
 			opening_seen = true
+			# A legacy hand can still contain the previous market's dealer.
+			if not saved.get("route_reserved",false) or not DEALERS.has(next_dealer):
+				_reserve_next()
 			_to_bet()                    # back at the start of the hand
 			if phase == "bet":
 				message = "Welcome back. The hand starts over."
 		return
+	preview_boot = true
 	_fresh_run()
+	preview_boot = false
 	phase = "title"                      # the title screen first, each time the cabinet is opened (10 Dec)
 	title_open = 0.0
 	sounds_due.clear()                   # (the first dealer says hello when you sit down, not over the title)
@@ -839,6 +846,7 @@ func hint() -> String:
 
 
 func _fresh_run() -> void:
+	waymarks = Waymarks.new()
 	_tally_skip()
 	hand_save = {}
 	mvp_gold = {}
@@ -1148,7 +1156,7 @@ func _uses(id: String) -> int:
 func _choose_dealer(number: int) -> String:
 	if _hunt_table() and number >= HUNT_LEN:
 		return str(FINAL_BOSSES[final_boss][1])
-	if rounds_done >= RUN_LEN and not house_broken and not _hunt():
+	if number > RUN_LEN and not house_broken and not _hunt():
 		return "queen"
 	if _hunt_table() and HUNT_BOSSES.has(number):
 		var mids: Array = MID_BOSSES.filter(func(m): return not dealers_met.has(m))
@@ -1170,6 +1178,14 @@ func _choose_dealer(number: int) -> String:
 		dealers_met.clear()
 		left = _regulars()
 	return str(left[_rand(left.size())])
+
+
+# Reserve one seat ahead. next_dealer is already part of both checkpoint formats.
+func _reserve_next() -> void:
+	if not house_broken and round_no >= (HUNT_LEN if _hunt() else RUN_LEN+1):
+		next_dealer = ""
+	else:
+		next_dealer = _choose_dealer(round_no + 1)
 
 
 func _begin_round() -> void:
@@ -1260,6 +1276,8 @@ func _begin_round() -> void:
 	if has("pixie"):
 		gold += 3 * _n("pixie")
 		_chimes(["pixie"], 1.2)
+	if not preview_boot:
+		_reserve_next()
 	_saw("dealer/" + dealer)
 	for id in spells:
 		_saw("spell/" + str(id))
@@ -2811,12 +2829,24 @@ func _title_time() -> float:
 	return t
 
 
+func _on_hunt_revealed() -> void:
+	host.best["cards_hunt_revealed"] = true
+	if host.main != null and host.main.has_method("save_game"):
+		host.main.save_game()
+
+
 func _opening_node() -> Node:
 	if opening != null and is_instance_valid(opening):
 		return opening
 	if not ResourceLoader.exists("res://opening/opening.tscn"):
 		return null
 	opening = (load("res://opening/opening.tscn") as PackedScene).instantiate()
+	var seen := bool(host.best.get("cards_hunt_revealed",false))
+	var unlocked := seen or _oath_open("fair") >= 1
+	opening.set("hunt_unlocked",unlocked)
+	opening.set("hunt_reveal",unlocked and not seen)
+	if unlocked and not seen:
+		opening.connect("hunt_revealed",_on_hunt_revealed,CONNECT_ONE_SHOT)
 	opening.get_node("Music").bus = "Music"
 	host.add_child(opening)
 	# the cabinet's own keys and clicks drive it (_title_go). (Turned off after it joins the tree: Godot turns a
@@ -4833,6 +4863,7 @@ func _snapshot(at: String) -> Dictionary:
 	snapshot["prism"] = prism.duplicate()
 	snapshot["cu_ready"] = cu_ready
 	snapshot["final_boss"] = final_boss
+	snapshot["route_reserved"] = true
 	snapshot["at"] = at
 	if at == "bet":
 		for field in HAND_FIELDS:
@@ -4861,7 +4892,8 @@ func _enter_shop() -> void:
 	theirs.clear()
 	message = ""
 	_stock()
-	next_dealer = _choose_dealer(round_no + 1)
+	if next_dealer.is_empty():
+		_reserve_next()
 	phase = "shop"
 	save_market()
 	host.sfx("gt_shop")
@@ -5601,7 +5633,6 @@ func _leave_shop() -> void:
 	host.best.erase("glimmerjack_market")
 	round_no += 1
 	_begin_round()
-	next_dealer = ""
 
 
 # ---------------------------------------------------------------- each frame and input
@@ -6076,7 +6107,7 @@ func _draw_fx() -> void:
 	var cv: CanvasItem = host.canvas
 	if flash > 0.0:
 		cv.draw_rect(felt_at, Color(flash_col, minf(0.3, flash)))
-	if said_t > 0.0 and phase in ["bet", "deal", "insure", "turn", "dealer", "result", "dying"]:
+	if said_t > 0.0 and not waymarks.inspecting(self,cv.get_local_mouse_position()) and phase in ["bet", "deal", "insure", "turn", "dealer", "result", "dying"]:
 		# the dealer's words: a bubble to the right of their head, its tail pointing back at them
 		var bw := minf(150.0, host.width(said, "label") + 14.0)
 		var bh: float = 12.0 * host.lines(bw - 12.0, said, "label") + 8.0
@@ -6086,6 +6117,7 @@ func _draw_fx() -> void:
 		cv.draw_colored_polygon(host.cut_rect(b, 3), Color(1.0, 0.96, 0.86, fade))
 		cv.draw_colored_polygon(PackedVector2Array([Vector2(b.position.x + 1, b.position.y + 8), Vector2(b.position.x - 8, b.position.y + 14), Vector2(b.position.x + 1, b.position.y + 15)]), Color(1.0, 0.96, 0.86, fade))
 		host.wrap(Vector2(b.position.x + 6, b.position.y + 4), bw - 12.0, said, "label", Color(0.16, 0.11, 0.24, fade), 12.0)
+		waymarks.corner(cv,b,_look_id(),fade)
 	# (her code-drawn name banner, _draw_queen_names, is off: the pack's name card, _draw_af_encounter, says it. Z, 12 Dec)
 	var stamp_age := clock - hand_fx_at
 	var stamp_life := 1.8                # (it stays while the count runs, and a moment after)
@@ -6215,6 +6247,7 @@ func update(delta: float) -> void:
 	elif opening != null:
 		_opening_close()
 	_fx_tick(delta)
+	waymarks.tick(self,delta)
 	if _af_busy():
 		if clock - af_at >= AF_EXIT_SECONDS:
 			af_kind = ""
@@ -6946,6 +6979,7 @@ func draw(area: Rect2) -> void:
 	_draw_peek(felt)
 	if not dice_wait.is_empty():
 		_draw_dice(felt)
+	waymarks.notice(host,panel,tip == "" and not deck_view and phase not in ["over","won","decks","book","title"] and not host.dragging)
 	if tip != "":
 		# the tip sits above the BEST line; a long one grows upward on its own plate (over the charm slots if it must),
 		# so it never runs past the bottom (Zachary, 10 Dec: "charm text going past bottom")
@@ -7555,6 +7589,7 @@ func _draw_side(p: Rect2) -> void:
 	host.txt(Vector2(x, y + 9), str(roundi(gold_shown)), "strong", host.GOLD)
 	host.txt(Vector2(x + 74, y), "DEALERS", "micro", host.MUTED)
 	host.txt(Vector2(x + 74, y + 9), str(rounds_done), "strong", host.INK)
+	waymarks.stats(self,p)
 	y += 34
 	var negs := 0
 	var stars := 0
@@ -7951,6 +7986,12 @@ func _draw_stats(felt: Rect2) -> void:
 
 
 func _saw(o: String) -> void:
+	if preview_boot:
+		return
+	var kind := o.get_slice("/",0)
+	var id := o.get_slice("/",1)
+	if not _seen(o) and kind in ["patron","spell","charm","wager","dealer"] and id in _book_ids(kind):
+		waymarks.found(str(DEALERS[id][0] if kind == "dealer" else _describe(o)[1]))
 	if not host.best.has("cards_seen") or not (host.best["cards_seen"] is Dictionary):
 		host.best["cards_seen"] = {}
 	host.best["cards_seen"][o] = 1
@@ -7991,7 +8032,7 @@ func _tile_step(n: int) -> Vector2:
 	return Vector2((n % 5) * 28, (n / 5) * 28)
 
 
-# One of the dealer's powers as a little framed portrait of the dealer it comes from: gold for her own trick, rose
+# One of the dealer's powers as a framed symbol of the rule: gold for her own trick, rose
 # for a borrowed one. Hover it for the whole rule.
 func _trick_tile(r: Rect2, id: String, title: String, body: String, edge: Color) -> void:
 	var cv: CanvasItem = host.canvas
@@ -8001,26 +8042,7 @@ func _trick_tile(r: Rect2, id: String, title: String, body: String, edge: Color)
 	cv.draw_colored_polygon(host.cut_rect(r.grow(1), 3), Color(0.03, 0.02, 0.07, 0.9))
 	cv.draw_colored_polygon(host.cut_rect(r, 3), edge.darkened(0.55))
 	var inner := r.grow(-2)
-	var skin := _skin(id)
-	if not trick_faces.has(id):
-		var tile: Texture2D = _texture("res://art/arcade/dealers/%s/power_tile.png" % skin)
-		if tile != null:
-			trick_faces[id] = tile
-	if not trick_faces.has(id):
-		var got: Texture2D = _texture("res://art/arcade/gloaming_%s_dealer.png" % skin)
-		if got == null:
-			got = _texture("res://art/arcade/gloaming_%s.png" % skin)
-		trick_faces[id] = got
-	var pic: Texture2D = trick_faces[id]
-	if pic != null:
-		if pic.get_width() == 58:
-			cv.draw_texture_rect(pic, inner, false)
-		else:
-			var k := pic.get_width() / 466.0
-			cv.draw_texture_rect_region(pic, inner, Rect2(Vector2(204, 26) * k, Vector2(58, 58) * k))
-	else:
-		cv.draw_rect(inner, Color(0.12, 0.09, 0.2))
-		host.txt_c(inner.get_center().x, inner.position.y + 5, title.replace("The ", "").substr(0, 1), "strong", edge)
+	waymarks.trick(cv,inner,id)
 	var rim: PackedVector2Array = host.cut_rect(r, 3)
 	rim.append(rim[0])
 	cv.draw_polyline(rim, edge.lightened(0.25) if hot else edge, 1.0)
@@ -8555,7 +8577,7 @@ func _draw_queen_bar(felt: Rect2) -> void:
 	# her powers as tiles under the bar (hover one to read it); in her shadow form she still keeps the gilded ones
 	var n := 0
 	for k in range(1, queen_phase + 1):
-		var pic := str(QUEEN_TRICKS.get(k, "shadow_queen" if k == SHADOW_AT else "queen"))
+		var pic := "royal_glamour" if k == 2 else str(QUEEN_TRICKS.get(k, "shadow_queen" if k == SHADOW_AT else "queen"))
 		var gilded := k < SHADOW_AT
 		_trick_tile(Rect2(felt.position + Vector2(6, 23) + _tile_step(n), Vector2(25, 25)), pic, str(QUEEN_TAGS[k]).capitalize(),
 			str(QUEEN_POWERS[k]), host.GOLD if gilded else Color("#d070ff"))

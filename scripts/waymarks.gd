@@ -1,0 +1,250 @@
+extends RefCounted
+# Pixel coordinates are on the native 640 x 360 viewport.
+const IDS := ["sorrel","thorn_queen","winter_king","glamourer","puck","moth_queen","piper","spider","coin_hag","changeling","brollachan","mirror_maid","huntress","spinner","bean_nighe","glaistig","cailleach","morrigan","erl_queen","moth_empress","queen","shadow_queen","royal_glamour"]
+const TRICKS := preload("res://art/arcade/waymarks/tricks.png")
+const CORNERS := preload("res://art/arcade/waymarks/corners.png")
+const NODES := preload("res://art/arcade/waymarks/route.png")
+const BAG := preload("res://art/arcade/waymarks/purse.png")
+const RIBBON := preload("res://art/arcade/waymarks/bookmark.png")
+var low := false
+var shake := 0.0
+var count := 0
+var age := 0.0
+var first := ""
+var visible_last_frame := false
+
+func trick(cv: CanvasItem, inner: Rect2, id: String) -> void:
+	var i := maxi(0, IDS.find(id))
+	var at := (inner.get_center()-Vector2(10.5,10.5)).floor()
+	cv.draw_texture_rect_region(TRICKS, Rect2(at,Vector2(21,21)), Rect2(i * 21, 0, 21, 21))
+
+func corner(cv: CanvasItem, b: Rect2, id: String, fade: float) -> void:
+	var i := IDS.find(id)
+	if i < 0 or i >= 22:
+		return
+	var p := Vector2(b.end.x, b.position.y).round()
+	cv.draw_rect(Rect2(p + Vector2(-11,-2), Vector2(12,1)), Color("d9a551", fade))
+	cv.draw_rect(Rect2(p + Vector2(1,0), Vector2(1,11)), Color("d9a551", fade))
+	cv.draw_texture_rect_region(CORNERS, Rect2(p+Vector2(-4,-8), Vector2(13,13)), Rect2(i*13,0,13,13), Color(Color.WHITE,fade))
+
+func found(label: String) -> void:
+	if count == 0:
+		first = label
+		age = 0.0
+	count += 1
+	if age > 0.55:
+		age = 0.55
+
+func tick(g, dt: float) -> void:
+	if visible_last_frame and count > 0:
+		age += dt
+		if age >= 2.55:
+			count = 0
+	shake = maxf(0.0, shake - dt)
+	if g.phase not in ["bet","shop","reward","result"] or g.holding or roundi(g.gold_shown) != g.gold:
+		return
+	var poor: bool = g.gold <= 2 * int(g._bets()[0])
+	if poor and not low:
+		shake = 0.54
+		g.host.sfx("gt_low_purse", 1.0, -4.0)
+	low = poor
+
+func glint(cv: CanvasItem, p: Vector2, a: float) -> void:
+	var col := Color(1,0.95,0.7,a)
+	cv.draw_rect(Rect2(p-Vector2(2,0),Vector2(5,1)),col)
+	cv.draw_rect(Rect2(p-Vector2(0,2),Vector2(1,5)),col)
+
+func stats(g, p: Rect2) -> void:
+	var cv: CanvasItem = g.host.canvas
+	var cash := roundi(g.gold_shown)
+	var minimum := maxi(1,int(g._bets()[0]))
+	if g.host.width(str(cash),"strong") <= 48:
+		var k := 0 if cash < minimum else (1 if cash <= 2*minimum else (2 if cash < 6*minimum else 3))
+		var dx := roundf(2.7 * shake * sin(54.0 * shake))
+		var dy := -roundf(3.0 * shake * absf(cos(39.0 * shake)))
+		var pos := p.position + Vector2(59+dx,11+dy)
+		cv.draw_texture_rect_region(BAG,Rect2(pos,Vector2(20,18)),Rect2(k*20,0,20,18))
+
+# These are display states only. The table reserves the next opponent when it opens.
+const SEALED := 0
+const CLEARED := 1
+const CURRENT := 2
+const NEXT := 3
+const LEFT := 193
+const RIGHT := 610
+var portraits := {}
+
+func has_route(g) -> bool:
+	return g.phase not in ["title", "book", "decks"]
+
+func _state(g, n: int) -> int:
+	if n <= g.rounds_done:
+		return CLEARED
+	if n == g.round_no:
+		return CURRENT
+	if n == g.round_no + 1 and g.next_dealer != "":
+		return NEXT
+	return SEALED
+
+func _who(g, n: int) -> String:
+	match _state(g,n):
+		NEXT:
+			return g.next_dealer
+		CURRENT:
+			return g._look_id()
+		CLEARED:
+			if n > 0 and n <= g.beaten.size():
+				var name := str(g.beaten[n-1]).trim_suffix(", Crowned")
+				for id in g.DEALERS:
+					if str(g.DEALERS[id][0]) == name:
+						return str(id)
+	return ""
+
+func _connector(cv: CanvasItem, x: int, y: int, state: int, time: float) -> void:
+	var base := Color("#504168")
+	var edge := Color("#8a70ad")
+	if state == CURRENT or state == CLEARED:
+		base = Color("#276369")
+		edge = Color("#73c9ad")
+	elif state == NEXT:
+		base = Color("#466086")
+		edge = Color("#a1dcff")
+	cv.draw_rect(Rect2(x,13,y-x,1),Color("#100c1b"))
+	cv.draw_rect(Rect2(x,12,y-x,1),base)
+	var m := roundi(0.5*(x+y))
+	if state == NEXT:
+		for j in 2:
+			var col := edge.lerp(Color.WHITE,0.5+0.5*sin(4.0*time-j*1.9))
+			for i in 5:
+				cv.draw_rect(Rect2(m+4*j-absi(i-2),10+i,1,1),col)
+	else:
+		cv.draw_rect(Rect2(m-1,11,3,3),base)
+		cv.draw_rect(Rect2(m,11,1,3),edge)
+		cv.draw_rect(Rect2(m-1,12,3,1),edge)
+		if state != SEALED:
+			cv.draw_rect(Rect2(m,12,1,1),Color("#d6fff0"))
+
+func inspecting(g, mouse: Vector2) -> bool:
+	if not has_route(g) or g.deck_view or g.host.dragging or g._af_busy():
+		return false
+	if g.host.menu != null and g.host.menu.active():
+		return false
+	var half := 0.5*(RIGHT-LEFT)/(float(g.HUNT_LEN-1) if g._hunt() else float(g.RUN_LEN))
+	return mouse.y>=3 and mouse.y<23 and mouse.x>=LEFT-half and mouse.x<RIGHT+half
+
+func route(g, mouse: Vector2) -> void:
+	if not has_route(g):
+		return
+	var h = g.host
+	var cv: CanvasItem = h.canvas
+	var finish: int = g.HUNT_LEN if g._hunt() else g.RUN_LEN+1
+	var length := finish
+	var start := 1
+	# Scroll through free play, retaining the original crown in the history.
+	if g.house_broken and g.phase != "won":
+		start = maxi(1,g.round_no-length+3)
+	var step := float(RIGHT-LEFT)/(length-1)
+	var can_hover := inspecting(g,mouse)
+	var hot := -1
+	var anchor := 0
+	var prev := LEFT
+	for j in length:
+		var n := start + j
+		var x := roundi(LEFT + j*step)
+		if j > 0:
+			_connector(cv,prev,x,_state(g,n),g.clock)
+		prev = x
+	for j in length:
+		var n := start+j
+		var x := roundi(LEFT + j*step)
+		var state := _state(g,n)
+		var is_mid: bool = g._hunt() and n in g.HUNT_BOSSES
+		var kind := 2 if n == finish else (1 if is_mid else 0)
+		if can_hover and j == clampi(roundi((mouse.x-LEFT)/step),0,length-1):
+			hot = n
+			anchor = x
+			cv.draw_rect(Rect2(x-9,21,19,1),h.GOLD)
+		var at := Rect2(x-16,3,33,19)
+		cv.draw_texture_rect_region(NODES,at,Rect2(state*33,kind*19,33,19))
+		if state == CURRENT or n == hot:
+			glint(cv,Vector2(x-2,9),1.0 if hot==n else pow(0.5+0.5*cos(3.7*g.clock),5))
+	if hot > 0:
+		_hover_panel(g,hot,anchor,finish)
+
+func _hover_panel(g, n: int, x: int, finish: int) -> void:
+	var h = g.host
+	var cv: CanvasItem = h.canvas
+	var id := _who(g,n)
+	var state := _state(g,n)
+	var kind := "DEALER"
+	if n == finish:
+		kind = "FINAL BOSS"
+	elif g._hunt() and n in g.HUNT_BOSSES:
+		kind = "BOSS"
+	elif n > finish:
+		kind = "FREE PLAY"
+	var caption := str(["","CLEARED","CURRENT","NEXT"][state])
+	var kicker := (caption+" "+kind).strip_edges()+"   /   TABLE "+str(n)
+	var tint: Color = [h.MUTED,h.TEAL,h.GOLD,Color("#aae2ff")][state]
+	var name := ""
+	var body := ""
+	if id != "":
+		var key := "queen" if id=="shadow_queen" else id
+		name = str(g.DEALERS[key][0])
+		body = str(g.DEALERS[key][1])
+		if id == "shadow_queen":
+			name = "The Shadow Queen"
+			body = str(g.QUEEN_POWERS[g.SHADOW_AT])
+		elif id == "sorrel":
+			body = "No dealer trick."
+		elif g._hunt() and n == finish:
+			body = str(g.FINAL_BOSSES[g.final_boss][2])
+		if not portraits.has(id):
+			portraits[id] = g._texture("res://art/arcade/dealers/%s/power_tile.png" % id)
+	else:
+		body = "Revealed at table %d." % (n-1) if state==SEALED else "Table cleared."
+	var portrait: Texture2D = portraits.get(id)
+	var tw := 172 if id!="" else 145
+	var margin := 73 if portrait != null else 9
+	var row := 33 if name!="" else 18
+	var height := maxi(74 if portrait != null else 0,row+11*h.lines(tw,body,"label")+9)
+	var width := margin+tw+9
+	var left := clampi(x-roundi(width*0.5),8,632-width)
+	var box := Rect2(left,27,width,height)
+	cv.draw_colored_polygon(h.cut_rect(box.grow(2),6),Color("#0f0b19"))
+	cv.draw_colored_polygon(h.cut_rect(box,5),tint)
+	cv.draw_colored_polygon(h.cut_rect(box.grow(-1),4),Color("#211932"))
+	cv.draw_colored_polygon(h.cut_rect(box.grow(-3),3),Color("#302448"))
+	for i in 5:
+		cv.draw_rect(Rect2(x-i,23+i,2*i+1,1),tint)
+	if portrait != null:
+		var face := Rect2(left+7,35,58,58)
+		cv.draw_colored_polygon(h.cut_rect(face.grow(1),5),h.OCHRE)
+		cv.draw_colored_polygon(h.cut_rect(face,4),h.BACK)
+		cv.draw_texture(portrait,face.position)
+	var tx := left+margin
+	h.txt(Vector2(tx,33),kicker,"micro",tint)
+	if name!="":
+		h.txt(Vector2(tx,44),name,"strong" if h.width(name,"strong")<=tw else "label",h.IVORY)
+	h.wrap(Vector2(tx,27+row),tw,body,"label",h.INK,11)
+
+func notice(h, p: Rect2, can_show: bool) -> void:
+	visible_last_frame = can_show
+	if count == 0 or not can_show:
+		return
+	var v := smoothstep(0.0,0.21,age)*(1.0-smoothstep(2.3,2.55,age))
+	var q := p.position + Vector2(8,246+roundf(6*(1-v)))
+	var cv: CanvasItem = h.canvas
+	var area := Rect2(q,Vector2(p.size.x-16,34))
+	cv.draw_colored_polygon(h.cut_rect(area,4),Color("#ac7840",v))
+	cv.draw_colored_polygon(h.cut_rect(area.grow(-1),3),Color("#1c142f",v))
+	var drop := floori(32*v)
+	if drop>0:
+		cv.draw_texture_rect_region(RIBBON,Rect2(q+Vector2(5,0),Vector2(20,drop)),Rect2(0,32-drop,20,drop))
+	if v>0.62:
+		h.txt(q+Vector2(30,6),"GRIMOIRE  +%d"%count,"micro",h.GOLD)
+		var s := first if count==1 else "%d new entries"%count
+		if h.width(s,"label")>area.size.x-33:
+			s = "New entry"
+		h.txt(q+Vector2(30,17),s,"label",h.INK)
+		glint(cv,q+Vector2(23,8),pow(0.5+0.5*cos(7*age-2.7),4))

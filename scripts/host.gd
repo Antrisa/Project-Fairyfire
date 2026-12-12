@@ -149,6 +149,8 @@ func handle_input(event: InputEvent) -> void:
 			game.press(held)
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if game.waymarks.has_route(game) and canvas.get_local_mouse_position().y < 24:
+			return  # Inspecting a crystal must never dismiss a hand result.
 		var id := _hit_at(canvas.get_local_mouse_position())
 		if id != "" and game.has_method("draggable") and game.draggable(id):
 			drag_id = id                 # wait for the release: it may be a drag
@@ -242,11 +244,12 @@ func _draw_all() -> void:
 	txt(Vector2(tx, inner.position.y + 2), BRAND, "strong", OCHRE)
 	tx += width(BRAND, "strong") + 6
 	txt(Vector2(tx, inner.position.y + 5), "|  " + SUB, "micro", MUTED)
-	tx += width("|  " + SUB, "micro") + 12
-	var hint: String = game.hint()
-	txt(Vector2(inner.end.x - 8 - width(hint, "micro"), inner.position.y + 5), hint, "micro", MUTED)
+	if game.phase == "decks":
+		var hint: String = game.hint()
+		txt(Vector2(inner.end.x - 8 - width(hint, "micro"), inner.position.y + 5), hint, "micro", MUTED)
 	canvas.draw_rect(Rect2(inner.position.x + 6, inner.position.y + 19, inner.size.x - 12, 1), RULE)
 	game.draw(Rect2(inner.position.x + 6, inner.position.y + 23, inner.size.x - 12, inner.size.y - 29))
+	game.waymarks.route(game,canvas.get_local_mouse_position())
 
 
 # ---------------------------------------------------------------- drawing helpers for the games

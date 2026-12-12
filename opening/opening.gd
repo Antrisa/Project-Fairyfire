@@ -8,7 +8,7 @@ signal leave_requested
 const HIT := 18.03
 const BEAT := 0.5625
 const CENTER := Vector2(320,185)
-const KEYS := ["sky","beam","valley","trees_back","hill","trees_front","lantern","light","gate","fan","title_card","word","wings","header","subhead","keys","play","subtitle"]
+const KEYS := ["sky","beam","valley","trees_back","hill","trees_front","lantern","light","gate","fan","title_card","word","wings","header","subhead","keys","play","subtitle","hunt_sky","hunt_ridge","hunt_riders","hunt_subtitle","hunt_burn"]
 const GOLD := Color("#f0cc60")
 const AMBER := Color("#d8aa3f")
 const WHITE := Color("#fff3c0")
@@ -23,6 +23,59 @@ var tex: Array[Texture2D] = []
 var capture := false
 var data := PackedFloat32Array()
 var paused := false
+signal hunt_revealed
+var hunt_unlocked := false
+var hunt_reveal := false
+var hunt_age := 0.0
+
+# Independent of the soundtrack loop and the skip-to-menu seek.
+func advance_hunt(dt:float) -> void:
+    if not hunt_unlocked or time < 20.75: return
+    hunt_age += dt
+    if hunt_reveal and hunt_age >= 3.65:
+        hunt_reveal = false
+        hunt_revealed.emit()
+
+func hunt_mix() -> float:
+    if not hunt_unlocked: return 0.0
+    return fade(hunt_age,0.68,3.57) if hunt_reveal else 1.0
+
+func hunt_sky(a:float) -> void:
+    pic(18,320,180,1,a)
+    light(513,116,190,190,Color("#ff742e"),a*(0.14+0.04*sin(hunt_age*2.0)))
+    # The party enters every 27 seconds. The three horses are out of step.
+    var sec := fposmod(hunt_age-2.04,27.0)
+    if sec>10.0: return
+    for j: int in [2,1,0]:
+        var x := roundf(682.0-88.0*sec+float([0,57,101][j]))
+        if x < -34 or x > 674: continue
+        var beat := sec*1.28+j*0.39
+        var y := roundf(111.0+float([0,-26,14][j])+18.0*sin((x-510)*0.013)+3.0*sin(TAU*beat))
+        var f := floori(beat*8.0)%8
+        op(20,x,y,64,48,0,Color(Color.WHITE,a),f*64,j*48,64,48)
+
+func hunt_ash(a:float) -> void:
+    pic(19,80,285,1,a)
+    light(103,255,9,9,Color("#ff431d"),a*(0.52+0.18*sin(3.0*hunt_age)))
+    for j in 36:
+        var u := fposmod(hunt_age/(2.9+0.37*(j%6))+j*0.681,1.0)
+        var x := 5+(j*83)%630+u*18.0+4.0*sin(7.0*u+j)
+        var y := 344-(j*39)%89-u*72.0
+        box(x,y,1,1,Color("#ff8950") if j%3 else GOLD,a*sin(PI*u))
+        if j%5==0: light(x,y,9,9,Color("#fd3b21"),0.39*a*sin(PI*u))
+
+func subtitle(sub:float) -> void:
+    if not hunt_unlocked or (hunt_reveal and hunt_age<0.6):
+        pic(17,320,253,1,sub)
+    elif hunt_reveal:
+        var f := clampi(int((hunt_age-0.6)*21.5),0,63)
+        var s := sin(PI*float(f)/63)
+        light(320,253,128,34,Color("#ff5316"),s*0.56)
+        op(22,320,248,104,32,0,Color(Color.WHITE,sub),f%8*104,f/8*32,104,32)
+    else:
+        light(320,253,112,26,Color("#d32716"),sub*(0.29+0.05*cos(hunt_age*2.0)))
+        pic(21,320,253,1,sub)
+
 
 func load_art() -> void:
     if tex.size(): return
@@ -45,6 +98,7 @@ func restart() -> void:
 func _process(delta: float) -> void:
     if paused: return
     time += delta
+    advance_hunt(delta)
     if $Music.playing:
         var pos: float = $Music.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
         if absf(pos-time) > 0.045: time = maxf(0.0,pos)
@@ -133,7 +187,9 @@ func chrome() -> void:
     ln(3,17,636,17,LILAC,0.55)
     pic(13,45,10)
     ln(86,6,86,13,LILAC)
-    pic(14,126,10,1,0.9)
+    var a := hunt_mix()
+    pic(14,126,10,1,0.9*(1.0-fade(a,0.25,0.5)))
+    pic(21,131,10,1,fade(a,0.5,0.75))
     pic(15,500,10,1,0.9)
 
 # The settled title repeats over six turns of the Jack.
@@ -192,17 +248,19 @@ func meteors(t:float) -> void:
 
 func landscape(t:float) -> void:
     # Keep the terrain locked to the pixel grid throughout the reveal.
+    var a := hunt_mix()
     pic(0,320,190,1.03)
     light(225,290,630,237,Color("#cf4a86"),0.56)
     light(413,262,380,180,PURPLE,0.45)
+    if a>0.0: hunt_sky(a)
     skylight(t)
     meteors(t)
     for i in 48:
         var u := i*71%612+13
         var v := i*i*37%200+24
         spark(u,v,0.55+1.9*pulse(t+i*0.71,LOOP/float(5+i%4)),LILAC if i%3 else GOLD,0.27+0.32*sin(i+t*OMEGA*3))
-    pic(2,320,306,1.02)
-    pic(3,320,305,1.10)
+    pic(2,320,306,1.02,1,Color.WHITE.lerp(Color("#ff5765"),a))
+    pic(3,320,305,1.10,1,Color.WHITE.lerp(Color("#ec5d66"),a))
     for i in 5:
         var mist := t*OMEGA+TAU*i/5
         var x := 320+458*sin(mist)
@@ -211,7 +269,7 @@ func landscape(t:float) -> void:
         light(x+49,y+6,240,5,LILAC,0.18*shaft_strength)
     var hx := 497.0
     var hy := 300.0
-    pic(4,hx,hy,1,1,Color("#dfdbea"))
+    pic(4,hx,hy,1,1,Color("#dfdbea").lerp(Color("#ff5455"),a))
     var dy := hy+18
     var bright := 0.34+0.03*sin(t*OMEGA*17)+0.39*pulse(t-9.0,1.125)*(1.0-fade(t,13.5,15))
     light(hx,dy,76,83,Color("#ff9b3e"),bright)
@@ -227,7 +285,8 @@ func landscape(t:float) -> void:
             y=213.0+4*sin(t*OMEGA*3)
         pic(6,x,y,0.62,0.77)
         light(x,y,32,38,GOLD,0.25+0.08*sin(t*OMEGA*6+i))
-    pic(5,320,288,1.11)
+    if a>0.0: hunt_ash(a)
+    pic(5,320,288,1.11,1,Color.WHITE.lerp(Color("#ff797c"),a))
     for j in 2:
         light(11 if j==0 else 629,325,66,47,PURPLE,0.3+0.09*sin(t*OMEGA*8+j))
     for j in 21:
@@ -345,7 +404,7 @@ func portal(t:float) -> void:
     spark(320,185,2+glow*3+open*2,WHITE,f)
 
 func hanging(t:float) -> void:
-    var a := fade(t,13.8,18.5)
+    var a := fade(t,13.8,18.5)*(1.0-hunt_mix())
     for i in 8:
         var age := t-HIT
         var theta := age*OMEGA+i*TAU/8
@@ -450,7 +509,7 @@ func wordmark(t:float) -> void:
         spark(320+126*s,242,2.7*pulse(cycle-3.17,4.5),LILAC,wings)
     spark(354,210-letter_lift(t,7),3.4*pulse(age-1.44,4.5),WHITE,wings)
     var sub := fade(age,1.55,1.98)
-    pic(17,320,253,1,sub)
+    subtitle(sub)
     for s: int in [-1,1]:
         ln(320+45*s,253,320+(45+30*sub)*s,253,AMBER,sub*0.9)
         gem(320+(45+30*sub)*s,253,2,GOLD,sub)
