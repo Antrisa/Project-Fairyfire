@@ -7699,6 +7699,19 @@ func _reorder(from: int, at: Vector2) -> void:
 	host.sfx("gt_flip", 1.1, -4.0)
 
 
+# Match the collection's cut-corner tiles without changing any seat or drag bounds.
+func _patron_socket(r: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	cv.draw_colored_polygon(host.cut_rect(r, 4), Color("#100e21", 0.72))
+	UiFrames.nine(cv, "tile_frame", r, Color(0.83, 0.8, 1.0, 0.50))
+	var c := r.get_center()
+	var trim := Color("#665883")
+	for s in [-1, 1]:
+		cv.draw_rect(Rect2(c + Vector2(s*9-2,0), Vector2(5,1)), trim)
+	cv.draw_colored_polygon(PackedVector2Array([c+Vector2(0,-6), c+Vector2(4,0), c+Vector2(0,6), c+Vector2(-4,0)]), trim)
+	cv.draw_colored_polygon(PackedVector2Array([c+Vector2(0,-4), c+Vector2(2,0), c+Vector2(0,4), c+Vector2(-2,0)]), Color("#211a35"))
+
+
 func _draw_seats(felt: Rect2) -> void:
 	var cv: CanvasItem = host.canvas
 	var shown: int = patrons.size() + maxi(0, seats - _seats_used())     # every patron, then the empty seats
@@ -7716,8 +7729,7 @@ func _draw_seats(felt: Rect2) -> void:
 	for i in shown:
 		var r := Rect2(roundf(x0 + i * step), y, PATRON_W, PATRON_H)
 		if i >= patrons.size():
-			cv.draw_colored_polygon(host.cut_rect(r, 4), Color(0.04, 0.03, 0.09, 0.5))
-			cv.draw_rect(Rect2(r.position.x + 4, r.position.y + 4, r.size.x - 8, r.size.y - 8), Color(1, 1, 1, 0.06), false, 1.0)
+			_patron_socket(r)
 			continue
 		var seat_id := "seat/%d" % i
 		host.hits.append([seat_id, r, true])
@@ -7736,7 +7748,7 @@ func _draw_seats(felt: Rect2) -> void:
 	if top >= 0:
 		var r := Rect2(roundf(x0 + top * step), y, PATRON_W, PATRON_H)
 		if host.dragging and host.drag_id == "seat/%d" % top:
-			cv.draw_colored_polygon(host.cut_rect(r, 4), Color(0.04, 0.03, 0.09, 0.5))      # its empty place
+			_patron_socket(r)
 			var to := _seat_target(cv.get_local_mouse_position())
 			if to >= 0 and to != top:                           # where it would go: a gold bar at that seat
 				var tx: float = float(seat_xs[to]) + (PATRON_W + 1.0 if to > top else -2.0)
@@ -7779,49 +7791,65 @@ func _patron_card(i: int, r: Rect2, carried: bool = false) -> void:
 	if hot:
 		var glow := 0.35 + 0.15 * sin(clock * 6.0)
 		cv.draw_colored_polygon(host.cut_rect(r.grow(2), 5), Color(edge, glow))
-	cv.draw_colored_polygon(host.cut_rect(r, 4), edge)
-	cv.draw_colored_polygon(host.cut_rect(r.grow(-1), 3), host.PANEL_HOVER if lit else (Color("#0d0a18") if dark.has("patron/" + id) else host.PANEL))
-	var pic := Rect2(r.position.x + (r.size.x - 36) / 2.0, r.position.y + 2, 36, 31)
+	var taken := id == hag_took
+	var bright := lit or called > 0.0
+	var cursed := dark.has("patron/" + id)
+	var rim := Color.WHITE
+	if taken or bargain:
+		rim = Color("#ff86a0")
+	elif cursed and not bright:
+		rim = Color("#ad9cca")
+	if not UiFrames.nine(cv, "tile_frame_lit" if bright or bargain else "tile_frame", r, rim):
+		cv.draw_colored_polygon(host.cut_rect(r, 4), edge)
+		cv.draw_colored_polygon(host.cut_rect(r.grow(-1), 3), host.PANEL)
+	var trim: Color = Color("#ff8496") if bargain or taken else (host.GOLD if bright else Color("#ac8adc"))
+	if cursed:
+		cv.draw_rect(Rect2(r.position + Vector2(3, 33), Vector2(r.size.x-6, 14)), Color("#100b1c"))
+	var pic := Rect2(r.position.x + (r.size.x - 34) / 2.0, r.position.y + 3, 34, 30)
 	cv.draw_rect(pic, Color("#17122a"))
 	if not art.has(id):
 		art[id] = _texture("res://art/arcade/patrons/%s.png" % id)
 	var bob := (roundf(sin(clock * 5.0)) if hot else 0.0)
 	if art[id] != null:
-		cv.draw_texture_rect(art[id], Rect2(roundf(pic.position.x + 3), roundf(pic.position.y + 2 + bob), 30, 26), false)
+		cv.draw_texture_rect(art[id], Rect2(roundf(pic.position.x + 2), roundf(pic.position.y + 2 + bob), 30, 26), false)
 		if dark.has("patron/" + id):
-			FX.marked(cv, "patron", Rect2(roundf(pic.position.x + 3), roundf(pic.position.y + 2 + bob), 30, 26), "", true, clock, i * 8)
+			FX.marked(cv, "patron", Rect2(roundf(pic.position.x + 2), roundf(pic.position.y + 2 + bob), 30, 26), "", true, clock, i * 8)
 	else:
 		_suit(PATRONS.keys().find(id) % 4, pic.get_center() + Vector2(0, bob), 9.0, Color(edge, 0.85))
 	if hot:
 		_shine(pic)                    # light runs across the picture while it's hovered
-	cv.draw_rect(pic, Color(edge, 0.5), false, 1.0)
-	cv.draw_rect(Rect2(r.position.x + 2, pic.end.y + 1, r.size.x - 4, 1), edge)
-	host.txt_c(r.get_center().x, pic.end.y + 3, _plate(id), "micro", edge)
+	cv.draw_rect(pic, Color(trim, 0.43), false, 1.0)
+	var divider := Vector2(r.get_center().x, pic.end.y + 1)
+	cv.draw_rect(Rect2(Vector2(r.position.x+3,divider.y), Vector2(r.size.x-6,1)), trim.darkened(0.35))
+	cv.draw_rect(Rect2(divider - Vector2(2,0), Vector2(5,1)), trim)
+	cv.draw_rect(Rect2(divider - Vector2(0,1), Vector2(1,3)), Color("#ffe7aa"))
+	var label := Color("#ffb5c2") if bargain or taken else (Color("#ffe391") if bright else Color("#fff2d2"))
+	var caption := _plate(id)
+	host.txt_c(r.get_center().x, pic.end.y + 4, caption, "micro", label)
 	if hot and fposmod(clock, 0.6) < 0.05 and rng.randf() < 0.5:
 		_sparks(Vector2(rng.randf_range(r.position.x, r.end.x), r.position.y + 4), 1, edge, 25.0)
-	if id == hag_took:
-		cv.draw_colored_polygon(host.cut_rect(r, 4), Color(0.04, 0.03, 0.09, 0.75))
-		host.txt_c(r.get_center().x, r.position.y + 18, "TAKEN", "micro", host.RED)
-	if id == "pool":
+	if taken:
+		cv.draw_rect(pic, Color("#120c24", 0.33))
+		var tag := Rect2(pic.end - Vector2(pic.size.x,11), Vector2(pic.size.x,11))
+		cv.draw_rect(tag, Color("#59182f"))
+		cv.draw_rect(Rect2(tag.position,Vector2(tag.size.x,1)),Color("#ec738e"))
+		host.txt_c(tag.get_center().x, tag.position.y + 1, "TAKEN", "micro", Color("#ffebea"))
+	elif id == "pool":
 		var ready := _pool_ready()
-		host.txt_c(r.get_center().x, r.position.y + 12, "READY" if ready else "WAIT", "micro", Color("#c8f0ff", 0.6 + 0.4 * sin(clock * 4.0)) if ready else host.MUTED)
-	if id == "leprechaun":
-		# the pot, on a gold tag over its picture
-		var pt := Rect2(r.position.x + 3, r.position.y + 21, r.size.x - 6, 9)
-		cv.draw_rect(pt, Color("#5a4510"))
-		host.txt_c(pt.get_center().x, pt.position.y + 1, str(_sell_price("leprechaun")), "micro", Color("#ffe08a"))
-	if id in ["harper", "bee"]:
-		# the multiplier it's at now, on a gold tag over its picture (Zachary, 11 Dec: "harper should tell you what mult")
-		var mt := Rect2(r.position.x + 3, r.position.y + 21, r.size.x - 6, 9)
-		cv.draw_rect(mt, Color("#5a4510"))
-		host.txt_c(mt.get_center().x, mt.position.y + 1, _grow_mult_txt(id), "micro", Color("#ffe08a"))
-	if id == "echo":
-		# whether it has something to copy, like Balatro's Blueprint: a green or red tag over its picture
+		var tag := Rect2(pic.position + Vector2(0,19), Vector2(34,11))
+		cv.draw_rect(tag, Color("#133d49") if ready else Color("#28203a"))
+		host.txt_c(tag.get_center().x, tag.position.y+1, "READY" if ready else "WAIT", "micro", Color("#a2ffde") if ready else host.IVORY)
+	elif id in ["leprechaun", "harper", "bee"]:
+		var tag := Rect2(pic.position+Vector2(0,19),Vector2(34,11))
+		var txt := str(_sell_price(id)) if id == "leprechaun" else _grow_mult_txt(id)
+		cv.draw_rect(tag, Color("#48320f"))
+		host.txt_c(tag.get_center().x,tag.position.y+1,txt,"micro",Color("#ffe599"))
+	elif id == "echo":
 		var tgt := _echo_target(i)
 		var ok: bool = tgt != "" and ECHO_OK.has(tgt)
-		var tag := Rect2(r.position.x + 3, r.position.y + 24, r.size.x - 6, 9)
-		cv.draw_rect(tag, Color("#1f5a34") if ok else Color("#5a1f2a"))
-		host.txt_c(tag.get_center().x, tag.position.y + 1, "COPY" if ok else "NONE", "micro", Color("#9af0b0") if ok else Color("#ff9aa8"))
+		var tag := Rect2(pic.position+Vector2(0,19),Vector2(34,11))
+		cv.draw_rect(tag, Color("#13422e") if ok else Color("#5a1f2a"))
+		host.txt_c(tag.get_center().x, tag.position.y+1, "COPY" if ok else "NONE", "micro", Color("#acffcc") if ok else Color("#ffbec5"))
 	if tilt != 0.0 or called > 0.0:
 		cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if host.hover == seat_id:
