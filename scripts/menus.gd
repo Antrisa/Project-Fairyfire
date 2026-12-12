@@ -215,8 +215,7 @@ func _draw_title_menu(view: Rect2) -> void:
 	var gap := 6.0
 	var x0 := roundf(view.get_center().x - (3 * w + 2 * gap) / 2.0)
 	var y := 280.0 + roundf(8.0 * (1.0 - title_in))
-	var shade := Rect2(x0 - 10, y - 8, 3 * w + 2 * gap + 20, 2 * BTN_H + 6 + 16)
-	host.canvas.draw_rect(shade, Color(0.05, 0.03, 0.1, 0.55 * title_in))
+	# (no dark panel behind the buttons: Z, 12 Dec)
 	_btn("continue", Rect2(x0, y, w, BTN_H), "Continue", has_run, has_run)
 	_btn("new", Rect2(x0 + w + gap, y, w, BTN_H), "New run", not has_run)
 	_btn("grimoire", Rect2(x0 + 2 * (w + gap), y, w, BTN_H), "Grimoire")

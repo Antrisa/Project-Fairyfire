@@ -152,7 +152,7 @@ const RUN_LEN := 10             # dealers in a run before the Queen
 # winning a run under an oath opens the next one for that deck. id: [name, the rule it adds]
 const OATHS := [
 	["Classic", "The mini game's rules: survive five games at each of ten dealers, then the Queen."],
-	["The Hunt", "Bankrupt every dealer. Bosses at tables 3 and 6, a final boss at 8."],
+	["The Hunt", "Bankrupt every dealer; losses refill her purse. Bosses at 3 and 6, final boss at 8."],
 	["Deeper Purses", "Every dealer's purse is a quarter deeper."],
 	# (Z's sheet, 12 Dec: Early Cut and Lean Start dropped; Dear Market and Crowded Table reworked)
 	["Dear Market", "Patrons and spells are cheap rentals that break after two dealers."],
@@ -272,6 +272,14 @@ const DECKS := {
 	"hollow": ["Hollow Deck", "Forty cards: no 2s, 3s or 4s. One more charm slot.", "#8fd0c8"],
 	"moon": ["Moon Deck", "No face cards, and eight Aces. The Moon Hare sits with you from the start.", "#c8d4f0"],
 	"changeling": ["Changeling Deck", "Each time a new dealer sits down, four of your cards change rank.", "#b0e070"],
+}
+# Sorrel on the Hunt (Z, 12 Dec: no Queen and no "win your name" there; she's dead and your name is won).
+const TALK_HUNT := {
+	"sorrel": {"sit": ["Back for the Hunt? I'll go easy. The others won't.", "Every loss feeds the purse now. Mine too.",
+			"Eight tables between you and the edge of the realm. I'm the first."],
+		"lose": ["Oh, well played!", "You hunt like you were born to it."],
+		"win": ["Into my purse it goes.", "The Hunt keeps what it takes."],
+		"out": ["Cleaned out! Go on. The Hunt is waiting.", "That's me done. Win it all and maybe I'll come with you."]},
 }
 const TALK := {
 	"sorrel": {"sit": ["First time at my table? Sit. I'll be gentle.", "Fairy gold spends like any other. For now."],
@@ -1950,6 +1958,12 @@ const LESSONS := {
 	"purse": "Empty my purse before the fifth game and you're paid for every game skipped.",
 	"out": "Cleaned out! Meaner dealers come next, then the Queen. Win your name back... then come find me?",
 }
+# The same lessons on the Hunt (Z, 12 Dec: the Queen is dead there, and your name's already won).
+const LESSONS_HUNT := {
+	"lost": "Unlucky. On the Hunt, what you lose goes into my purse. Every dealer's the same.",
+	"purse": "On the Hunt there's no game limit. Empty my purse to move on, and every loss refills it.",
+	"out": "Cleaned out! Seven more tables, three of them bosses. Beat the last and the realm lets you go.",
+}
 const MARKET_LESSON := "Sorrel: patrons help on every hand, spells once per dealer, and packs hold charms to change your cards. Spend it. Gold's no good to the lost."
 
 
@@ -1961,7 +1975,7 @@ func _teach(id: String) -> bool:
 	if not _teaching(id):
 		return false
 	host.best["cards_tip_" + id] = 1
-	said = str(LESSONS[id])
+	said = str(LESSONS_HUNT[id] if _hunt() and LESSONS_HUNT.has(id) else LESSONS[id])
 	said_t = 7.0
 	_voice(said, 0.9 if id == "sit" else 0.0)
 	return true
@@ -1986,7 +2000,10 @@ func _talk(what: String) -> void:
 		return
 	if what == "out" and _teach("out"):
 		return
-	var lines: Array = TALK.get(dealer if TALK.has(dealer) and not _shadow() else _art_id(), {}).get(what, [])
+	var who: String = dealer if TALK.has(dealer) and not _shadow() else _art_id()
+	var lines: Array = TALK.get(who, {}).get(what, [])
+	if _hunt_table() and TALK_HUNT.get(who, {}).has(what):
+		lines = TALK_HUNT[who][what]
 	if lines.is_empty():
 		return
 	said = str(lines[_rand(lines.size())])
@@ -2623,8 +2640,8 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			cost = mini(cost, gold)
 			_tally_begin()
 			gold -= cost
-			if dealer == "queen" or boss == "final":
-				dealer_stack = mini(queen_full, dealer_stack + cost)     # back into her purse
+			if dealer == "queen" or boss == "final" or _hunt_table():
+				dealer_stack = mini(queen_full, dealer_stack + cost)     # back into her purse (every Hunt dealer: Z, 12 Dec)
 			_tally_add({"wait": 0.6, "do": "drain", "amount": cost})
 			message = "%s  -%d gold" % [why, cost]
 	else:
@@ -2868,7 +2885,7 @@ func _hunt_toggle() -> void:
 # hunt you can leave the realm... maybe I'll join you").
 const HUNT_STORY := [
 	"You did it. The Gilded Queen is gone, and your name is yours again. But the realm doesn't let go that easily.",
-	"Now the Wild Hunt rides. In the Hunt you don't just sit out five games: you bankrupt every dealer you face.",
+	"Now the Wild Hunt rides. You don't just sit out five games: you bankrupt every dealer, and whatever you lose refills her purse.",
 	"Bosses wait at tables three and six, and something far worse at table eight. Each oath you swear makes it harder.",
 	"Beat the Hunt, and the way out of the realm opens. You could leave this place for good...",
 	"...and maybe I'll join you.",
