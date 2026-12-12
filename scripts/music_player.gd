@@ -43,6 +43,10 @@ func _process(delta: float) -> void:
 			want = "gloaming_table_main"
 		if not _exists(want):
 			want = ""
+		if want == "" and _opening_done():
+			# the opening's score is 40 s long and doesn't go round, but its title does (Z, 12 Dec: "the music cut
+			# out"): when it ends, the title's song carries on from past its intro
+			want = "gloaming_table_title"
 	if want == _song and not _fading:
 		return
 	if _song != "" and player.playing:
@@ -54,17 +58,28 @@ func _process(delta: float) -> void:
 	_fading = false
 	_song = ""
 	if want != "":
-		_start(want)
+		_start(want, float(LOOP_FROM.get(want, 0.0)) if _opening_done() else 0.0)
 
 
-func _start(song: String) -> void:
+# The opening scene is up on the title and its own score has played out.
+func _opening_done() -> bool:
+	var g = host.game if host != null else null
+	if g == null or str(g.phase) != "title" or not "opening" in g:
+		return false
+	var op = g.opening
+	if op == null or not is_instance_valid(op) or op.paused:
+		return false
+	return not op.get_node("Music").playing and float(op.time) > 20.75
+
+
+func _start(song: String, from: float = 0.0) -> void:
 	var stream := _stream(song)
 	if stream == null:
 		return
 	player.stream = stream
 	player.volume_db = _level(song)
 	_song = song
-	player.play(0.0)
+	player.play(from)
 
 
 func _on_finished() -> void:

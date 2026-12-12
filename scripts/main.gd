@@ -86,7 +86,9 @@ func _ready() -> void:
 	music_director.host = host
 	menu = Menus.new(host, self)
 	host.menu = menu
+	get_tree().root.size_changed.connect(_fit_scale)
 	_apply_window()
+	_fit_scale()
 	_open_title()
 
 
@@ -259,6 +261,8 @@ func max_window_scale() -> int:
 func _apply_window() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	if Engine.is_embedded_in_editor():
+		return                           # (run inside the editor's Game tab, the editor owns the window's size)
 	if fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	else:
@@ -268,6 +272,18 @@ func _apply_window() -> void:
 		DisplayServer.window_set_size(size)
 		var screen := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
 		DisplayServer.window_set_position(screen.position + (screen.size - size) / 2)
+
+
+# The 640 x 360 table is shown at a whole multiple when that nearly fills the window, so every pixel is the same size
+# and the text stays crisp. When a whole multiple would leave a wide black border (Z, 12 Dec: "full screen is not full
+# screen": 1228 x 691 only fits 1x), it is scaled to fill instead.
+func _fit_scale() -> void:
+	var root := get_tree().root
+	var w := Vector2(root.size)
+	var fit := minf(w.x / 640.0, w.y / 360.0)
+	var whole := floorf(fit)
+	var sharp := whole >= 1.0 and whole / fit >= 0.85
+	root.content_scale_stretch = Window.CONTENT_SCALE_STRETCH_INTEGER if sharp else Window.CONTENT_SCALE_STRETCH_FRACTIONAL
 
 
 func _setup_input() -> void:
