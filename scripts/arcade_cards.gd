@@ -54,7 +54,7 @@ const SPELLS := {
 	"goldleaf": ["Goldleaf", "For the rest of this round, every face card in your hand turns gold, for good.", "#ffd75a"],
 	# The full version's spells (12 Dec, the content plan; Claude's drafts)
 	"hex": ["Hex", "The dealer's next card is a shadow: it counts minus its value.", "#9a6ad0"],
-	"stall": ["Stall", "This game the dealer stops one sooner: on 16, not 17.", "#6fb0a0"],
+	# (Stall, "the dealer stops on 16", came out on Z's sheet, 12 Dec; its code stays, unreachable)
 	"fortune": ["Fortune", "Your next card is an Ace or a face card, if one is left in your deck.", "#ffb347"],
 	"wane": ["Wane", "Your last card drops two ranks for this hand. A face card becomes an 8.", "#a0b8e0"],
 }
@@ -377,20 +377,22 @@ const CHARMS := {
 	"dye2": ["Autumn Dye", "Turn a card to the Autumn court."],
 	"dye3": ["Winter Dye", "Turn a card to the Winter court."],
 	"die": ["Die Dye", "Turn a card into a die card: when it's dealt it rolls two dice, and you pick one or both."],
-	"seal_red": ["Rainbow Seal", "Seal a spell: it can be cast twice a round."],
+	"seal_red": ["Rainbow Seal", "Seal a spell: it can be cast twice a round. Or seal a card: x1.5 in a winning hand."],
 	"seal_shadow": ["Shadow Seal", "Turn a spell or a patron dark. Dark ones take up no slot, so there's room for one more."],
 	"seal_glass": ["Glass Seal", "Seal a spell: cast it as often as you like, but each cast has a 1 in 4 chance to shatter it."],
 	"ace": ["Fairy Ring", "Turn a card into an Ace."],
 	"royal": ["Royal Jelly", "Turn a card into a Queen."],
 	# 10 Dec (Zachary picked these three of five): card effects like Balatro's Lucky and its kin
-	"clover": ["Four-Leaf Clover", "Make a card lucky: in a winning hand, 1 in 4 for +6 gold; in a losing one, 1 in 10 to make it a push."],
+	"clover": ["Four-Leaf Clover", "Make a card lucky: in a winning hand, 1 in 8 for x2, or else 1 in 4 for +10 gold; in a losing one, 1 in 10 to make it a push."],
 	"silver": ["Silver Thread", "Thread a card with silver: lose with it in your hand and half your bet comes back."],
 	"bloom": ["Seed of Spring", "Plant a bloom: +1 gold in a winning hand, and it grows by 1 every time it does."],
-	"seal_gold": ["Gold Seal", "Seal a spell: each cast pays 2 gold."],
+	"seal_gold": ["Gold Seal", "Seal a spell: each cast pays 10 gold for every card in your hand."],
 	# The full version's charms (12 Dec, the content plan; Claude's drafts)
 	"crystal": ["Crystal Dew", "A crystal card: x2 in a winning hand. 1 in 4 it breaks after."],
 	"ember": ["Ember", "Light a card: x1.5 in a winning hand. It burns out after three wins."],
 	"seal_moon": ["Moonstone Seal", "Seal a spell: each cast has a 1 in 3 chance to cost nothing."],
+	# (Z's sheet, 12 Dec)
+	"drops": ["Rainbow Drops", "One of your patrons, at random, is sealed with rainbow: wins pay x1.5. Every other patron is destroyed."],
 }
 const PACKS := {
 	"charm": ["Charm pack", "Keep one of three charms: change a card in your deck, or seal a spell.", 4],
@@ -477,6 +479,7 @@ var deck_id := "fair"           # the deck this run is played with (DECKS)
 var oath := 0                   # the run's oath (OATHS)
 var rented: Array = []          # Dear Market (oath 3): [kind, id, the round it was bought in] for what's bought there
 var rent_note := ""
+var prism := {}                 # Rainbow Drops: patron id -> how many drops it holds (each x1.5 on a win)
 var oath_sel := 0               # the one picked on the deck screen
 var boss := ""                  # the Hunt: "" a regular table, "mid" a boss, "final" the final boss
 var frost_card := {}            # the Cailleach: your first card at her table, frozen; it comes back every game
@@ -704,6 +707,8 @@ func _init(h) -> void:
 			set(field, saved[field])
 		oath = mini(int(saved.get("oath", 0)), OATHS.size() - 1)
 		rented = Array(saved.get("rented", []))
+		spells = spells.filter(func(id): return SPELLS.has(id))     # (a spell taken out since the save)
+		prism = Dictionary(saved.get("prism", {}))
 		cu_ready = bool(saved.get("cu_ready", false))
 		final_boss = str(saved.get("final_boss", "erlking"))
 		if not FINAL_BOSSES.has(final_boss):
@@ -757,6 +762,7 @@ func _fresh_run() -> void:
 	seats = START_SEATS + (2 if _oath(4) else 0)
 	max_spells = START_SPELLS - (2 if _oath(4) else 0)
 	rented.clear()
+	prism.clear()
 	patrons.clear()
 	if deck_id == "unseelie":
 		patrons.append("magpie")
@@ -2414,6 +2420,15 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 							deck.remove_at(j)
 							break
 					sounds_due.append([1.0, "gt_shatter", 1.3, -6.0])
+		for k in mine.size():
+			if bool(mine[k].get("rainbow", false)):     # a Rainbow-sealed card: x1.5
+				base = ceili(base * 1.5)
+				_tally_add({"wait": 0.5, "do": "mult", "card": int(mine[k]["id"]), "at": spots[k], "text": "RAINBOW x1.5", "sum": base, "patron": ""})
+		for pid in prism:
+			if has(str(pid)):
+				for k in int(prism[pid]):   # Rainbow Drops: the sealed patron's x1.5
+					base = ceili(base * 1.5)
+					_tally_add({"wait": 0.5, "do": "mult", "text": "x1.5", "sum": base, "patron": str(pid)})
 		if has("moonhare") and moon_run > 0:
 			var m := 1.0 + 0.5 * moon_run
 			base = ceili(base * m)
@@ -2480,9 +2495,15 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 					"sum": base + bonus, "patron": ""})
 		for k in mine.size():
 			var c: Dictionary = mine[k]
-			if bool(c.get("clover", false)) and rng.randf() < 0.25:     # Four-Leaf: 1 in 4 for +6
-				bonus += 6
-				_tally_add({"wait": 0.4, "do": "add", "card": int(c["id"]), "at": spots[k], "text": "LUCKY +6", "sum": base + bonus, "fx": "clover"})
+			if not bool(c.get("clover", false)):
+				continue
+			var luck := rng.randf()      # Four-Leaf (Z's sheet, 12 Dec): 1 in 8 for x2, else 1 in 4 for +10
+			if luck < 0.125:
+				base *= 2
+				_tally_add({"wait": 0.4, "do": "mult", "card": int(c["id"]), "at": spots[k], "text": "LUCKY x2", "sum": base + bonus, "patron": ""})
+			elif luck < 0.375:
+				bonus += 10
+				_tally_add({"wait": 0.4, "do": "add", "card": int(c["id"]), "at": spots[k], "text": "LUCKY +10", "sum": base + bonus, "fx": "clover"})
 		if tithed:
 			bonus += 3
 			tithed = false               # (once: a split pays two hands)
@@ -3996,8 +4017,10 @@ func _cast(id: String) -> void:
 	cast_t = 0.6
 	_sparks(_house_at() if id in ["nudge", "glimpse", "hush", "hex", "stall"] else _hand_at(), 16, Color(str(SPELLS[id][2])), 90.0)
 	if str(seals.get(id, "")) == "gold":
-		gold += 2                        # the Gold Seal pays for every cast
-		_coins(_hand_at(), side_at.position + Vector2(16, 24), 2)
+		var paid := 10 * mine.size()     # the Gold Seal (Z's sheet, 12 Dec): 10 gold for every card in your hand
+		gold += paid
+		message = "The gold seal pays %d." % paid
+		_coins(_hand_at(), side_at.position + Vector2(16, 24), mini(8, mine.size() * 2))
 		host.sfx("gt_coins", 1.3, -6.0)
 	if str(seals.get(id, "")) == "glass":
 		if rng.randf() < 0.25:
@@ -4199,7 +4222,7 @@ func _held_on_card(k: int) -> void:
 			_ask_pick(c)             # it rolls (or offers its three) right there in your hand
 		"mirror":
 			var copy: Dictionary = _card(int(c["rank"]), int(c["suit"]), bool(c["neg"]), false, bool(c["gilt"]))
-			for key in ["clover", "silver", "bloom", "die", "opts", "crystal", "ember"]:
+			for key in ["clover", "silver", "bloom", "die", "opts", "crystal", "ember", "rainbow"]:
 				if c.has(key): copy[key] = c[key]
 			deck.append(copy)
 			message = "A copy of it goes into your deck."
@@ -4315,6 +4338,13 @@ func _held_box(i: int, t: Rect2) -> void:
 
 func _use_charm(id: String) -> void:
 	pick_kind = id
+	if id == "drops":
+		_rainbow_drops()
+		_resume()
+		return
+	if id == "seal_red" and spells.is_empty():
+		_seal_card_pick()                # nothing to seal but a card
+		return
 	if id == "seal_shadow":
 		if spells.is_empty() and patrons.is_empty():
 			_resume()
@@ -4353,6 +4383,41 @@ func _use_charm(id: String) -> void:
 		phase = "pick"
 
 
+# Rainbow Drops: one patron at random keeps a rainbow seal (x1.5 on wins); the rest are destroyed.
+func _rainbow_drops() -> void:
+	if patrons.is_empty():
+		return
+	var keep := str(patrons[_rand(patrons.size())])
+	var lost := 0
+	for k in range(patrons.size() - 1, -1, -1):
+		if str(patrons[k]) != keep or patrons.find(keep) != k:
+			_undark("patron/" + str(patrons[k]))
+			if hag_took == str(patrons[k]):
+				hag_took = ""
+			patrons.remove_at(k)
+			lost += 1
+	prism[keep] = int(prism.get(keep, 0)) + 1
+	seat_pop[keep] = clock
+	message = "Rainbow drops: your %s shines (x1.5 on wins)%s." % [PATRONS[keep][0], "; %d other patron%s gone" % [lost, "" if lost == 1 else "s"] if lost > 0 else ""]
+	host.sfx("gt_glamour", 1.3, -3.0)
+	if lost > 0:
+		host.sfx("gt_shatter", 0.9, -4.0)
+
+
+# The Rainbow Seal on a card instead of a spell.
+func _seal_card_pick() -> void:
+	pick_kind = "seal_red"
+	var pool: Array = []
+	for c in deck:
+		if not bool(c.get("rainbow", false)) and not bool(c["star"]):
+			pool.append(c)
+	pick_cards = _some(pool, 5)
+	if pick_cards.is_empty():
+		_resume()
+	else:
+		phase = "pick"
+
+
 func _pick(i: int) -> void:
 	if phase != "pick" or i < 0 or i >= pick_cards.size():
 		return
@@ -4365,6 +4430,7 @@ func _pick(i: int) -> void:
 		"even": c["opts"] = [2, 4, 6]
 		"odd": c["opts"] = [3, 5, 7]
 		"ace", "royal", "clover", "silver", "bloom", "crystal", "ember": _enchant(pick_kind, c)
+		"seal_red": c["rainbow"] = true
 		"mirror":
 			var twin: Dictionary = _card(int(c["rank"]), int(c["suit"]), bool(c["neg"]), bool(c["star"]), bool(c["gilt"]))
 			twin["die"] = bool(c.get("die", false))
@@ -4433,6 +4499,7 @@ func save_market() -> void:
 			snapshot[field] = get(field)
 		snapshot["oath"] = oath
 		snapshot["rented"] = rented.duplicate(true)
+		snapshot["prism"] = prism.duplicate()
 		snapshot["cu_ready"] = cu_ready
 		snapshot["final_boss"] = final_boss
 		host.best["glimmerjack_market"] = snapshot.duplicate(true)
@@ -5915,6 +5982,9 @@ func press(id: String) -> void:
 	elif id.begins_with("pick/"): _pick(id.substr(5).to_int())
 	elif id.begins_with("swap/"): _swap(id.substr(5).to_int())
 	elif id.begins_with("seal/"): _seal(id.substr(5).to_int())
+	elif id == "seal_card":
+		if phase == "pickspell" and pick_kind == "seal_red":
+			_seal_card_pick()
 	elif id.begins_with("buy/"): _buy(id.substr(4).to_int())
 	elif id.begins_with("pack/"): _pack_pick(id.substr(5).to_int())
 	elif id.begins_with("sweep/"):
@@ -5976,6 +6046,8 @@ func drop(id: String, at: Vector2) -> void:
 			hag_took = ""
 		var gone := str(patrons[k])
 		patrons.remove_at(k)
+		if not patrons.has(gone):
+			prism.erase(gone)
 		if gone == "pool":
 			_pool_reflects()
 	elif id.begins_with("held/"):
@@ -6467,7 +6539,10 @@ func draw(area: Rect2) -> void:
 		"sweep": _draw_choices(felt, "%s IS OUT OF GOLD!" % _name().to_upper(), "+%d GOLD, AND A FREE PACK. A STRONGER DEALER IS ON THE WAY." % sweep_gold,
 			["pack/charm", "pack/patron", "pack/spell"], "sweep", "Open it", false, false)
 		"swap": _draw_choices(felt, "YOUR SPELL SLOTS ARE FULL", "REPLACE ONE WITH %s, OR KEEP YOURS" % str(SPELLS[swap_new][0]).to_upper(), _spell_list(), "swap", "Replace", true, true)
-		"pickspell": _draw_choices(felt, str(CHARMS[pick_kind][0]).to_upper(), "WHICH SPELL?", _spell_list(), "seal", "Seal it", true, true)
+		"pickspell":
+			_draw_choices(felt, str(CHARMS[pick_kind][0]).to_upper(), "WHICH SPELL?" if pick_kind != "seal_red" else "WHICH SPELL? OR SEAL A CARD", _spell_list(), "seal", "Seal it", true, true)
+			if pick_kind == "seal_red":
+				TableButtons.draw(host, clock, "seal_card", Rect2(felt.get_center().x + 56, felt.position.y + 214, 100, 20), "Seal a card")
 		"pick": _draw_pick(felt)
 		"shop": _draw_shop(felt)
 		"over", "won": _draw_over(felt)
@@ -6629,6 +6704,8 @@ func _card_tip(c: Dictionary) -> String:
 		bits.append("Crystal: x2 in a winning hand; 1 in 4 it breaks after.")
 	if HOUSE_KINDS.has(_hk(c)):
 		bits.append("%s: %s" % [str(HOUSE_KINDS[_hk(c)][0]), str(HOUSE_KINDS[_hk(c)][1])])
+	if bool(c.get("rainbow", false)):
+		bits.append("Rainbow seal: x1.5 in a winning hand.")
 	if bool(c.get("frozen", false)):
 		bits.append("Frozen: the Cailleach brings it back as your first card every game.")
 	if int(c.get("ember", 0)) > 0:
@@ -6652,6 +6729,10 @@ func _card_marks(c: Dictionary, at: Vector2) -> void:
 		var rim: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
 		rim.append(rim[0])
 		cv.draw_polyline(rim, col, 1.0)
+	if bool(c.get("rainbow", false)):        # a Rainbow-sealed card: a band of colours down its left edge
+		var cols := ["#e0607a", "#f0cc60", "#7fd6b4", "#8fd0ff", "#b995e8"]
+		for j in cols.size():
+			cv.draw_rect(Rect2(at + Vector2(1, 4 + j * 7), Vector2(3, 7)), Color(cols[j]))
 	if bool(c.get("frozen", false)):         # the Cailleach's frozen card: frost at the corners
 		cv.draw_colored_polygon(host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3), Color("#a8e0ff", 0.3))
 		var ice: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
@@ -6873,6 +6954,10 @@ func _draw_seats(felt: Rect2) -> void:
 			top = i                    # the hovered (or carried) one is drawn last, on top
 			continue
 		_patron_card(i, r)
+		if prism.has(str(patrons[i])):          # Rainbow Drops: a rainbow along its foot
+			var cols := ["#e0607a", "#f0cc60", "#7fd6b4", "#8fd0ff", "#b995e8"]
+			for j in cols.size():
+				cv.draw_rect(Rect2(r.position + Vector2(4 + j * (r.size.x - 8) / 5.0, r.size.y - 3), Vector2((r.size.x - 8) / 5.0, 2)), Color(cols[j]))
 		var rl := _rent_left("patron", str(patrons[i]))
 		if rl > 0:
 			_rent_badge(r.position + Vector2(r.size.x - 18, -4), rl)
@@ -7041,7 +7126,7 @@ func _spell_button(id: String, r: Rect2, n: int) -> void:
 		cv.draw_rect(Rect2(r.end.x - 46, r.get_center().y - 3, 6, 6), Color("#0d0a18"))
 		cv.draw_rect(Rect2(r.end.x - 46, r.get_center().y - 3, 6, 6), Color("#8f6fd0"), false, 1.0)
 	if host.hover == bid:
-		tip = str(SPELLS[id][1]) + (" Rainbow seal: twice a round." if seal == "red" else (" Glass seal: 1 in 4 to shatter." if seal == "glass" else (" Gold seal: each cast pays 2 gold." if seal == "gold" else "")))
+		tip = str(SPELLS[id][1]) + (" Rainbow seal: twice a round." if seal == "red" else (" Glass seal: 1 in 4 to shatter." if seal == "glass" else (" Gold seal: each cast pays 10 gold a card in hand." if seal == "gold" else "")))
 
 
 var held_y := 0.0               # where the charm slots sit in the side panel this frame
@@ -7307,6 +7392,17 @@ func _charm_art(id: String, a: Rect2) -> void:
 			for j in 3:                  # a little stack of coins pressed into it
 				cv.draw_rect(Rect2(c.x - 4, c.y + 2 - j * 3, 8, 2), Color("#fff2c4") if j == 2 else Color("#f0cc60"))
 			return
+		pass
+	if id == "drops":                    # three drops in rainbow colours
+		var kk := minf(10.0, a.size.y * 0.25)
+		var dc := ["#e0607a", "#f0cc60", "#7fd6b4"]
+		for j in 3:
+			var q := c + Vector2((j - 1) * kk * 1.3, (j % 2) * kk * 0.6 - kk * 0.2)
+			cv.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -kk), q + Vector2(kk * 0.6, kk * 0.1), q + Vector2(0, kk * 0.7), q + Vector2(-kk * 0.6, kk * 0.1)]), Color(dc[j]))
+			cv.draw_rect(Rect2(q + Vector2(-kk * 0.25, -kk * 0.2), Vector2(2, 2)), Color("#ffffff"))
+		return
+	if id.begins_with("seal_"):
+		var k := minf(16.0, a.size.y * 0.38)
 		if id == "seal_moon":            # a pale stone with a crescent in it
 			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k - 2), c + Vector2(k + 2, 0), c + Vector2(0, k + 2), c + Vector2(-k - 2, 0)]), Color("#150f24"))
 			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(k, 0), c + Vector2(0, k), c + Vector2(-k, 0)]), Color("#d8e4f8"))
