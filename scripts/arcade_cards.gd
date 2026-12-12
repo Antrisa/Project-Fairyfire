@@ -281,6 +281,47 @@ const TALK_HUNT := {
 		"win": ["Into my purse it goes.", "The Hunt keeps what it takes."],
 		"out": ["Cleaned out! Go on. The Hunt is waiting.", "That's me done. Win it all and maybe I'll come with you."]},
 }
+# Every other dealer's Hunt lines, mixed in with her usual ones (Z, 12 Dec: "a few extra lines for each about escaping").
+const TALK_HUNT_EXTRA := {
+	"thorn_queen": {"sit": ["Running for the edge of the realm? The thorns grow thickest there.", "No one leaves my garden. Not whole."],
+		"out": ["Go, then. The briars will remember you."]},
+	"winter_king": {"sit": ["Escape? Winter has no doors, little guest.", "The way out freezes over every night. I see to it."],
+		"out": ["Thaw's come early. Run while it lasts."]},
+	"glamourer": {"sit": ["The way out? Darling, it's just another illusion.", "Leave? And give up all this glamour?"],
+		"out": ["Fine. Take the real door. Mine was prettier."]},
+	"puck": {"sit": ["Escaping? Ha! I'll race you to the edge!", "There's a way out, you know. I hid it. Twice."],
+		"out": ["Okay, okay! The exit's left. No, the other left!"]},
+	"moth_queen": {"sit": ["Everyone flies for the light at the edge. Most burn first.", "You smell of moonlight and leaving."],
+		"out": ["Fly on, then. I'll follow your glow."]},
+	"piper": {"sit": ["Every escape needs a song. Let me pick it.", "Dance your way out, if you can keep the tune."],
+		"out": ["Off you go. I'll play you to the edge."]},
+	"spider": {"sit": ["Every road out runs through my web.", "Struggle all you like. Escapes tangle."],
+		"out": ["You slipped my threads. Few do."]},
+	"coin_hag": {"sit": ["Freedom costs, dearie. Let's see you pay.", "Escape's a debt like any other. I collect."],
+		"out": ["Paid in full. Go, before I change my ledger."]},
+	"changeling": {"sit": ["You want out? I've worn a hundred faces trying.", "Leaving the realm? Take me as someone else."],
+		"out": ["Go on. I'll be whoever you left behind."]},
+	"brollachan": {"sit": ["Shapeless things never leave. We just spread.", "The dark at the edge? That's me, waiting."],
+		"out": ["Go. My shadow walks you to the border."]},
+	"mirror_maid": {"sit": ["Run all you like. Your reflection stays here.", "The way out is behind the glass. Or is it?"],
+		"out": ["Leave, then. I'll keep your face."]},
+	"huntress": {"sit": ["You're the quarry now. Run for the edge.", "Nobody escapes the Hunt. I've made sure."],
+		"out": ["A fine chase. Run on, I'll let you go. This once."]},
+	"spinner": {"sit": ["Your thread runs to the edge of the realm. I could cut it.", "Every escape is just a longer thread."],
+		"out": ["Your thread holds. Pull it all the way out."]},
+	"bean_nighe": {"sit": ["I wash the shirts of those who try to leave.", "The river at the border runs red. Mind your step."],
+		"out": ["Your shirt stays clean. Go, while it's dry."]},
+	"glaistig": {"sit": ["The hills keep travellers. Ask the ones I kept.", "Leave the realm? The heather won't let you."],
+		"out": ["Off you go, wanderer. The hills will miss you."]},
+	"morrigan": {"sit": ["My crows have watched every road out. None end well.", "You want to escape? So did every warrior I took."],
+		"out": ["The crows let you pass. Don't make them regret it."]},
+	"erl_queen": {"sit": ["The Wild Hunt rides to the edge of the realm. You'll ride with it, or under it.", "No one outruns my hounds."],
+		"out": ["The Hunt is yours. The way out lies open."]},
+	"moth_empress": {"sit": ["The last light before the border is mine.", "Every moth thinks it will escape the flame."],
+		"out": ["My flame is out. Fly through the gap."]},
+	"cailleach": {"sit": ["The border freezes the moment you near it. I keep it so.", "Escape? Through my winter? Brave."],
+		"out": ["Spring comes for you, then. The road is clear."]},
+}
 const TALK := {
 	"sorrel": {"sit": ["First time at my table? Sit. I'll be gentle.", "Fairy gold spends like any other. For now."],
 		# the Queen is dead, and the dealer from your first table comes back to keep you playing (Zachary, 10 Dec: "the
@@ -2004,6 +2045,8 @@ func _talk(what: String) -> void:
 	var lines: Array = TALK.get(who, {}).get(what, [])
 	if _hunt_table() and TALK_HUNT.get(who, {}).has(what):
 		lines = TALK_HUNT[who][what]
+	elif _hunt_table() and TALK_HUNT_EXTRA.get(who, {}).has(what):
+		lines = lines + TALK_HUNT_EXTRA[who][what]
 	if lines.is_empty():
 		return
 	said = str(lines[_rand(lines.size())])
