@@ -1245,6 +1245,8 @@ func _begin_round() -> void:
 		dealer_stack = int(FINAL_PURSE.get(final_boss, HUNT_PURSE[boss]) if boss == "final" else HUNT_PURSE[boss]) * int(_bets()[0])
 		if boss != "final":              # each table's purse 30% deeper than the last, compounding (Z, 12 Dec: "a little easy")
 			dealer_stack = ceili(dealer_stack * pow(HUNT_GROWTH, maxi(0, round_no - 1)))
+		else:                            # the final boss grows too, so she's still the biggest table (Z, 12 Dec)
+			dealer_stack = ceili(dealer_stack * pow(HUNT_GROWTH, 3))
 	if deck_id == "hunt":
 		dealer_stack = int(dealer_stack * 1.5)
 	dealer_stack = _oath_purse(dealer_stack)
