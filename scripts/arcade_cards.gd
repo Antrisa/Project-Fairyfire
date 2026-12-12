@@ -1364,6 +1364,7 @@ func _begin_round() -> void:
 		_chimes(["fetch"], 1.0)
 	borrowed.clear()
 	outlast_said = false
+	shed_due = false
 	crowned = false
 	queen_games = 0
 	queen_phase = 0
@@ -2499,9 +2500,9 @@ func _draw_stage_table(felt: Rect2, stage: Dictionary, old: Texture2D) -> void:
 	if tt == null:
 		return
 	if tt.get_height() < 300:
-		# stretched the same way as the background and the unmask frames (the felt is 456 x 319, the art 466 x 319):
-		# scaling it evenly put the rim 3 px higher, so the table hopped down when the unmask took over (Z, 12 Dec)
-		var k := Vector2(felt.size.x / 466.0, felt.size.y / 319.0)
+		# scaled evenly (the felt is 456 x 319, the art 466 x 319): the dealers' hands are placed for this rim, and
+		# stretching it left a dark line above the table (Z, 12 Dec). The unmask frames are drawn to match instead.
+		var k := Vector2.ONE * felt.size.x / 466.0
 		host.canvas.draw_texture_rect(tt, Rect2(felt.position + Vector2(0, 124) * k, Vector2(466, 195) * k), false)
 	else:
 		host.canvas.draw_texture_rect(tt, felt, false)
@@ -4223,6 +4224,7 @@ func _after_game() -> void:
 
 
 var outlast_said := false           # her "you outlasted me" line has been said this table
+var shed_due := false               # the Gilded Queen's purse is empty: she unmasks after the result and reward
 
 
 func _continue_result() -> void:
@@ -4256,16 +4258,23 @@ func _advance() -> void:
 		_to_bet()
 		return
 	if dealer == "queen" and not house_broken:
-		if dealer_stack <= 0:
+		var shed := shed_due and dealer_stack <= 0
+		shed_due = false
+		if dealer_stack <= 0 and not shed:
 			_queen_falls()
 			return
+		if shed:
+			_queen_shed()                # the unmask, then her title card and new bar, before the next bet
 		queen_games += 1
 		game_no += 1
+		var said := message if shed else ""
 		if queen_games % 3 == 0:
 			for id in spells:            # no rounds here: your spells come back every three games
 				charges[id] = _uses(id)
-			message = "Your spells come back to you."
+			said = "Your spells come back to you."
 		_to_bet()
+		if said != "":
+			message = said
 		return
 	if dealer_stack <= 0 and game_no < GAMES:
 		# she's out of gold early: gold for every game skipped and a free pack, and the next dealer sits down
@@ -5404,7 +5413,7 @@ func _queen_check() -> void:
 		return
 	if dealer_stack <= 0:
 		if not _shadow():
-			_queen_shed()
+			shed_due = true              # she sheds her mask once you're past this hand's result and reward (Z, 12 Dec)
 		return
 	var f := float(dealer_stack) / float(queen_full)
 	var q := 0 if f > 0.75 else (1 if f > 0.5 else (2 if f > 0.25 else 3))
@@ -6131,6 +6140,11 @@ func _af_busy() -> bool:
 	return phase == "farewell"
 
 
+# The Gilded Queen unmasking before the next bet: no bets until her title card is in and her new bar is full.
+func _shedding() -> bool:
+	return dealer == "queen" and phase == "bet" and af_kind == "encounter" and af_k == 11 and clock - af_at < BAR_FULL_AT + 0.2
+
+
 func _af_mote(k: int, p: Vector2, t: float, size: float = 1.0, a: float = 1.0, ang: float = 0.0) -> void:
 	var tex := _pack_part("motes")
 	if tex == null or a <= 0.01:
@@ -6236,6 +6250,7 @@ func _draw_af_encounter(felt: Rect2) -> void:
 	var col := Color(str(AF_TONES[af_k]))
 	var u := clampf((t - 0.05) / 0.72, 0.0, 1.0)
 	var out := 1.0 - clampf((t - 2.4) / 0.6, 0.0, 1.0)
+	out = out * out * (3.0 - 2.0 * out)                  # (eased, so it doesn't drop off at the end)
 	var c := Vector2(felt.get_center().x, felt.position.y + 170)
 	var x := roundf(170.0 * u)
 	var id := "queen" if af_k == 10 else ("shadow_queen" if af_k == 11 else _skin(dealer))
@@ -6245,9 +6260,20 @@ func _draw_af_encounter(felt: Rect2) -> void:
 	if not boss_title_art.has(id + "_in"):
 		boss_title_art[id + "_in"] = _texture("res://art/arcade/ui/boss_titles/title_%s_in.png" % id)   # 8 frames sweeping in
 	var strip: Texture2D = boss_title_art[id + "_in"]
-	var tf := int(maxf(0.0, t - 0.05) * 12.0)           # (12 fps, then it holds on the finished card)
+	# 12 fps, then it holds on the finished card. Each frame dissolves into the next and the first fades up, so the
+	# sweep reads smooth rather than stepping (Z, 12 Dec: "a little choppy not smooth").
+	var ft := maxf(0.0, t - 0.05) * 12.0
+	var tf := int(ft)
 	if art != null and strip != null and tf < 8 and out > 0.02:
-		host.canvas.draw_texture_rect_region(strip, Rect2(c.x - 160, c.y - 1, 320, 72), Rect2(tf * 320, 0, 320, 72), Color(1, 1, 1, out))
+		var r := Rect2(c.x - 160, c.y - 1, 320, 72)
+		var blend := ft - tf
+		var a0 := out * (clampf(ft / 0.6, 0.0, 1.0) if tf == 0 else 1.0)
+		host.canvas.draw_texture_rect_region(strip, r, Rect2(tf * 320, 0, 320, 72), Color(1, 1, 1, a0))
+		var nxt := Rect2((tf + 1) * 320, 0, 320, 72) if tf < 7 else Rect2()
+		if tf < 7 and blend > 0.0:
+			host.canvas.draw_texture_rect_region(strip, r, nxt, Color(1, 1, 1, out * blend * blend * (3.0 - 2.0 * blend)))
+		elif tf == 7 and blend > 0.0:
+			host.canvas.draw_texture_rect(art, Rect2(r.position, art.get_size()), false, Color(1, 1, 1, out * blend))
 	elif art != null and out > 0.02:
 		var w := roundf(art.get_width() * (u if strip == null else 1.0) / 2.0)    # wiped in from the middle (no strip)
 		if w > 1:
@@ -6581,7 +6607,7 @@ var record_all := false         # the run record's full list of dealers, opened 
 
 
 func press(id: String) -> void:
-	if _af_busy():
+	if _af_busy() or _shedding():
 		return
 	if id == "record_all":
 		record_all = not record_all
@@ -6853,7 +6879,7 @@ func cancel() -> void:
 
 
 func key(code: int) -> void:
-	if _af_busy():
+	if _af_busy() or _shedding():
 		return
 	if deck_view:
 		deck_view = false
@@ -6939,7 +6965,13 @@ func draw(area: Rect2) -> void:
 				unmask_tex = _texture("res://art/arcade/gloaming_unmask.png")     # (kept: loading it each frame draws white)
 			var ut: Texture2D = unmask_tex
 			if ut != null:
-				cv.draw_texture_rect_region(ut, felt, Rect2((unmask % 4) * 466, (unmask / 4) * 319, 466, 319))
+				# laid out like the stage it covers: the palace stretched to the felt, the table (rows 124 on) scaled
+				# evenly like _draw_stage_table, so nothing hops as the wave starts or ends (Z, 12 Dec)
+				var ux := (unmask % 4) * 466
+				var uy := (unmask / 4) * 319
+				var uk := felt.size.x / 466.0
+				cv.draw_texture_rect_region(ut, felt, Rect2(ux, uy, 466, 319))
+				cv.draw_texture_rect_region(ut, Rect2(felt.position + Vector2(0, 124) * uk, Vector2(466, 195) * uk), Rect2(ux, uy + 124, 466, 195))
 		elif not stage.is_empty():
 			cv.draw_texture_rect(stage["bg"], felt, false)
 			if stage["amb"] != null:
