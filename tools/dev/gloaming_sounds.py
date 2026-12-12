@@ -176,6 +176,7 @@ DEALER_VOICES = {
     "huntress":    ("reed",    (330, 400), 0.085, 0.02, 0.15, 0.10, "trill"),    # brisk, a hunting call in it
     "spinner":     ("hum",     (210, 260), 0.10, 0.03, 0.10, 0.08, "purr"),      # warm, unhurried, a little hum of the wheel
     "bean_nighe":  ("whisper", (175, 215), 0.115, 0.03, 0.12, 0.10, "sigh"),     # low and mournful, by the water
+    "glaistig":    ("reed",    (360, 450), 0.085, 0.03, 0.20, 0.05, "giggle"),   # sweet and coaxing, with a bleat in it
 }
 
 
