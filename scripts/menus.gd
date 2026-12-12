@@ -16,6 +16,7 @@ var host                        # scripts/host.gd
 var main                        # scripts/main.gd (settings, the saved run, quitting)
 var stack: Array = []           # the screens open, the top one last: "pause", "settings", "credits", "confirm"
 var ask := ""                   # the confirm box's question
+var studio_logo: Texture2D = null  # (kept: loading it each frame draws white)
 var ask_yes: Callable           # ... and what Yes does
 var credits_page := 0
 var clock := 0.0
@@ -313,12 +314,25 @@ func _draw_credits(view: Rect2) -> void:
 	var x := r.position.x + 24
 	var w := r.size.x - 48
 	if credits_page == 0:
+		# the studio's label on the left (Z's ZAUBERFEST pack, at its own pixel size), the credits on the right
+		if studio_logo == null:
+			studio_logo = load("res://art/arcade/ui/zauberfest_label.png")
+		var col_x := r.get_center().x
+		if studio_logo != null:
+			var lw: float = studio_logo.get_width()
+			var lh: float = studio_logo.get_height()
+			host.canvas.draw_texture(studio_logo, Vector2(r.position.x + 18, roundf(y + (r.end.y - 40 - y - lh) / 2.0)))
+			col_x = roundf((r.position.x + 18 + lw + r.end.x) / 2.0)
+		var rows_h := 0
+		for row in main.CREDITS:
+			rows_h += (12 if str(row[0]) != "" else 0) + 11 * row[1].size() + 7
+		y = roundf(y + (r.end.y - 40 - y - rows_h) / 2.0)
 		for row in main.CREDITS:
 			if str(row[0]) != "":
-				host.txt_c(r.get_center().x, y, str(row[0]), "label", host.GOLD)
+				host.txt_c(col_x, y, str(row[0]), "label", host.GOLD)
 				y += 12
 			for line in row[1]:
-				host.txt_c(r.get_center().x, y, str(line), "label", host.INK)
+				host.txt_c(col_x, y, str(line), "label", host.INK)
 				y += 11
 			y += 7
 	else:

@@ -23,8 +23,8 @@ const CREDITS := [            # (Z, 12 Dec: Zauberfest Studios; the AI use is di
 	["presents", ["Glimmerjack: Fae Casino"]],
 	["Created by", ["Z"]],
 	["Made with", ["Godot Engine"]],
-	["", ["This game was programmed with help from AI."]],
-	["Also from Zauberfest Studios", ["Try our other game, Echo Landing, on PC!"]],
+	["", ["This game was programmed", "with help from AI."]],
+	["Also from Zauberfest Studios", ["Try our other game,", "Echo Landing, on PC!"]],
 	["", ["Thank you for playing."]],
 ]
 
