@@ -386,7 +386,7 @@ const CHARMS := {
 	"clover": ["Four-Leaf Clover", "Make a card lucky: in a winning hand, 1 in 8 for x2, or else 1 in 4 for +10 gold; in a losing one, 1 in 10 to make it a push."],
 	"silver": ["Silver Thread", "Thread a card with silver: lose with it in your hand and half your bet comes back."],
 	"bloom": ["Seed of Spring", "Plant a bloom: +1 gold in a winning hand, and it grows by 1 every time it does."],
-	"seal_gold": ["Gold Seal", "Seal a spell: each cast pays 10 gold for every card in your hand."],
+	"seal_gold": ["Gold Seal", "Seal a spell: each cast pays the low bet for every card in your hand."],
 	# The full version's charms (12 Dec, the content plan; Claude's drafts)
 	"crystal": ["Crystal Dew", "A crystal card: x2 in a winning hand. 1 in 4 it breaks after."],
 	"ember": ["Ember", "Light a card: x1.5 in a winning hand. It burns out after three wins."],
@@ -4017,7 +4017,7 @@ func _cast(id: String) -> void:
 	cast_t = 0.6
 	_sparks(_house_at() if id in ["nudge", "glimpse", "hush", "hex", "stall"] else _hand_at(), 16, Color(str(SPELLS[id][2])), 90.0)
 	if str(seals.get(id, "")) == "gold":
-		var paid := 10 * mine.size()     # the Gold Seal (Z's sheet, 12 Dec): 10 gold for every card in your hand
+		var paid := maxi(1, int(_bets()[0])) * mine.size()   # the Gold Seal: the low bet for every card in your hand
 		gold += paid
 		message = "The gold seal pays %d." % paid
 		_coins(_hand_at(), side_at.position + Vector2(16, 24), mini(8, mine.size() * 2))
@@ -7126,7 +7126,7 @@ func _spell_button(id: String, r: Rect2, n: int) -> void:
 		cv.draw_rect(Rect2(r.end.x - 46, r.get_center().y - 3, 6, 6), Color("#0d0a18"))
 		cv.draw_rect(Rect2(r.end.x - 46, r.get_center().y - 3, 6, 6), Color("#8f6fd0"), false, 1.0)
 	if host.hover == bid:
-		tip = str(SPELLS[id][1]) + (" Rainbow seal: twice a round." if seal == "red" else (" Glass seal: 1 in 4 to shatter." if seal == "glass" else (" Gold seal: each cast pays 10 gold a card in hand." if seal == "gold" else "")))
+		tip = str(SPELLS[id][1]) + (" Rainbow seal: twice a round." if seal == "red" else (" Glass seal: 1 in 4 to shatter." if seal == "glass" else (" Gold seal: each cast pays the low bet a card in hand." if seal == "gold" else "")))
 
 
 var held_y := 0.0               # where the charm slots sit in the side panel this frame
