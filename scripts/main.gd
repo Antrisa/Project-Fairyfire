@@ -12,6 +12,7 @@ extends Node
 const Host = preload("res://scripts/host.gd")
 const MusicPlayer = preload("res://scripts/music_player.gd")
 const Menus = preload("res://scripts/menus.gd")
+const Splash = preload("res://scripts/splash.gd")
 
 const SAVE_PATH := "user://glimmerjack.cfg"
 const SAVE_VERSION := 1
@@ -89,7 +90,12 @@ func _ready() -> void:
 	get_tree().root.size_changed.connect(_fit_scale)
 	_apply_window()
 	_fit_scale()
-	_open_title()
+	if Splash.shown:
+		_open_title()
+	else:
+		var splash = Splash.new()        # the studio splash first, once a launch (Z, 12 Dec)
+		splash.finished.connect(_open_title)
+		add_child(splash)
 
 
 # The title: any run left from before waits in saved_run (and stays in the save file) until Continue or a new run.

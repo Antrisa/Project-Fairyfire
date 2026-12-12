@@ -142,8 +142,8 @@ const DEALERS := {
 	# final bosses
 	"cailleach": ["The Cailleach", "Your first card freezes: it comes back as your first card every game at her table."],
 	"morrigan": ["The Morrigan", "The battle crow. Once a game, when you would beat her, she takes one more card."],
-	"erl_queen": ["The Erl-Queen", "The lady of the Wild Hunt. She rides with three borrowed tricks."],
-	"moth_empress": ["The Moth Empress", "She burns brightest last. She plays with three borrowed tricks."],
+	"erl_queen": ["The Erl-Queen", "The lady of the Wild Hunt. She rides with four borrowed tricks, the Winter King's frost among them."],
+	"moth_empress": ["The Moth Empress", "She burns brightest last. She plays with four borrowed tricks, the Moth Queen's flame among them."],
 	# the final boss (the final table, below): not one of the run's ten
 	"queen": ["Queen Aurelith", "She holds your name. Bankrupt her to win it back."],
 }
@@ -209,8 +209,8 @@ const HOUSE_KINDS := {
 }
 # id: [name, the dealer whose art, voice and lines she uses, what it does (shown on its tile), the tricks it borrows]
 const FINAL_BOSSES := {
-	"erlking": ["The Erl-Queen", "erl_queen", "The lady of the Wild Hunt. Stakes rise every game, and what you lose feeds her purse.", ["coin_hag", "piper", "spider"]],
-	"moth_empress": ["The Moth Empress", "moth_empress", "She burns brightest last. Stakes rise every game, and what you lose feeds her purse.", ["glamourer", "puck", "thorn_queen"]],
+	"erlking": ["The Erl-Queen", "erl_queen", "The lady of the Wild Hunt. Stakes rise every game, and what you lose feeds her purse.", ["winter_king", "coin_hag", "piper", "spider"]],
+	"moth_empress": ["The Moth Empress", "moth_empress", "She burns brightest last. Stakes rise every game, and what you lose feeds her purse.", ["moth_queen", "glamourer", "puck", "thorn_queen"]],
 	# (Z's pick, 12 Dec) her own dealer entry, so her freeze is her trick; she wears the Hag's face for now
 	"cailleach": ["The Cailleach", "cailleach", "The winter hag. Your first card freezes and comes back every game. Stakes rise every game, and what you lose feeds her purse.", ["moth_queen", "brollachan"]],
 	# (Z, 12 Dec: "more powerful than the other bosses, so it's just unlucky if she's the one you have to fight ...
@@ -695,6 +695,7 @@ var sweep_gold := 0
 var pack_kind := ""
 var pack_choices: Array = []
 var new_best := false
+var unlock_note := 0            # new cards the win just now opened, for the victory screen
 var tip := ""
 var clock := 0.0
 const CrowTiming = preload("res://scripts/morrigan_crows.gd")
@@ -892,6 +893,7 @@ func _fresh_run() -> void:
 	round_no = 1
 	rounds_done = 0
 	new_best = false
+	unlock_note = 0
 	house_broken = false
 	games_won = 0
 	held.clear()
@@ -960,6 +962,36 @@ func _changeling_shift() -> void:
 # How many runs have been won (each unlocks the next deck), and whether a deck is open yet.
 func _wins() -> int:
 	return int(host.best.get("cards_wins", 0))
+
+
+# The full version's new cards open a few at a time as you win runs (Z, 12 Dec: "yah"). Wins needed for each.
+const UNLOCKS := {
+	"patron/gancanagh": 1, "patron/salamander": 1, "patron/heron": 1, "spell/hex": 1, "charm/crystal": 1, "wager/seven": 1,
+	"patron/cusith": 2, "patron/bogle": 2, "patron/ghillie": 2, "spell/fortune": 2, "charm/ember": 2, "wager/natural": 2,
+	"patron/knocker": 3, "patron/hedgehog": 3, "spell/wane": 3, "charm/seal_moon": 3, "wager/even": 3,
+	"patron/clurichaun": 4, "patron/wyrm": 4, "charm/drops": 4, "wager/trio": 4,
+}
+
+
+func _unlocked(o: String) -> bool:
+	return int(UNLOCKS.get(o, 0)) <= _wins()
+
+
+# How many cards the win just now opened.
+func _unlocks_at(w: int) -> int:
+	var n := 0
+	for o in UNLOCKS:
+		if int(UNLOCKS[o]) == w:
+			n += 1
+	return n
+
+
+func _open_charms() -> Array:
+	var out: Array = []
+	for id in CHARMS:
+		if _unlocked("charm/" + str(id)):
+			out.append(id)
+	return out
 
 
 func _deck_open(id: String) -> bool:
@@ -4465,7 +4497,7 @@ func _forget(id: String) -> void:
 func _unknown_spells() -> Array:
 	var out: Array = []
 	for id in SPELLS:
-		if not spells.has(id):
+		if not spells.has(id) and _unlocked("spell/" + str(id)):
 			out.append(id)
 	return out
 
@@ -4476,7 +4508,8 @@ func _offer_rewards() -> void:
 	var pool: Array = _unknown_spells()
 	if not pool.is_empty():
 		offers.append("spell/" + str(pool[_rand(pool.size())]))
-	offers.append("charm/" + str(CHARMS.keys()[_rand(CHARMS.size())]))
+	var charms := _open_charms()
+	offers.append("charm/" + str(charms[_rand(charms.size())]))
 	offers.append("gold")
 	phase = "reward"
 	offer_at = clock
@@ -5088,7 +5121,7 @@ func _pool_reflects() -> void:
 func _unowned() -> Array:
 	var out: Array = []
 	for id in PATRONS:
-		if not patrons.has(id):
+		if not patrons.has(id) and _unlocked("patron/" + str(id)):
 			if id == "pool" and rng.randf() > 0.2:
 				continue                 # the Reflecting Pool is rare: offered one time in five
 			out.append(id)
@@ -5107,7 +5140,7 @@ func _stock() -> void:
 	# the last stall sells a wager about half the time, while you can still own another
 	var new_wagers: Array = []
 	for id in WAGERS:
-		if not wagers.has(id):
+		if not wagers.has(id) and _unlocked("wager/" + str(id)):
 			new_wagers.append(id)
 	# (always, until you own your first: Zachary, 9 Dec, two dealers in: "i dont see side bets")
 	if wagers.size() < MAX_WAGERS and not new_wagers.is_empty() and (wagers.is_empty() or rng.randf() < 0.5):
@@ -5161,7 +5194,7 @@ func _open_pack(id: String) -> void:
 	pack_choices.clear()
 	match id.trim_prefix("mega_"):
 		"charm":
-			for c in _some(CHARMS.keys(), n):
+			for c in _some(_open_charms(), n):
 				pack_choices.append("charm/" + str(c))
 		"patron":
 			for p in _some(_unowned(), n):
@@ -5366,6 +5399,7 @@ func _record_queen_win() -> void:
 # A run won (the Queen or the Hunt): the next deck, this deck's next oath, and the Hunt as the default from now on.
 func _record_win() -> void:
 	host.best["cards_wins"] = _wins() + 1          # each win opens the next deck
+	unlock_note = _unlocks_at(_wins())             # and maybe a few new cards
 	host.best["cards_won_" + deck_id] = 1
 	_stat_add("queens")
 	host.best["cards_oath_" + deck_id] = maxi(_oath_won(deck_id), oath)   # opens the next oath for this deck
@@ -8201,7 +8235,7 @@ func _draw_book(felt: Rect2) -> void:
 			else:
 				cv.draw_rect(r, Color("#0d0a18"))
 				cv.draw_rect(r.grow(-1), Color("#120e1f"))
-				host.txt_c(r.get_center().x, r.get_center().y - 4, "?", "strong", Color(0.3, 0.26, 0.4))
+				host.txt_c(r.get_center().x, r.get_center().y - 4, "?" if _unlocked(o) else "LOCKED", "strong" if _unlocked(o) else "micro", Color(0.3, 0.26, 0.4))
 			if r.has_point(cv.get_local_mouse_position()):
 				hover_o = o
 				cv.draw_polyline(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]), Color("#f0cc60"), 1.0)
@@ -8219,6 +8253,9 @@ func _draw_book(felt: Rect2) -> void:
 	cv.draw_colored_polygon(host.cut_rect(plate, 3), Color(0.04, 0.03, 0.09, 0.94))
 	if hover_o == "":
 		host.txt_c(plate.get_center().x, plate.position.y + 10, "POINT AT A PAGE", "micro", host.MUTED)
+	elif d.is_empty() and not _unlocked(hover_o):
+		var need := int(UNLOCKS[hover_o])
+		host.txt_c(plate.get_center().x, plate.position.y + 10, "OPENS AFTER %d WIN%s" % [need, "" if need == 1 else "S"], "micro", host.MUTED)
 	elif d.is_empty():
 		host.txt_c(plate.get_center().x, plate.position.y + 10, "NOT YET FOUND", "micro", host.MUTED)
 	else:
@@ -8805,6 +8842,8 @@ func _draw_over(felt: Rect2) -> void:
 	var why := ("\"%s\"  - Sorrel" % flirt_line) if won and flirt_line != "" else (over_why if over_why != "" else ("" if won else _over_line()))
 	if why != "":
 		host.wrap(Vector2(lx - 100, ly + 117), 200, why, "label", Color("#8fe8c4") if won else host.MUTED, 11.0)
+	if won and unlock_note > 0:
+		host.txt_c(lx, ly + 160, "%d new cards in the market!" % unlock_note, "label", host.GOLD)
 	# the right: the run record
 	var r := Rect2(felt.position.x + 236, felt.position.y + 24 + h, 206, 238)
 	_af_frame(r, tone, true)
