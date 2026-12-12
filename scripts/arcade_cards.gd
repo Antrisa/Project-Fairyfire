@@ -170,7 +170,7 @@ const HUNT_PURSE := {"": 9, "mid": 16, "final": 30}     # in low bets
 const MID_BOSSES := ["huntress", "spinner", "bean_nighe", "glaistig"]   # two of them a run: tables 3 and 6
 # Faces for the new dealers until Z's art packs arrive: id -> the dealer whose art, voice and moves it borrows.
 # Delete a line once that dealer's own art is in art/arcade (gloaming_<id>.png and friends).
-const STAND_IN := {"mirror_maid": "glamourer", "huntress": "puck", "spinner": "spider",
+const STAND_IN := {"huntress": "puck", "spinner": "spider",
 	"cailleach": "coin_hag", "bean_nighe": "winter_king", "glaistig": "thorn_queen", "morrigan": "moth_queen"}
 # Habetrot's spells (Z, 12 Dec: "a list of compatibility spells she can take; ones not compatible she just can't
 # use, so it's like a freeze"). These she can cast on her own hand, once, when it helps her; any other spell she
@@ -1984,7 +1984,7 @@ func _talk(what: String) -> void:
 # they talk. Their laugh, gasp and "hmph" are gt_laugh_<dealer>, gt_gasp_<dealer> and gt_hmph_<dealer>.
 const SYLLABLE := {"sorrel": 0.075, "thorn_queen": 0.095, "winter_king": 0.125, "glamourer": 0.095, "puck": 0.06,
 	"moth_queen": 0.1, "piper": 0.08, "spider": 0.085, "coin_hag": 0.09, "changeling": 0.075, "queen": 0.085, "shadow_queen": 0.115,
-	"brollachan": 0.11}
+	"brollachan": 0.11, "mirror_maid": 0.09}
 
 
 # A line said aloud: a syllable for every few letters, with a lilt, rising at a question and bright at a "!".
@@ -2121,6 +2121,7 @@ const REACT := {
 	"coin_hag": {"lose": ["laugh", "laugh", "laugh"], "big": ["cover", "gasp", "gasp"]},  # cackles at every coin
 	"changeling": {"lose": ["laugh", "laugh", "laugh"], "win": ["", "laugh", "hmph"]},   # never quite the face you expect
 	"brollachan": {"lose": ["", "sad", "hmph"], "win": ["laugh", "happy", "laugh"]},    # the dark grins when it wins
+	"mirror_maid": {"lose": ["cover", "gasp", "gasp"], "win": ["", "happy", "laugh"]},  # vain: a loss is a crack in the glass
 	"queen": {"bust": ["laugh", "laugh", "laugh"], "lose": ["", "happy", "laugh"], "win": ["", "happy", "hmph"]},   # all smiles, even losing
 	"shadow_queen": {"bust": ["laugh", "laugh", "laugh"], "win": ["cover", "sad", "hmph"], "big": ["cover", "gasp", "gasp"]},
 }
@@ -2140,6 +2141,7 @@ const MOTION := {
 	"queen": [1.0, 1.0, 0.0, "laugh", 14.0],
 	"shadow_queen": [2.2, 1.0, 1.0, "twitch", 4.0],      # shaking with rage
 	"brollachan": [0.8, 2.0, 0.0, "glitch", 9.0],         # drifts like smoke, and sometimes loses her shape
+	"mirror_maid": [1.2, 1.0, 1.0, "laugh", 14.0],        # poised, admiring herself
 }
 
 
@@ -5495,8 +5497,9 @@ func _draw_critter(f: Dictionary) -> void:
 # and little events behind the dealer. Motes: art/arcade/flourish/motes.png, 16 x 16 pairs, one pair per dealer in
 # AF_CAST order, then leaves (12), birds (13) and shards (14). Dealers after the pack (the Brollachan on) borrow the
 # Shadow Queen's motes (11) until the sheet has their own.
-const AF_CAST := ["sorrel", "winter_king", "glamourer", "puck", "moth_queen", "piper", "spider", "coin_hag", "changeling", "thorn_queen", "queen", "shadow_queen", "brollachan"]
-const AF_TONES := ["#ffc2df", "#a1e7ff", "#ff8fd0", "#f0a050", "#ffdfa7", "#f0cc60", "#b995e8", "#d8aa3f", "#7fd6b4", "#ff7280", "#f0cc60", "#cb84ff", "#cc65ec"]
+const AF_CAST := ["sorrel", "winter_king", "glamourer", "puck", "moth_queen", "piper", "spider", "coin_hag", "changeling", "thorn_queen", "queen", "shadow_queen", "brollachan", "mirror_maid"]
+const AF_MOTE_OF := {12: 11, 13: 2}   # the Brollachan has the Shadow Queen's motes, the Mirror Maid the Glamourer's
+const AF_TONES := ["#ffc2df", "#a1e7ff", "#ff8fd0", "#f0a050", "#ffdfa7", "#f0cc60", "#b995e8", "#d8aa3f", "#7fd6b4", "#ff7280", "#f0cc60", "#cb84ff", "#cc65ec", "#c8e0f0"]
 var af_at := -10.0              # when the last farewell or entrance began
 var af_k := 0
 var af_kind := ""               # "farewell" or "encounter"
@@ -5601,10 +5604,11 @@ func _draw_af_farewell(felt: Rect2) -> void:
 			10: p += Vector2(sin(i * 5) * 89 * a, 195 * a * a - 113 * a)
 			11: p = c + Vector2.from_angle(i + 5 * a) * Vector2(120, 80) * (1 - a)
 			12: p += Vector2(24 * sin(i + 3 * a), -130 * a + 10 * sin(7 * a + i))     # the Brollachan: smoke, rising
+			13: p = c + Vector2.from_angle(i * 2.4) * Vector2(150, 90) * a               # the Mirror Maid: glass bursting outward
 		if not felt.grow(-2).has_point(p):
 			continue
 		if i % 3:
-			_af_mote(11 if k >= 12 else k, p, float(i) if k == 8 else t + i, 0.45 + (0.4 + (i % 3) * 0.12) * r, r * cover, ang)
+			_af_mote(int(AF_MOTE_OF.get(k, k)), p, float(i) if k == 8 else t + i, 0.45 + (0.4 + (i % 3) * 0.12) * r, r * cover, ang)
 		else:
 			_af_spark(p, 3.0 * r, col, r * cover)
 	var tag := af_name + "   /   DEFEATED"

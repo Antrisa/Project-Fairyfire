@@ -172,6 +172,7 @@ DEALER_VOICES = {
     "shadow_queen": ("hum",    (85, 110), 0.12, 0.06, 0.22, 0.35, "cackle"),    # ... and what's under it
     # the full version's dealers (12 Dec), as their packs arrive
     "brollachan":  ("whisper", (130, 165), 0.11, 0.02, 0.18, 0.00, "sigh"),      # a voice out of smoke, low and breathy
+    "mirror_maid": ("chime",   (460, 560), 0.09, 0.02, 0.08, 0.05, "titter"),    # glassy and precise
 }
 
 
