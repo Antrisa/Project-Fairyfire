@@ -767,6 +767,7 @@ var tally_sum := 0              # the running figure in the box by the stamp
 # lights and changes colour as it climbs)
 var pay_from := 0.0
 var pay_to := 0
+var wager_won_hand := 0         # what this hand's wager paid, added to the win badge's count
 var pay_at := -10.0
 var tally_bump := -10.0         # when that figure last changed (it swells)
 var tally_done_at := -10.0
@@ -1594,6 +1595,7 @@ func _bet(i: int) -> void:
 	if available <= 0 or (i > 0 and available < b):
 		return
 	wager_paid = fee
+	wager_won_hand = 0
 	gold -= fee
 	actions = 3 - (1 if fee > 0 and _trick("winter_king") else 0)
 	stake = mini(b, available)
@@ -2924,6 +2926,14 @@ func _settle_end() -> void:
 	var end_note := _wager_end()
 	if end_note != "":
 		message += "  " + end_note
+	# (Z, 12 Dec: the win badge and its fire should count everything the hand won) the wager's winnings join the count
+	if won_last and wager_won_hand > 0:
+		var total := tally_sum
+		for st in tally:
+			if str(st["do"]) == "pay":
+				total = int(st["amount"])
+		_tally_add({"wait": 0.4, "do": "add", "at": _hand_at() + Vector2(-70, -30), "text": "WAGER +%d" % wager_won_hand, "sum": total + wager_won_hand})
+		wager_won_hand = 0
 	if dealer_stack <= 0:
 		_talk("out")
 	elif won_last and said_t < 4.5 and _teach("won"):
@@ -4044,6 +4054,9 @@ func _tally_skip() -> void:
 				gold_hold += int(st["amount"])
 				tally_sum = int(st["amount"])
 				paid = true
+			"add":
+				if paid:
+					tally_sum = int(st["sum"])   # (a wager's winnings, counted after the pay)
 			"drain":
 				gold_hold -= int(st["amount"])
 	tally.clear()
@@ -4138,6 +4151,7 @@ func _wager_settle(hit: bool, tier: int = -1) -> String:
 		var low: int = maxi(1, int(_bets()[0]))
 		var win: int = maxi(1, ceili(stake * pct / 100.0 * float(paid) / low)) * int(pow(2, _n("hobgoblin")))
 		gold += win
+		wager_won_hand += win
 		_sparks(_hand_at() + Vector2(-70, 0), 14, Color("#7fd6b4"), 90.0)
 		_coins(_hand_at() + Vector2(-70, 0), side_at.position + Vector2(16, 24), clampi(win, 3, 10))
 		host.sfx("gt_coins", 1.2)
