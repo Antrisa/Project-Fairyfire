@@ -2844,7 +2844,7 @@ func _opening_node() -> Node:
 	var seen := bool(host.best.get("cards_hunt_revealed",false))
 	var unlocked := seen or _oath_open("fair") >= 1
 	opening.set("hunt_unlocked",unlocked)
-	opening.set("hunt_reveal",unlocked and not seen)
+	opening.set("hunt_reveal",unlocked)     # the burn plays on every visit to the title once it's unlocked (Z, 12 Dec)
 	if unlocked and not seen:
 		opening.connect("hunt_revealed",_on_hunt_revealed,CONNECT_ONE_SHOT)
 	opening.get_node("Music").bus = "Music"
