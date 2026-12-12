@@ -2787,6 +2787,8 @@ func _to_decks() -> void:
 	var last := str(host.best.get("cards_deck", "fair"))
 	deck_sel = last if DECKS.has(last) and _deck_open(last) else "fair"
 	oath_sel = mini(int(host.best.get("cards_oath_sel", 0)), _oath_open(deck_sel))
+	if _wins() > 0 and not host.best.has("cards_hunt_told"):
+		hunt_story = 0
 	host.sfx("gt_shuffle", 1.0, -6.0)
 
 
@@ -2835,12 +2837,69 @@ func _hunt_table() -> bool:
 
 
 func _oath_step(d: int) -> void:
-	var to := clampi(oath_sel + d, 0, _oath_open(deck_sel))
+	var to := clampi(oath_sel + d, 1, _oath_open(deck_sel)) if oath_sel >= 1 else 0   # (Classic: tick the Hunt first)
+	if _oath_open(deck_sel) < 1:
+		to = 0
 	if to == oath_sel:
 		host.sfx("deny")
 		return
 	oath_sel = to
 	host.sfx("gt_flip", 0.9 + 0.04 * to, -6.0)
+
+
+# The Hunt on or off (Z, 12 Dec: "maybe have a checkmark to switch on and off hunt mode but after you defeat classic
+# it's auto switched on"). Off is Classic; on goes back to the last oath you swore for the Hunt.
+func _hunt_toggle() -> void:
+	var top := _oath_open(deck_sel)
+	if top < 1:
+		host.sfx("deny")
+		return
+	if oath_sel >= 1:
+		host.best["cards_oath_hunt"] = oath_sel
+		oath_sel = 0
+	else:
+		oath_sel = clampi(int(host.best.get("cards_oath_hunt", 1)), 1, top)
+	host.sfx("gt_flip", 1.0, -5.0)
+
+
+# Sorrel tells you about the Hunt, once, the first time you're back at the decks after a win (Z, 12 Dec: "a
+# cutscene after you win the first time of Sorrel explaining what hunt mode is, maybe a line about if you defeat the
+# hunt you can leave the realm... maybe I'll join you").
+const HUNT_STORY := [
+	"You did it. The Gilded Queen is gone, and your name is yours again. But the realm doesn't let go that easily.",
+	"Now the Wild Hunt rides. In the Hunt you don't just sit out five games: you bankrupt every dealer you face.",
+	"Bosses wait at tables three and six, and something far worse at table eight. Each oath you swear makes it harder.",
+	"Beat the Hunt, and the way out of the realm opens. You could leave this place for good...",
+	"...and maybe I'll join you.",
+]
+var hunt_story := -1
+var sorrel_pic: Texture2D = null     # (kept: loading it each frame draws white)
+
+
+func _hunt_story_next() -> void:
+	hunt_story += 1
+	host.sfx("gt_flip", 1.1, -6.0)
+	if hunt_story >= HUNT_STORY.size():
+		hunt_story = -1
+		host.best["cards_hunt_told"] = 1
+
+
+func _draw_hunt_story(felt: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	cv.draw_rect(felt, Color(0.04, 0.02, 0.08, 0.72))
+	var r := Rect2(felt.get_center() - Vector2(190, 74), Vector2(380, 148)).abs()
+	r.position = r.position.round()
+	host.panel(r)
+	if sorrel_pic == null:
+		sorrel_pic = _texture("res://art/arcade/dealers/sorrel/portrait.png")
+	var pic: Texture2D = sorrel_pic
+	if pic != null:
+		cv.draw_texture_rect_region(pic, Rect2(r.position + Vector2(8, 10), Vector2(96, 96)), Rect2(0, 0, 128, 128))
+	host.txt_c(r.position.x + 56, r.position.y + 110, "SORREL", "micro", host.GOLD)
+	host.wrap(Vector2(r.position.x + 114, r.position.y + 14), r.size.x - 128, str(HUNT_STORY[hunt_story]), "label", host.INK, 13.0)
+	for i in HUNT_STORY.size():
+		cv.draw_rect(Rect2(Vector2(r.position.x + 114 + i * 10, r.end.y - 14), Vector2(6, 2)), host.GOLD if i <= hunt_story else host.MUTED)
+	TableButtons.draw(host, clock, "hunt_story", Rect2(r.end.x - 108, r.end.y - 30, 100, 20), "Next" if hunt_story < HUNT_STORY.size() - 1 else "On to the Hunt", true)
 
 
 # Does this run's oath include rule k?
@@ -6028,7 +6087,13 @@ func press(id: String) -> void:
 	if phase == "title":
 		_title_go()
 		return
+	if phase == "decks" and hunt_story >= 0:
+		_hunt_story_next()                # (Sorrel's telling: any click goes on)
+		return
 	if phase == "decks":
+		if id == "hunt_toggle":
+			_hunt_toggle()
+			return
 		if id.begins_with("deck/"):
 			_deck_pick(id.substr(5).to_int())
 		elif id == "deck_go":
@@ -6289,6 +6354,13 @@ func key(code: int) -> void:
 			press("die/%d" % (code - KEY_1))
 		elif code == KEY_ENTER or code == KEY_SPACE:
 			_dice_confirm()
+		return
+	if phase == "decks" and hunt_story >= 0:
+		if code in [KEY_ENTER, KEY_SPACE, KEY_KP_ENTER]:
+			_hunt_story_next()
+		return
+	if phase == "decks" and code == KEY_H:
+		_hunt_toggle()
 		return
 	if phase == "decks" and code in [KEY_LEFT, KEY_RIGHT]:
 		_oath_step(-1 if code == KEY_LEFT else 1)
@@ -8134,6 +8206,8 @@ func _draw_decks(felt: Rect2) -> void:
 	TableButtons.draw(host, clock, "deck_go", Rect2(felt.get_center().x - 50, felt.position.y + 214, 100, 20), "New Game", true)
 	TableButtons.draw(host, clock, "book", Rect2(felt.end.x - 12 - 100, felt.position.y + 214, 100, 20), "Grimoire  %d/%d" % [_book_found(), _book_total()])
 	_draw_oath_pick(felt, show)
+	if hunt_story >= 0:
+		_draw_hunt_story(felt)
 
 
 # The oath under the decks: arrows either side, the rules it swears to below (each oath keeps every rule before it).
@@ -8145,17 +8219,28 @@ func _draw_oath_pick(felt: Rect2, show: String) -> void:
 	var y := felt.position.y + 214
 	var mine_ := show == deck_sel
 	# (Z, 12 Dec: match the other buttons) 32 wide, so they get the table buttons' own frame, not the plain one
-	TableButtons.draw(host, clock, "oath_down", Rect2(x, y, 32, 20), "<", false, k > 0 and mine_)
-	TableButtons.draw(host, clock, "oath_up", Rect2(x + 120, y, 32, 20), ">", false, k < top and mine_)
+	TableButtons.draw(host, clock, "oath_down", Rect2(x, y, 32, 20), "<", false, k > 1 and mine_)
+	TableButtons.draw(host, clock, "oath_up", Rect2(x + 120, y, 32, 20), ">", false, k >= 1 and k < top and mine_)
 	# (Z: "how about where it says oath") the name sits on a plate cut from the same button art, not clickable
 	TableButtons._part(cv, Vector2(x + 40, y), int(TableButtons.ORIGINS[72]), 0, 72, 20)
 	host.txt_c(x + 76, y + 1, "OATH %d" % k if k > 0 else "CLASSIC", "label", host.GOLD if k > 0 else host.IVORY)
 	for i in OATHS.size() - 1:            # the pips: sworn, open, and still locked
 		var c := Color("#f0cc60") if i < k else (Color("#6a5a8a") if i < top else Color(0.25, 0.22, 0.3))
 		cv.draw_rect(Rect2(Vector2(x + 76 - (OATHS.size() - 1) * 6 + 2 + i * 12, y + 24), Vector2(8, 2)), c)
+	# the Hunt's checkmark (H), once it's open
+	if top >= 1:
+		var box := Rect2(x + 2, y + 32, 11, 11)
+		var over: bool = mine_ and host.hover == "hunt_toggle"
+		cv.draw_rect(box, Color("#150f24"))
+		cv.draw_rect(box, host.GOLD if over or k > 0 else host.MUTED, false, 1.0)
+		if k > 0:
+			cv.draw_polyline(PackedVector2Array([box.position + Vector2(2, 5), box.position + Vector2(4, 8), box.position + Vector2(9, 2)]), host.GOLD, 2.0)
+		host.txt(Vector2(x + 18, y + 32), "THE HUNT  (H)", "micro", host.GOLD if k > 0 else host.IVORY)
+		if mine_:
+			host.hits.append(["hunt_toggle", Rect2(x, y + 30, 100, 15), true])
 	var line := ""
 	if k == 0:
-		line = "Win a run to open the first oath: the Hunt." if top == 0 else "CLASSIC: the mini game's rules. Swear an oath with the arrows, or < and >."
+		line = "Win a run to open the first oath: the Hunt." if top == 0 else "CLASSIC: the mini game's rules. Tick the Hunt below for the harder road."
 	else:
 		line = "%s: %s" % [str(OATHS[k][0]).to_upper(), OATHS[k][1]] + ("  Plus oaths 1-%d." % (k - 1) if k > 2 else ("  Plus oath 1." if k == 2 else ""))
 	if host.width(line, "micro") > felt.size.x - 40 and line.find("  Plus") > 0:
