@@ -170,7 +170,7 @@ const HUNT_PURSE := {"": 9, "mid": 16, "final": 30}     # in low bets
 const MID_BOSSES := ["huntress", "spinner", "bean_nighe", "glaistig"]   # two of them a run: tables 3 and 6
 # Faces for the new dealers until Z's art packs arrive: id -> the dealer whose art, voice and moves it borrows.
 # Delete a line once that dealer's own art is in art/arcade (gloaming_<id>.png and friends).
-const STAND_IN := {"cailleach": "coin_hag", "bean_nighe": "winter_king", "glaistig": "thorn_queen", "morrigan": "moth_queen"}
+const STAND_IN := {"cailleach": "coin_hag", "glaistig": "thorn_queen", "morrigan": "moth_queen"}
 # Habetrot's spells (Z, 12 Dec: "a list of compatibility spells she can take; ones not compatible she just can't
 # use, so it's like a freeze"). These she can cast on her own hand, once, when it helps her; any other spell she
 # spins away is only frozen for the game.
@@ -1983,7 +1983,7 @@ func _talk(what: String) -> void:
 # they talk. Their laugh, gasp and "hmph" are gt_laugh_<dealer>, gt_gasp_<dealer> and gt_hmph_<dealer>.
 const SYLLABLE := {"sorrel": 0.075, "thorn_queen": 0.095, "winter_king": 0.125, "glamourer": 0.095, "puck": 0.06,
 	"moth_queen": 0.1, "piper": 0.08, "spider": 0.085, "coin_hag": 0.09, "changeling": 0.075, "queen": 0.085, "shadow_queen": 0.115,
-	"brollachan": 0.11, "mirror_maid": 0.09, "huntress": 0.085, "spinner": 0.1}
+	"brollachan": 0.11, "mirror_maid": 0.09, "huntress": 0.085, "spinner": 0.1, "bean_nighe": 0.115}
 
 
 # A line said aloud: a syllable for every few letters, with a lilt, rising at a question and bright at a "!".
@@ -2123,6 +2123,7 @@ const REACT := {
 	"mirror_maid": {"lose": ["cover", "gasp", "gasp"], "win": ["", "happy", "laugh"]},  # vain: a loss is a crack in the glass
 	"huntress": {"lose": ["shrug", "", "hmph"], "win": ["laugh", "happy", "laugh"], "big": ["cover", "gasp", "hmph"]},  # a good sport, until the quarry bites
 	"spinner": {"lose": ["", "sad", "hmph"], "win": ["", "happy", "laugh"], "big": ["shrug", "gasp", "hmph"]},  # patient; every thread comes back round
+	"bean_nighe": {"lose": ["", "sad", "sad"], "win": ["", "", "happy"], "big": ["cover", "sad", "gasp"]},  # mournful either way; she has seen how it ends
 	"queen": {"bust": ["laugh", "laugh", "laugh"], "lose": ["", "happy", "laugh"], "win": ["", "happy", "hmph"]},   # all smiles, even losing
 	"shadow_queen": {"bust": ["laugh", "laugh", "laugh"], "win": ["cover", "sad", "hmph"], "big": ["cover", "gasp", "gasp"]},
 }
@@ -2145,6 +2146,7 @@ const MOTION := {
 	"mirror_maid": [1.2, 1.0, 1.0, "laugh", 14.0],        # poised, admiring herself
 	"huntress": [1.6, 1.0, 1.0, "shrug", 10.0],           # alert, a hand on the hound
 	"spinner": [1.0, 1.0, 0.0, "shrug", 12.0],            # steady as the wheel
+	"bean_nighe": [0.8, 1.0, 1.0, "", 0.0],               # slow, swaying like the ford
 }
 
 
@@ -5500,9 +5502,9 @@ func _draw_critter(f: Dictionary) -> void:
 # and little events behind the dealer. Motes: art/arcade/flourish/motes.png, 16 x 16 pairs, one pair per dealer in
 # AF_CAST order, then leaves (12), birds (13) and shards (14). Dealers after the pack (the Brollachan on) borrow the
 # Shadow Queen's motes (11) until the sheet has their own.
-const AF_CAST := ["sorrel", "winter_king", "glamourer", "puck", "moth_queen", "piper", "spider", "coin_hag", "changeling", "thorn_queen", "queen", "shadow_queen", "brollachan", "mirror_maid", "huntress", "spinner"]
-const AF_MOTE_OF := {12: 11, 13: 2, 14: 12, 15: 6}   # the Brollachan has the Shadow Queen's motes, the Mirror Maid the Glamourer's, the Huntress leaves, Habetrot the Weaver's threads
-const AF_TONES := ["#ffc2df", "#a1e7ff", "#ff8fd0", "#f0a050", "#ffdfa7", "#f0cc60", "#b995e8", "#d8aa3f", "#7fd6b4", "#ff7280", "#f0cc60", "#cb84ff", "#cc65ec", "#c8e0f0", "#9fd070", "#f0b8a0"]
+const AF_CAST := ["sorrel", "winter_king", "glamourer", "puck", "moth_queen", "piper", "spider", "coin_hag", "changeling", "thorn_queen", "queen", "shadow_queen", "brollachan", "mirror_maid", "huntress", "spinner", "bean_nighe"]
+const AF_MOTE_OF := {12: 11, 13: 2, 14: 12, 15: 6, 16: 14}   # the Brollachan has the Shadow Queen's motes, the Mirror Maid the Glamourer's, the Huntress leaves, Habetrot the Weaver's threads, the Bean Nighe water drops (14)
+const AF_TONES := ["#ffc2df", "#a1e7ff", "#ff8fd0", "#f0a050", "#ffdfa7", "#f0cc60", "#b995e8", "#d8aa3f", "#7fd6b4", "#ff7280", "#f0cc60", "#cb84ff", "#cc65ec", "#c8e0f0", "#9fd070", "#f0b8a0", "#9cc8dc"]
 var af_at := -10.0              # when the last farewell or entrance began
 var af_k := 0
 var af_kind := ""               # "farewell" or "encounter"
@@ -5610,6 +5612,7 @@ func _draw_af_farewell(felt: Rect2) -> void:
 			13: p = c + Vector2.from_angle(i * 2.4) * Vector2(150, 90) * a               # the Mirror Maid: glass bursting outward
 			14: p += Vector2(side * 210 * a, 22 * sin(i * 3 + 9 * a) - 30 * a)            # the Huntress: leaves swept off in the chase
 			15: p = c + Vector2.from_angle(i * 0.9 + 9 * a) * Vector2(40 + 130 * a, 26 + 70 * a)   # Habetrot: thread unwinding off the wheel
+			16: p += Vector2(14 * sin(i * 7 + 2 * a), 160 * a * a + 10 * a)                 # the Bean Nighe: dripping away like wash water
 		if not felt.grow(-2).has_point(p):
 			continue
 		if i % 3:

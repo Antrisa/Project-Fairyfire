@@ -175,6 +175,7 @@ DEALER_VOICES = {
     "mirror_maid": ("chime",   (460, 560), 0.09, 0.02, 0.08, 0.05, "titter"),    # glassy and precise
     "huntress":    ("reed",    (330, 400), 0.085, 0.02, 0.15, 0.10, "trill"),    # brisk, a hunting call in it
     "spinner":     ("hum",     (210, 260), 0.10, 0.03, 0.10, 0.08, "purr"),      # warm, unhurried, a little hum of the wheel
+    "bean_nighe":  ("whisper", (175, 215), 0.115, 0.03, 0.12, 0.10, "sigh"),     # low and mournful, by the water
 }
 
 
