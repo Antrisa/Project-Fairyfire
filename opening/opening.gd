@@ -56,6 +56,8 @@ func hunt_sky(a:float) -> void:
 
 func hunt_ash(a:float) -> void:
     pic(19,80,285,1,a)
+    for r in 25:  # the cliff runs on down to the ground, its slope widening (it floated: Z, 12 Dec)
+        box(0,335+r,160+roundf(r*0.7),1,Color("#110b1b"),a)
     light(103,255,9,9,Color("#ff431d"),a*(0.52+0.18*sin(3.0*hunt_age)))
     for j in 36:
         var u := fposmod(hunt_age/(2.9+0.37*(j%6))+j*0.681,1.0)
