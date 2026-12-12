@@ -64,6 +64,7 @@ func _draw_view() -> void:
 	a = a * a * (3.0 - 2.0 * a)          # eased
 	var s := minf(size.x * 0.9 / badge.size.x, size.y * 0.92 / badge.size.y)
 	s = floorf(s * 2.0) / 2.0 if s >= 1.0 else s     # (whole or half steps, so the pixels stay even-ish)
+	s *= 0.5                                          # half that size (Z, 12 Dec: "too big, smaller by like 50%")
 	var at := ((size - badge.size * s) / 2.0 - badge.position * s).round()
 	var tint := Color(1, 1, 1, a)
 	view.draw_texture_rect(back, Rect2(at, Vector2(320, 320) * s), false, tint)
