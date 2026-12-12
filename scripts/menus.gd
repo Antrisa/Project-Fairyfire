@@ -68,7 +68,7 @@ func update(delta: float) -> void:
 	elif g != null and str(g.phase) != "title":
 		skip_intro = false
 	if op != null and is_instance_valid(op):
-		op.show_prompt = not title_menu()    # our menu takes the place of the opening's "click to play"
+		op.show_prompt = false               # our menu takes the place of the opening's "click to play" (Z, 12 Dec: it flashed first)
 		op.show_header = false               # (Z, 12 Dec: no cabinet bar along the top in the standalone)
 	title_in = move_toward(title_in, 1.0 if title_menu() else 0.0, delta * 3.0)
 

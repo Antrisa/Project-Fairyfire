@@ -3036,6 +3036,7 @@ func _opening_node() -> Node:
 	if not ResourceLoader.exists("res://opening/opening.tscn"):
 		return null
 	opening = (load("res://opening/opening.tscn") as PackedScene).instantiate()
+	opening.set("show_prompt",false)        # no "click to play" in the standalone: the title menu takes its place (Z, 12 Dec)
 	var seen := bool(host.best.get("cards_hunt_revealed",false))
 	var unlocked := seen or _oath_open("fair") >= 1
 	opening.set("hunt_unlocked",unlocked)
