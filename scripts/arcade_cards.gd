@@ -6241,8 +6241,14 @@ func _draw_af_encounter(felt: Rect2) -> void:
 	if not boss_title_art.has(id):
 		boss_title_art[id] = _texture("res://art/arcade/ui/boss_titles/title_%s.png" % id)   # Z's title cards, when they land
 	var art: Texture2D = boss_title_art[id]
-	if art != null and out > 0.02:
-		var w := roundf(art.get_width() * u / 2.0)    # wiped in from the middle
+	if not boss_title_art.has(id + "_in"):
+		boss_title_art[id + "_in"] = _texture("res://art/arcade/ui/boss_titles/title_%s_in.png" % id)   # 8 frames sweeping in
+	var strip: Texture2D = boss_title_art[id + "_in"]
+	var tf := int(maxf(0.0, t - 0.05) * 12.0)           # (12 fps, then it holds on the finished card)
+	if art != null and strip != null and tf < 8 and out > 0.02:
+		host.canvas.draw_texture_rect_region(strip, Rect2(c.x - 160, c.y - 1, 320, 72), Rect2(tf * 320, 0, 320, 72), Color(1, 1, 1, out))
+	elif art != null and out > 0.02:
+		var w := roundf(art.get_width() * (u if strip == null else 1.0) / 2.0)    # wiped in from the middle (no strip)
 		if w > 1:
 			var r := Rect2(c.x - w, c.y - 1, w * 2, art.get_height())
 			host.canvas.draw_texture_rect_region(art, r, Rect2(art.get_width() / 2.0 - w, 0, w * 2, art.get_height()), Color(1, 1, 1, out))
