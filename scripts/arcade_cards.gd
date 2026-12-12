@@ -2789,6 +2789,7 @@ func _to_decks() -> void:
 	oath_sel = mini(int(host.best.get("cards_oath_sel", 0)), _oath_open(deck_sel))
 	if _wins() > 0 and not host.best.has("cards_hunt_told"):
 		hunt_story = 0
+		hunt_story_t = clock
 	host.sfx("gt_shuffle", 1.0, -6.0)
 
 
@@ -2873,11 +2874,16 @@ const HUNT_STORY := [
 	"...and maybe I'll join you.",
 ]
 var hunt_story := -1
+var hunt_story_t := 0.0
+# (Z: "can she have expressions in the window") each line's face from her portrait sheet: it plays once, then she
+# talks a moment, then idles
+const HUNT_STORY_FACES := ["victory", "talking", "fidget", "talking", "happy"]
 var sorrel_pic: Texture2D = null     # (kept: loading it each frame draws white)
 
 
 func _hunt_story_next() -> void:
 	hunt_story += 1
+	hunt_story_t = clock
 	host.sfx("gt_flip", 1.1, -6.0)
 	if hunt_story >= HUNT_STORY.size():
 		hunt_story = -1
@@ -2894,12 +2900,38 @@ func _draw_hunt_story(felt: Rect2) -> void:
 		sorrel_pic = _texture("res://art/arcade/dealers/sorrel/portrait.png")
 	var pic: Texture2D = sorrel_pic
 	if pic != null:
-		cv.draw_texture_rect_region(pic, Rect2(r.position + Vector2(8, 10), Vector2(96, 96)), Rect2(0, 0, 128, 128))
+		var cell := _portrait_cell("sorrel", str(HUNT_STORY_FACES[hunt_story]), clock - hunt_story_t)
+		cv.draw_texture_rect_region(pic, Rect2(r.position + Vector2(8, 10), Vector2(96, 96)), Rect2(cell * 128, Vector2(128, 128)))
 	host.txt_c(r.position.x + 56, r.position.y + 110, "SORREL", "micro", host.GOLD)
 	host.wrap(Vector2(r.position.x + 114, r.position.y + 14), r.size.x - 128, str(HUNT_STORY[hunt_story]), "label", host.INK, 13.0)
 	for i in HUNT_STORY.size():
 		cv.draw_rect(Rect2(Vector2(r.position.x + 114 + i * 10, r.end.y - 14), Vector2(6, 2)), host.GOLD if i <= hunt_story else host.MUTED)
 	TableButtons.draw(host, clock, "hunt_story", Rect2(r.end.x - 108, r.end.y - 30, 100, 20), "Next" if hunt_story < HUNT_STORY.size() - 1 else "On to the Hunt", true)
+
+
+# Which cell of a dealer's portrait sheet (128 x 128, same rows and timing as her table sheet) to show, t seconds
+# into a face: the face plays once (or a while, if it loops), then she talks for a moment, then idles.
+func _portrait_cell(id: String, face: String, t: float) -> Vector2:
+	var clips: Dictionary = DealerTiming.DEALERS.get(id, {}).get("clips", {})
+	if clips.is_empty():
+		return Vector2.ZERO
+	var order: Array = [[face, 2.2 if face == "talking" else -1.0], ["talking", 1.6 if face != "talking" else 0.0], ["idle", 1e9]]
+	for step in order:
+		var c: Array = clips.get(str(step[0]), clips.get("idle"))
+		var durs: Array = c[2]
+		var total := 0.0
+		for d in durs:
+			total += float(d)
+		var span: float = float(step[1]) if float(step[1]) >= 0.0 else total
+		if t < span or str(step[0]) == "idle":
+			var tt := fmod(t, total)
+			for i in durs.size():
+				tt -= float(durs[i])
+				if tt < 0.0:
+					return Vector2(i, int(c[0]))
+			return Vector2(durs.size() - 1, int(c[0]))
+		t -= span
+	return Vector2.ZERO
 
 
 # Does this run's oath include rule k?
