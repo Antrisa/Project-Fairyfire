@@ -6750,8 +6750,8 @@ func _fireflies(felt: Rect2) -> void:
 		host.dot(p, 1.5, Color(0.75, 1.0, 0.72, 0.35 + 0.65 * absf(sin(t * 2.1))))
 
 
-func _draw_card(c: Dictionary, at: Vector2, face_down: bool = false) -> void:
-	_draw_card_face(c, at, face_down)
+func _draw_card(c: Dictionary, at: Vector2, face_down: bool = false, back: String = "") -> void:
+	_draw_card_face(c, at, face_down, back)
 	if not face_down:
 		_card_marks(c, at)
 
@@ -6857,7 +6857,7 @@ func _card_marks(c: Dictionary, at: Vector2) -> void:
 		host.txt(at + Vector2(14, 31), "+%d" % bloom, "micro", Color("#d0408a"))
 
 
-func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false) -> void:
+func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: String = "") -> void:
 	var cv: CanvasItem = host.canvas
 	var r := Rect2(at, Vector2(30, 42))
 	cv.draw_colored_polygon(host.cut_rect(Rect2(at + Vector2(1, 2), r.size), 3), Color(0, 0, 0, 0.35))
@@ -6865,6 +6865,12 @@ func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false) -> voi
 	if not sheet_tried:
 		sheet_tried = true
 		sheet = _texture("res://art/arcade/cards.png")
+	if face_down:
+		# a face-down card is the dealer's, so it wears her deck's back once Z's art for it is in (art/arcade/backs)
+		var own := _back_tex(back if back != "" else "dealer_" + _art_id())
+		if own != null:
+			cv.draw_texture_rect(own, r, false)
+			return
 	if face_down and sheet != null:
 		cv.draw_texture_rect_region(sheet, r, Rect2(0, 8 * 42, 30, 42))
 		return
@@ -7435,7 +7441,7 @@ func _tile_art(o: String, a: Rect2) -> void:
 		var x0 := roundf(c.x - ((count - 1) * gap + 30) / 2.0)
 		var top := roundf(c.y - 21)
 		for i in count:
-			_draw_card({}, Vector2(x0 + i * gap, top + (2 if i % 2 == 1 else 0)), true)
+			_draw_card({}, Vector2(x0 + i * gap, top + (2 if i % 2 == 1 else 0)), true, "deck_" + deck_id)
 		var band := Rect2(x0 - 3, roundf(c.y - 5), (count - 1) * gap + 36, 11)
 		cv.draw_rect(band, Color("#150f24"))
 		cv.draw_rect(band.grow(-1), col)
@@ -7929,7 +7935,7 @@ func _draw_shoe(felt: Rect2) -> void:
 			var land := clampf((t - 0.05 * k) / 0.25, 0.0, 1.0)
 			var e := 1.0 - (1.0 - land) * (1.0 - land)
 			var at := c + Vector2(side * 40.0 * (1.0 - e), -k * 0.8 - 20.0 * sin(e * PI) * (1.0 - e))
-			_draw_back(Rect2(at - Vector2(15, 21), Vector2(30, 42)), Color(1, 1, 1, clampf(t * 4.0, 0.0, 1.0)))
+			_draw_back(Rect2(at - Vector2(15, 21), Vector2(30, 42)), Color(1, 1, 1, clampf(t * 4.0, 0.0, 1.0)), "deck_" + deck_id)
 		if t > 0.8:
 			var cut := clampf((t - 0.8) / 0.4, 0.0, 1.0)
 			var lift := Vector2(36.0 * sin(cut * PI), -10.0 * sin(cut * PI))
@@ -8045,10 +8051,11 @@ func _draw_decks(felt: Rect2) -> void:
 		# the deck: a few backs stacked, the top one lifted when picked or hovered
 		var lift := -4.0 if picked else (-2.0 if over and open else 0.0)
 		var bc := Vector2(r.get_center().x, r.position.y + 42 + lift)
-		var tint := Color(str(DECKS[id][2])) if open else Color(0.25, 0.22, 0.3)
+		var own := _back_tex("deck_" + id) != null
+		var tint := (Color.WHITE if own else Color(str(DECKS[id][2]))) if open else Color(0.25, 0.22, 0.3)
 		for k in 3:
 			var at := bc + Vector2(-22.5 + (2 - k) * 1.5, -31.5 + (2 - k) * 1.5)
-			_draw_back(Rect2(at, Vector2(45, 63)), tint)
+			_draw_back(Rect2(at, Vector2(45, 63)), tint, "deck_" + id)
 		if not open:
 			host.txt_c(bc.x, bc.y - 6, "LOCKED", "micro", host.MUTED)
 		host.wrap(Vector2(r.position.x + 4, r.position.y + 80), w - 8, str(DECKS[id][0]).trim_suffix(" Deck") if open else "?", "micro", host.GOLD if open else host.MUTED, 9.0)
@@ -8216,11 +8223,26 @@ func _draw_queen_bar(felt: Rect2) -> void:
 		n += 1
 
 
-# A card's back, any size, tinted (the deck screen).
-func _draw_back(r: Rect2, tint: Color) -> void:
+# Z's own card backs (art/arcade/backs, 30 x 42; Z, 12 Dec: "update the decks to be more unique to each other, and
+# maybe give the dealers' decks their own look as well"): deck_<deck id> for each of your decks, dealer_<dealer id>
+# for each dealer's. Until one is there, the old back is drawn (tinted with the deck's colour on the deck screen).
+var back_texs := {}
+func _back_tex(key: String) -> Texture2D:
+	if not back_texs.has(key):
+		var path := "res://art/arcade/backs/%s.png" % key
+		back_texs[key] = _texture(path) if ResourceLoader.exists(path) else null
+	return back_texs[key]
+
+
+# A card's back, any size, tinted (the deck screen). With its own art (key), only a locked deck's grey tint applies.
+func _draw_back(r: Rect2, tint: Color, key: String = "") -> void:
 	var cv: CanvasItem = host.canvas
 	cv.draw_colored_polygon(host.cut_rect(Rect2(r.position + Vector2(1, 2), r.size), 3), Color(0, 0, 0, 0.35))
 	cv.draw_colored_polygon(host.cut_rect(r.grow(1), 3), Color("#150f24"))
+	var own := _back_tex(key) if key != "" else null
+	if own != null:
+		cv.draw_texture_rect(own, r, false, tint)
+		return
 	if not sheet_tried:
 		sheet_tried = true
 		sheet = _texture("res://art/arcade/cards.png")
