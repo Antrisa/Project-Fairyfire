@@ -67,6 +67,6 @@ static func stamp(host, felt:Rect2, word:String, tint:Color, gold:int, clock:flo
     cv.draw_colored_polygon(host.cut_rect(rect.grow(-1),2),Color(INK,alpha))
     cv.draw_rect(Rect2(at+Vector2(sw,-6),Vector2(1,12)),Color("#9a7424",alpha))
     host.txt(at+Vector2(6,-6),word,"micro",Color(tint,alpha))
-    cv.draw_set_transform(at+Vector2(sw,-7 if font=="strong" else -6),0.0,Vector2(fit,1))
+    cv.draw_set_transform(at+Vector2(sw,-9 if font=="strong" else -6),0.0,Vector2(fit,1))
     host.txt(Vector2(8,0),txt,font,Color(GOLD,alpha))
     cv.draw_set_transform(Vector2.ZERO)
