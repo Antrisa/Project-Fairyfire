@@ -47,7 +47,7 @@ func _process(_delta: float) -> bool:
 		15: m.press("leave")                              # save and leave: back to the title, run kept
 		16:
 			print("saved run held: ", main.saved_run != null, "  ", main.saved_run_line())
-			main.host.game._title_go()
+			print("back on the title, intro skipped: ", float(main.host.game.opening.time) >= 20.75)
 		17: _shot("menu_continue")
 		18: m.press("continue")
 		19:
