@@ -19,12 +19,12 @@ const SETTINGS_PATH := "user://settings.cfg"
 const RUN_KEY := "glimmerjack_market"     # where the game keeps a left run in the save (arcade_cards.gd save_market)
 
 # The credits screen: [heading, lines]. (A first version: Z to check the wording and names.)
-const CREDITS := [
-	["", ["A game by Z"]],
-	["Music", ["Composed by Z, played with Suno"]],
-	["Art", ["Z's art packs, made with ChatGPT and Gemini"]],
-	["Code", ["Z, with Claude"]],
+const CREDITS := [            # (Z, 12 Dec: Zauberfest Studios; the AI use is disclosed on the store page, so one line here)
+	["presents", ["Glimmerjack: Fae Casino"]],
+	["Created by", ["Z"]],
 	["Made with", ["Godot Engine"]],
+	["", ["This game was programmed with help from AI."]],
+	["Also from Zauberfest Studios", ["Try our other game, Echo Landing, on PC!"]],
 	["", ["Thank you for playing."]],
 ]
 

@@ -309,7 +309,7 @@ func _draw_settings(view: Rect2) -> void:
 func _draw_credits(view: Rect2) -> void:
 	var r := Rect2(view.get_center() - Vector2(260, 158), Vector2(520, 316))
 	r.position = r.position.round()
-	var y := _box(r, "Glimmerjack: Fae Casino" if credits_page == 0 else "Licences")
+	var y := _box(r, "Zauberfest Studios" if credits_page == 0 else "Licences")
 	var x := r.position.x + 24
 	var w := r.size.x - 48
 	if credits_page == 0:
