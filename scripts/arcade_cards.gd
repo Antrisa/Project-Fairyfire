@@ -2729,10 +2729,17 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			cost = mini(cost, gold)
 			_tally_begin()
 			gold -= cost
-			if dealer == "queen" or boss == "final" or _hunt_table():
+			var grew := false
+			if dealer == "queen" or boss != "":
+				# a boss keeps what she takes, even past the purse she sat down with (Z, 12 Dec: "it punishes
+				# players who have a lot of gold they think they can waste"); her bar's full mark rises with it
+				dealer_stack += cost
+				grew = dealer_stack > queen_full
+				queen_full = maxi(queen_full, dealer_stack)
+			elif _hunt_table():
 				dealer_stack = mini(queen_full, dealer_stack + cost)     # back into her purse (every Hunt dealer: Z, 12 Dec)
 			_tally_add({"wait": 0.6, "do": "drain", "amount": cost})
-			message = "%s  -%d gold" % [why, cost]
+			message = "%s  -%d gold%s" % [why, cost, "  Her purse grows." if grew else ""]
 	else:
 		message = why
 
