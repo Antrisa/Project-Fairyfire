@@ -7634,7 +7634,7 @@ func _draw_side(p: Rect2) -> void:
 	host.txt(Vector2(x, y + 9), str(roundi(gold_shown)), "strong", host.GOLD)
 	host.txt(Vector2(x + 74, y), "DEALERS", "micro", host.MUTED)
 	host.txt(Vector2(x + 74, y + 9), str(rounds_done), "strong", host.INK)
-	waymarks.stats(self,p)
+	# (the coin bag beside your gold is off: Z, 12 Dec "it just doesn't fit")
 	y += 34
 	var negs := 0
 	var stars := 0
@@ -8765,14 +8765,16 @@ func _draw_over(felt: Rect2) -> void:
 	var r := Rect2(felt.position.x + 236, felt.position.y + 24 + h, 206, 238)
 	_af_frame(r, tone)
 	host.txt_c(r.get_center().x, r.position.y + 12, "RUN RECORD", "strong", tone)
-	var rows: Array = [["DEALERS BEATEN", rounds_done], ["HANDS PLAYED", games_played], ["BEST PAYOUT", best_win], ["FAIRY GOLD", gold if not won else maxi(gold, peak_gold)]]
+	# (Z, 12 Dec: "text still hard to read") the bigger label font throughout, in lighter colours
+	var soft := Color("#e2d6fa")
+	var rows: Array = [["Dealers beaten", rounds_done], ["Hands played", games_played], ["Best payout", best_win], ["Fairy gold", gold if not won else maxi(gold, peak_gold)]]
 	for i in rows.size():
 		var y := r.position.y + 38 + 17 * i
 		var k := clampf((t - 0.45 - i * 0.12) / 0.78, 0.0, 1.0)
 		var v := str(roundi(float(rows[i][1]) * k))
-		host.txt(Vector2(r.position.x + 14, y), str(rows[i][0]), "micro", Color("#b995e8"))
+		host.txt(Vector2(r.position.x + 14, y - 2), str(rows[i][0]), "label", soft)
 		host.txt(Vector2(r.end.x - 14 - host.width(v, "label"), y - 2), v, "label", host.IVORY)
-	host.txt_c(r.get_center().x, r.position.y + 108, ("A NEW BEST!" if new_best else "BEST  %d DEALERS" % int(host.best.get("cards", 0))) + ("   OATH %d" % oath if oath > 0 else ""), "micro", host.TEAL)
+	host.txt_c(r.get_center().x, r.position.y + 106, ("A new best!" if new_best else "Best: %d dealers" % int(host.best.get("cards", 0))) + ("   Oath %d" % oath if oath > 0 else ""), "label", host.TEAL)
 	cv.draw_rect(Rect2(r.position.x + 12, r.position.y + 122, r.size.x - 24, 1), Color(tone, 0.6))
 	# the most valuable patron: the one whose multipliers and adds brought in the most gold this run
 	var mvp := ""
@@ -8781,9 +8783,8 @@ func _draw_over(felt: Rect2) -> void:
 		if int(mvp_gold[id]) > most and PATRONS.has(str(id)):
 			most = int(mvp_gold[id])
 			mvp = str(id)
-	host.txt(Vector2(r.position.x + 82, r.position.y + 132), "MOST VALUABLE", "micro", tone)
-	host.txt(Vector2(r.position.x + 82, r.position.y + 141), "PATRON", "micro", tone)
 	if mvp != "":
+		host.txt(Vector2(r.position.x + 82, r.position.y + 130), "Best patron", "label", tone)
 		if not art_big.has(mvp):
 			art_big[mvp] = _texture("res://art/arcade/patrons/%s_big.png" % mvp)
 		var pr := Rect2(r.position.x + 14, r.position.y + 130, 60, 52)
@@ -8791,36 +8792,37 @@ func _draw_over(felt: Rect2) -> void:
 		if art_big[mvp] != null:
 			cv.draw_texture(art_big[mvp], pr.position)
 		FX.marked(cv, "portrait", pr, "gilded" if won else "glass", false, clock, 0)
-		host.wrap(Vector2(r.position.x + 82, r.position.y + 153), r.size.x - 92, str(PATRONS[mvp][0]).to_upper(), "micro", host.IVORY, 9.0)
-		host.txt(Vector2(r.position.x + 82, r.position.y + 172), "+%d GOLD" % most, "label", Color("#7fd6b4"))
+		host.wrap(Vector2(r.position.x + 82, r.position.y + 145), r.size.x - 92, str(PATRONS[mvp][0]), "label", host.IVORY, 11.0)
+		host.txt(Vector2(r.position.x + 82, r.position.y + 170), "+%d gold" % most, "label", Color("#7fd6b4"))
 	else:
-		host.txt(Vector2(r.position.x + 82, r.position.y + 156), "NONE THIS RUN", "micro", host.MUTED)
+		host.txt_c(r.get_center().x, r.position.y + 136, "Best patron", "label", tone)
+		host.txt_c(r.get_center().x, r.position.y + 152, "None this run", "label", soft)
 	# the outlasted, in a line
 	# (Z, 12 Dec: a long run's list ran out of the box. It drops "The", then names from the end, "and N more".)
 	var lead := "Bankrupted: " if oath >= 1 else "Outlasted: "
 	var room_w: float = r.size.x - 28
-	var room_lines := int(floorf((r.end.y - 6 - (r.position.y + 192)) / 9.0))
+	var room_lines := int(floorf((r.end.y - 6 - (r.position.y + 192)) / 12.0))
 	var line := lead + ("No one yet" if beaten.is_empty() else ", ".join(PackedStringArray(beaten)))
-	if host.lines(room_w, line, "micro") > room_lines:
+	if host.lines(room_w, line, "label") > room_lines:
 		var short: Array = []
 		for nm in beaten:
 			short.append(str(nm).trim_prefix("The ").trim_prefix("Queen "))
 		var shown := short.size()
 		line = lead + ", ".join(PackedStringArray(short))
-		if host.lines(room_w, line, "micro") > room_lines:
+		if host.lines(room_w, line, "label") > room_lines:
 			room_lines -= 1                      # the last line holds "VIEW ALL"
-		while shown > 1 and host.lines(room_w, line, "micro") > room_lines:
+		while shown > 1 and host.lines(room_w, line, "label") > room_lines:
 			shown -= 1
 			line = lead + ", ".join(PackedStringArray(short.slice(0, shown))) + " and %d more" % (short.size() - shown)
 		if shown < short.size():
-			var vy := r.position.y + 192 + 9.0 * room_lines
+			var vy := r.position.y + 192 + 12.0 * room_lines
 			var vs := "VIEW ALL %d" % short.size()
 			var vr := Rect2(r.end.x - 14 - host.width(vs, "micro") - 4, vy - 2, host.width(vs, "micro") + 8, 12)
 			host.hits.append(["record_all", vr, true])
 			if host.hover == "record_all":
 				cv.draw_rect(vr, Color(host.TEAL, 0.2))
 			host.txt(Vector2(vr.position.x + 4, vy), vs, "micro", host.TEAL)
-	host.wrap(Vector2(r.position.x + 14, r.position.y + 192), room_w, line, "micro", host.MUTED, 9.0)
+	host.wrap(Vector2(r.position.x + 14, r.position.y + 192), room_w, line, "label", soft, 12.0)
 	cv.draw_rect(felt, Color(0.03, 0.02, 0.07, 1.0 - clampf(t / 0.42, 0.0, 1.0)))
 	var br := Rect2(felt.position.x + 236, felt.end.y - 34, 206, 20)
 	if won:
