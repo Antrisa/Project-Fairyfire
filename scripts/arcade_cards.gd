@@ -385,7 +385,7 @@ const CHARMS := {
 	"dye3": ["Winter Dye", "Turn a card to the Winter court."],
 	"die": ["Die Dye", "Turn a card into a die card: when it's dealt it rolls two dice, and you pick one or both."],
 	"seal_red": ["Rainbow Seal", "Seal a spell: it can be cast twice a round. Or seal a card: x1.5 in a winning hand."],
-	"seal_shadow": ["Shadow Seal", "Turn a spell or a patron dark. Dark ones take up no slot, so there's room for one more."],
+	"seal_shadow": ["Shadow Seal", "Turn a spell or a patron dark: it takes up no slot. Each new dealer, every dark one takes 10% of your gold."],
 	"seal_glass": ["Glass Seal", "Seal a spell: cast it as often as you like, but each cast has a 1 in 4 chance to shatter it."],
 	"ace": ["Fairy Ring", "Turn a card into an Ace."],
 	"royal": ["Royal Jelly", "Turn a card into a Queen."],
@@ -1207,6 +1207,7 @@ func _begin_round() -> void:
 	if deck_id == "changeling" and round_no > 1:
 		_changeling_shift()
 	_rentals_leave()
+	_shadow_toll()
 	_shuffle_shoe()                      # she shuffles and cuts a fresh shoe
 	_to_bet()
 	if deck_id == "changeling" and round_no > 1:
@@ -4543,6 +4544,19 @@ func _darken(what: String) -> void:
 	dark.append(what)
 	host.sfx("gt_dark", 1.0, -3.0)
 	_resume()
+
+
+# The shadow toll (Z, 12 Dec: the Shadow Seal "is too OP it needs a downside"; Z picked a toll): each time a new
+# dealer sits down, every dark spell or patron takes a tenth of your gold, so the free slot costs more the richer
+# you are.
+func _shadow_toll() -> void:
+	if dark.is_empty() or round_no <= 1 or gold <= 0:
+		return
+	var toll := mini(gold, ceili(gold * 0.1 * dark.size()))
+	gold -= toll
+	var note := "The shadows take their toll: -%d gold." % toll
+	rent_note = note if rent_note == "" else rent_note + " " + note
+	host.sfx("gt_dark", 0.8, -4.0)
 
 
 func _undark(what: String) -> void:
