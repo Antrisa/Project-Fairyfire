@@ -173,6 +173,7 @@ DEALER_VOICES = {
     # the full version's dealers (12 Dec), as their packs arrive
     "brollachan":  ("whisper", (130, 165), 0.11, 0.02, 0.18, 0.00, "sigh"),      # a voice out of smoke, low and breathy
     "mirror_maid": ("chime",   (460, 560), 0.09, 0.02, 0.08, 0.05, "titter"),    # glassy and precise
+    "huntress":    ("reed",    (330, 400), 0.085, 0.02, 0.15, 0.10, "trill"),    # brisk, a hunting call in it
 }
 
 
