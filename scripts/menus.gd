@@ -162,6 +162,8 @@ func press(id: String) -> void:
 		"scale_down": main.set_window_scale(main.window_scale - 1)
 		"scale_up": main.set_window_scale(main.window_scale + 1)
 		"credits_next": credits_page = 1 - credits_page
+		"reset_save":
+			confirm("Reset your save? All wins, decks and stats are lost.", func(): main.reset_save())
 		_:
 			if id.begins_with("vol/"):
 				var p := id.split("/")
@@ -300,6 +302,8 @@ func _draw_settings(view: Rect2) -> void:
 		host.txt(Vector2(kx + 34, ky), str(k[1]), "label", host.MUTED)
 		ky += 12
 	_btn("back", Rect2(r.get_center().x - 50, r.end.y - 30, 100, BTN_H), "Back", true)
+	if title_menu():                     # (only from the title, not in the middle of a run)
+		_btn("reset_save", Rect2(r.position.x + 20, r.end.y - 30, 100, BTN_H), "Reset save")
 
 
 func _draw_credits(view: Rect2) -> void:

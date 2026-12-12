@@ -121,6 +121,17 @@ func new_run() -> void:
 	g._to_decks()
 
 
+# Settings > Reset save (Z, 12 Dec: "a debug to reset save so I can try out classic for the first time again"):
+# every win, deck, oath, stat and the left run are wiped; the old save stays one step back as glimmerjack.cfg.bak.
+func reset_save() -> void:
+	if host == null:
+		return
+	host.best = {}
+	saved_run = null
+	save_game()
+	get_tree().call_deferred("reload_current_scene")
+
+
 func quit_game() -> void:
 	if host.game != null:
 		host.game.save_market()
