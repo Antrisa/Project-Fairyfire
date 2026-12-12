@@ -19,6 +19,9 @@ const SONGS := {
 }
 # Songs that go round from a point past their start (an intro that plays once): seconds.
 const LOOP_FROM := {"gloaming_table_title": 18.03}
+# Songs whose jump back is heard: they fade all the way out at their end and fade back in from the loop point
+# (Z, 12 Dec: "title music loop was still a tad noticable maybe have it fade all the way out then fade in").
+const FADE_LOOP := ["gloaming_table_title"]
 
 var host = null                 # scripts/host.gd
 var on := true                  # M turns the music off and on (main.gd saves it)
@@ -57,8 +60,12 @@ func _process(delta: float) -> void:
 			# the opening's score is 40 s long and doesn't go round, but its title does (Z, 12 Dec: "the music cut
 			# out"): as it ends, the title's song comes in under it, from past its intro, and the score fades away
 			want = "gloaming_table_title"
-	if op_music != null and op_music.playing and want != "":
-		op_music.volume_db -= (30.0 / XFADE) * delta
+	if op_music != null and op_music.playing and op_music.stream != null and float(op_music.get_parent().time) > 20.75 \
+			and op_music.get_playback_position() >= op_music.stream.get_length() - XFADE:
+		op_music.volume_db -= (40.0 / XFADE) * delta     # the score fades all the way out before the theme comes in
+	if _song in FADE_LOOP and player.playing and player.stream != null \
+			and player.get_playback_position() >= player.stream.get_length() - FADE - 0.3:
+		_goal[_cur] = 0.0                # near its end: fade out; _on_finished brings it back in from the loop point
 	if want != _song:
 		_goal[_cur] = 0.0                # the old song fades out ...
 		if want != "":
@@ -71,7 +78,7 @@ func _process(delta: float) -> void:
 		_gain[i] = move_toward(float(_gain[i]), float(_goal[i]), rate * delta)
 		if p.playing:
 			p.volume_db = _level(_song if i == _cur else str(p.get_meta("song", ""))) + linear_to_db(maxf(float(_gain[i]), 0.0001))
-			if float(_gain[i]) <= 0.0 and float(_goal[i]) <= 0.0:
+			if float(_gain[i]) <= 0.0 and float(_goal[i]) <= 0.0 and (i != _cur or _song == ""):
 				p.stop()
 
 
@@ -95,6 +102,7 @@ func _start(song: String, from: float, _unused: float) -> void:
 func _on_finished(i: int) -> void:
 	if i == _cur and _song != "":
 		(_players[i] as AudioStreamPlayer).play(float(LOOP_FROM.get(_song, 0.0)))
+		_goal[i] = 1.0                   # (a FADE_LOOP song comes back in from silence)
 
 
 # The opening scene's score, while the title is up (null otherwise).
@@ -112,9 +120,7 @@ func _opening_music() -> AudioStreamPlayer:
 func _opening_ending(m: AudioStreamPlayer) -> bool:
 	if m == null or float(m.get_parent().time) <= 20.75:
 		return false
-	if not m.playing:
-		return true
-	return m.stream != null and m.get_playback_position() >= m.stream.get_length() - XFADE
+	return not m.playing               # (the theme comes in only once the score has faded out and ended)
 
 
 # Where the song is, in seconds, as heard; -1 when that song isn't playing.
