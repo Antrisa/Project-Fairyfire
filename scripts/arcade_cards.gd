@@ -169,6 +169,7 @@ const OATHS := [
 const HUNT_LEN := 8
 const HUNT_BOSSES := [3, 6]
 const HUNT_PURSE := {"": 9, "mid": 16, "final": 30}     # in low bets
+const HUNT_BET_GROWTH := 1.1    # and each Hunt table's bets this much higher (on top of the usual one low bet per table)
 const HUNT_GROWTH := 1.3        # each Hunt table's purse (not the final's) is this much deeper than the last
 const MID_BOSSES := ["huntress", "spinner", "bean_nighe", "glaistig"]   # two of them a run: tables 3 and 6
 # Faces for the new dealers until Z's art packs arrive: id -> the dealer whose art, voice and moves it borrows.
@@ -1354,6 +1355,8 @@ func _bets() -> Array:
 	var u: int = round_no * (2 if _trick("piper") else 1)
 	if dealer == "queen" or boss == "final":
 		u = (round_no + queen_games) * (2 if _trick("piper") else 1)   # the stakes rise every game at the final table
+	if _hunt_table():                    # the Hunt's stakes climb a little faster: 10% more per table, compounding (Z, 12 Dec)
+		u = ceili(u * pow(HUNT_BET_GROWTH, maxi(0, round_no - 1)))
 	if _hunt_game():
 		u *= 2
 	if house_broken and fp_depth > 0:
