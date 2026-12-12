@@ -170,6 +170,8 @@ DEALER_VOICES = {
     "changeling":  ("reed",    (250, 520), 0.08, 0.01, 0.35, 0.05, "giggle"),    # never the same voice twice
     "queen":       ("chime",   (540, 640), 0.10, 0.04, 0.10, 0.05, "giggle"),    # the final boss: sweet, bell-like, all smiles
     "shadow_queen": ("hum",    (85, 110), 0.12, 0.06, 0.22, 0.35, "cackle"),    # ... and what's under it
+    # the full version's dealers (12 Dec), as their packs arrive
+    "brollachan":  ("whisper", (130, 165), 0.11, 0.02, 0.18, 0.00, "sigh"),      # a voice out of smoke, low and breathy
 }
 
 
@@ -603,6 +605,8 @@ if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "items":
     allsnd = {}
     allsnd.update(spell_sounds()); allsnd.update(patron_sounds()); allsnd.update(spectacle_sounds())
     print("made:", [save(n, *allsnd[n]) for n in NEW_ITEMS])
+elif __name__ == "__main__" and len(sys.argv) > 2 and sys.argv[1] == "voice":
+    print("voice takes:", voices(sys.argv[2:]))       # python3 tools/dev/gloaming_sounds.py voice <dealer id> ...
 elif __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "queen":
     save("crack", crack(), 0.6)
     print("voice takes:", voices(["queen", "shadow_queen"]))
