@@ -2899,8 +2899,9 @@ func _to_decks() -> void:
 	deck_sel = last if DECKS.has(last) and _deck_open(last) else "fair"
 	oath_sel = mini(int(host.best.get("cards_oath_sel", 0)), _oath_open(deck_sel))
 	if _wins() > 0 and not host.best.has("cards_hunt_told"):
-		hunt_story = 0
-		hunt_story_t = clock
+		_story_open(HUNT_STORY, HUNT_STORY_FACES, "cards_hunt_told", "On to the Hunt")
+	elif _wins() == 0 and not host.best.has("cards_intro_told"):
+		_story_open(INTRO_STORY, INTRO_STORY_FACES, "cards_intro_told", "Let's play")
 	host.sfx("gt_shuffle", 1.0, -6.0)
 
 
@@ -2979,16 +2980,38 @@ func _hunt_toggle() -> void:
 # hunt you can leave the realm... maybe I'll join you").
 const HUNT_STORY := [
 	"You did it. The Gilded Queen is gone, and your name is yours again. But the realm doesn't let go that easily.",
-	"Now the Wild Hunt rides. You don't just sit out five games: you bankrupt every dealer, and whatever you lose refills her purse.",
-	"Bosses wait at tables three and six, and something far worse at table eight. Each oath you swear makes it harder.",
-	"Beat the Hunt, and the way out of the realm opens. You could leave this place for good...",
-	"...and maybe I'll join you.",
+	"Now the Wild Hunt rides. Bankrupt every dealer to move on, and whatever you lose refills her purse. Purses grow at every table.",
+	"Bosses wait at tables three and six, the worst at eight. The crystals along the top are your road: point at the blue one to see who's next.",
+	"Beat the Hunt and the way out of the realm opens. You could leave this place for good... and maybe I'll join you.",
 ]
-var hunt_story := -1
+# Sorrel's welcome on the very first visit to the deck screen (Z, 12 Dec: "for first time runs Sorrel should talk
+# you through the rules and objective, a little tutorial"). Her table tips (LESSONS) still teach the rest in play.
+const INTRO_STORY := [
+	"Welcome to the Gloaming, stranger. I'm Sorrel. I deal the first table, and I'll be gentle.",
+	"Queen Aurelith took your name when you wandered in. Without it, you can never leave the realm.",
+	"Ten dealers sit between you and her. At each table, last five games, or empty her purse sooner for a big prize.",
+	"Your fairy gold is your life: run out and it's over. Between tables, spend it at the market on patrons, spells and charms.",
+	"Beat the Queen and your name is yours again. Now pick a deck and sit with me. I'll show you the rest as we play.",
+]
+const INTRO_STORY_FACES := ["happy", "talking", "fidget", "talking", "happy"]
+var hunt_story := -1                 # the page of Sorrel's telling that's up (-1: none); which telling is story_lines
 var hunt_story_t := 0.0
+var story_lines: Array = []
+var story_faces: Array = []
+var story_key := ""
+var story_end := ""
+
+
+func _story_open(lines: Array, faces: Array, key: String, end: String) -> void:
+	story_lines = lines
+	story_faces = faces
+	story_key = key
+	story_end = end
+	hunt_story = 0
+	hunt_story_t = clock
 # (Z: "can she have expressions in the window") each line's face from her portrait sheet: it plays once, then she
 # talks a moment, then idles
-const HUNT_STORY_FACES := ["victory", "talking", "fidget", "talking", "happy"]
+const HUNT_STORY_FACES := ["victory", "talking", "fidget", "happy"]
 var sorrel_pic: Texture2D = null     # (kept: loading it each frame draws white)
 
 
@@ -2996,9 +3019,9 @@ func _hunt_story_next() -> void:
 	hunt_story += 1
 	hunt_story_t = clock
 	host.sfx("gt_flip", 1.1, -6.0)
-	if hunt_story >= HUNT_STORY.size():
+	if hunt_story >= story_lines.size():
 		hunt_story = -1
-		host.best["cards_hunt_told"] = 1
+		host.best[story_key] = 1
 
 
 func _draw_hunt_story(felt: Rect2) -> void:
@@ -3017,14 +3040,14 @@ func _draw_hunt_story(felt: Rect2) -> void:
 	cv.draw_rect(pr.grow(1), Color(host.GOLD, 0.7))
 	cv.draw_rect(pr, Color("#2a1f45"))
 	if pic != null:
-		var cell := _portrait_cell("sorrel", str(HUNT_STORY_FACES[hunt_story]), clock - hunt_story_t)
+		var cell := _portrait_cell("sorrel", str(story_faces[hunt_story]), clock - hunt_story_t)
 		cv.draw_texture_rect_region(pic, pr, Rect2(cell * 128, Vector2(128, 128)))
 	TableButtons._part(cv, Vector2(pr.get_center().x - 36, pr.end.y + 6), int(TableButtons.ORIGINS[72]), 0, 72, 20)
 	host.txt_c(pr.get_center().x, pr.end.y + 7, "Sorrel", "label", host.GOLD)
-	host.wrap(Vector2(r.position.x + 122, r.position.y + 16), r.size.x - 136, str(HUNT_STORY[hunt_story]), "label", host.IVORY, 13.0)
-	for i in HUNT_STORY.size():
+	host.wrap(Vector2(r.position.x + 122, r.position.y + 16), r.size.x - 136, str(story_lines[hunt_story]), "label", host.IVORY, 13.0)
+	for i in story_lines.size():
 		cv.draw_rect(Rect2(Vector2(r.position.x + 122 + i * 10, r.end.y - 16), Vector2(6, 2)), host.GOLD if i <= hunt_story else host.MUTED)
-	TableButtons.draw(host, clock, "hunt_story", Rect2(r.end.x - 112, r.end.y - 32, 100, 20), "Next" if hunt_story < HUNT_STORY.size() - 1 else "On to the Hunt", true)
+	TableButtons.draw(host, clock, "hunt_story", Rect2(r.end.x - 112, r.end.y - 32, 100, 20), "Next" if hunt_story < story_lines.size() - 1 else story_end, true)
 
 
 # Which cell of a dealer's portrait sheet (128 x 128, same rows and timing as her table sheet) to show, t seconds
