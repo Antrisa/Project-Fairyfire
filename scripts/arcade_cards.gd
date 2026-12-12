@@ -8983,7 +8983,12 @@ func _draw_over(felt: Rect2) -> void:
 	# the left: the crown or the purse, the word, what it means
 	var lx := felt.position.x + 112
 	var ly := felt.position.y + 108
-	cv.draw_colored_polygon(PackedVector2Array([Vector2(lx, ly - 90), Vector2(lx + 100, ly), Vector2(lx, ly + 90), Vector2(lx - 100, ly)]), Color(tone, 0.08 + 0.03 * sin(t * 2.0)))
+	# Z's Bankrupt UI pack (12 Dec): on a loss the moonlit frame behind the empty purse, the old diamond on a win
+	var moon_frame = null if won else _pack_part("bankrupt_frame")
+	if moon_frame != null:
+		cv.draw_texture(moon_frame, Vector2(lx - 110, ly - 97), Color(1, 1, 1, 0.93 + 0.07 * sin(t * 2.0)))
+	else:
+		cv.draw_colored_polygon(PackedVector2Array([Vector2(lx, ly - 90), Vector2(lx + 100, ly), Vector2(lx, ly + 90), Vector2(lx - 100, ly)]), Color(tone, 0.08 + 0.03 * sin(t * 2.0)))
 	var pic := _pack_part("crown" if won else "purse")
 	if pic != null:
 		cv.draw_texture(pic, Vector2(roundf(lx - 85), roundf(ly - 58 + h + (roundf(3.0 * sin(t * 2.0)) if won else 0.0))))
