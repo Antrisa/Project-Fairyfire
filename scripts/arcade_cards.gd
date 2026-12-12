@@ -2496,7 +2496,9 @@ func _draw_stage_table(felt: Rect2, stage: Dictionary, old: Texture2D) -> void:
 	if tt == null:
 		return
 	if tt.get_height() < 300:
-		var k := felt.size.x / 466.0
+		# stretched the same way as the background and the unmask frames (the felt is 456 x 319, the art 466 x 319):
+		# scaling it evenly put the rim 3 px higher, so the table hopped down when the unmask took over (Z, 12 Dec)
+		var k := Vector2(felt.size.x / 466.0, felt.size.y / 319.0)
 		host.canvas.draw_texture_rect(tt, Rect2(felt.position + Vector2(0, 124) * k, Vector2(466, 195) * k), false)
 	else:
 		host.canvas.draw_texture_rect(tt, felt, false)
