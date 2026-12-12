@@ -89,7 +89,8 @@ const PATRONS := {
 	"bowerbird": ["Bowerbird", "+1 charm slot.", 5, false],
 	# (Zachary, 10 Dec: "take echo bell without the downside, remove moon hare for now. add hunt horn". The Moon Hare's
 	# code, art and sound are kept for later: put its line back to bring it in.)
-	#"moonhare": ["Moon Hare", "Each win in a row adds x0.5 to your wins. A loss starts it over.", 7, false],
+	# (The full version, 12 Dec: the Moon Hare is back.)
+	"moonhare": ["Moon Hare", "Each win in a row adds x0.5 to your wins. A loss starts it over.", 7, false],
 	"echo": ["Echo Bell", "Copies the patron to its right.", 8, false],
 	# (Zachary, 10 Dec: "something like reflecting pool, rare card after beating the next dealer, sell or remove to
 	# duplicate another patron", like Balatro's Invisible Joker)
@@ -116,6 +117,20 @@ const DEALERS := {
 	"queen": ["Queen Aurelith", "She holds your name. Bankrupt her to win it back."],
 }
 const RUN_LEN := 10             # dealers in a run before the Queen
+
+# Oaths (the full version, 12 Dec): difficulty levels, one set per deck. Each oath keeps every rule before it, and
+# winning a run under an oath opens the next one for that deck. id: [name, the rule it adds]
+const OATHS := [
+	["No Oath", "The table as it always was."],
+	["Deeper Purses", "Every dealer's purse is a quarter deeper."],
+	["Dear Market", "Everything in the market costs 1 more."],
+	["Early Cut", "The cut card comes up at 18 cards, not 12."],
+	["Lean Start", "You start with 4 less gold."],
+	["Crowded Table", "One fewer patron seat."],
+	["Bitter Losses", "Lost games cost a quarter more."],
+	["Early Tricks", "Dealers borrow tricks from dealer 4 on, not 6."],
+	["The Queen's Due", "The Queen's purses are half again as deep."],
+]
 
 # The final table (10 Dec; Zachary: "a final boss, a lot of money, and there are no rounds, you just have to bankrupt
 # her to earn back your name"; "you had to fight your way up to her"; "very pretty and happy, but as you steal her
@@ -332,6 +347,8 @@ var dealers_met: Array = []
 var borrowed: Array = []        # tricks this dealer has borrowed from others (dealer 6 on)
 var crowned := false            # the tenth dealer: two borrowed tricks, a deeper purse
 var deck_id := "fair"           # the deck this run is played with (DECKS)
+var oath := 0                   # the run's oath (OATHS)
+var oath_sel := 0               # the one picked on the deck screen
 var queen_full := 0             # the Queen's purse when she sat down
 var queen_phase := 0            # 0 the Gilded Queen ... 3 the Shadow Queen
 var queen_games := 0            # games played against her
@@ -543,6 +560,7 @@ func _init(h) -> void:
 		saved = saved.duplicate(true)
 		for field in MARKET_FIELDS:
 			set(field, saved[field])
+		oath = int(saved.get("oath", 0))
 		gold_shown = gold
 		gold_hold = gold
 		scenes[dealer] = _texture("res://art/arcade/gloaming_%s.png" % dealer)
@@ -577,7 +595,7 @@ func hint() -> String:
 	if phase == "title":
 		return "CLICK, SPACE OR ENTER TO PLAY   ESC LEAVE"
 	if phase == "decks":
-		return "1-5 PICK A DECK   ENTER PLAY   ESC LEAVE"
+		return "1-5 PICK A DECK   ARROWS OATH   ENTER PLAY   ESC LEAVE"
 	return "H HIT   S END TURN   D DOUBLE   P SPLIT   1-5 SPELLS   ESC LEAVE"
 
 
@@ -589,7 +607,7 @@ func _fresh_run() -> void:
 	spells = ["flip", "peek"]
 	seals.clear()
 	dark.clear()
-	seats = START_SEATS
+	seats = START_SEATS - (1 if _oath(5) else 0)
 	max_spells = START_SPELLS
 	patrons.clear()
 	if deck_id == "unseelie":
@@ -599,7 +617,7 @@ func _fresh_run() -> void:
 	wagers.clear()
 	wager_on = ""
 	dealers_met.clear()
-	gold = START_GOLD - (4 if deck_id == "seelie" else 0)
+	gold = START_GOLD - (4 if deck_id == "seelie" else 0) - (4 if _oath(4) else 0)
 	round_no = 1
 	rounds_done = 0
 	new_best = false
@@ -862,7 +880,7 @@ func _begin_round() -> void:
 		dealers_met.append(dealer)
 		# later dealers borrow tricks: one from dealer 6, two for the tenth (Crowned) and in free play
 		var n := 0
-		if round_no >= 6:
+		if round_no >= (4 if _oath(7) else 6):
 			n = 1
 		if round_no >= RUN_LEN or house_broken:
 			n = 2 + (fp_depth / 2 if house_broken else 0)   # free play: one more borrowed trick every second dealer
@@ -877,6 +895,7 @@ func _begin_round() -> void:
 	dealer_stack = (QUEEN_PURSE if dealer == "queen" else (12 if crowned else 9)) * _bets()[0]
 	if deck_id == "hunt":
 		dealer_stack = int(dealer_stack * 1.5)
+	dealer_stack = _oath_purse(dealer_stack)
 	for k in _n("horn"):
 		dealer_stack = int(dealer_stack * 1.5)  # the Hunt Horn's price: every dealer's purse half again
 	queen_full = dealer_stack
@@ -1034,7 +1053,7 @@ func _bet(i: int) -> void:
 
 
 func _deal() -> void:
-	if pile.size() < CUT_AT or house.size() < CUT_AT:
+	if pile.size() < _cut_at() or house.size() < _cut_at():
 		_shuffle_shoe()
 		message = "The cut card: she reshuffles."
 	else:
@@ -1964,6 +1983,8 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			cost *= 2
 		if _shadow():
 			cost *= 2
+		if _oath(6):
+			cost = ceili(cost * 1.25)
 		if has("mouse"):
 			cost = maxi(1, ceili(cost * pow(0.9, _n("mouse"))))
 			_chimes(["mouse"], 0.2)
@@ -2153,11 +2174,14 @@ func _to_decks() -> void:
 	phase = "decks"
 	var last := str(host.best.get("cards_deck", "fair"))
 	deck_sel = last if DECKS.has(last) and _deck_open(last) else "fair"
+	oath_sel = mini(int(host.best.get("cards_oath_sel", 0)), _oath_open(deck_sel))
 	host.sfx("gt_shuffle", 1.0, -6.0)
 
 
 func _deck_go() -> void:
 	deck_id = deck_sel
+	oath = mini(oath_sel, _oath_open(deck_id))
+	host.best["cards_oath_sel"] = oath
 	host.best["cards_deck"] = deck_id
 	_fresh_run()                         # (Sorrel sits down and says hello)
 	host.sfx("gt_shuffle", 1.0, -2.0)
@@ -2175,7 +2199,43 @@ func _deck_pick(i: int) -> void:
 		_deck_go()                       # (a second click on the picked deck plays it)
 		return
 	deck_sel = str(ids[i])
+	oath_sel = mini(oath_sel, _oath_open(deck_sel))
 	host.sfx("gt_flip", 1.0, -6.0)
+
+
+# The highest oath won with a deck (-1: none yet), and the highest that's open to swear.
+func _oath_won(id: String) -> int:
+	return int(host.best.get("cards_oath_" + id, 0 if int(host.best.get("cards_won_" + id, 0)) > 0 else -1))
+
+
+func _oath_open(id: String) -> int:
+	return mini(OATHS.size() - 1, _oath_won(id) + 1)
+
+
+func _oath_step(d: int) -> void:
+	var to := clampi(oath_sel + d, 0, _oath_open(deck_sel))
+	if to == oath_sel:
+		host.sfx("deny")
+		return
+	oath_sel = to
+	host.sfx("gt_flip", 0.9 + 0.04 * to, -6.0)
+
+
+# Does this run's oath include rule k?
+func _oath(k: int) -> bool:
+	return oath >= k
+
+
+func _oath_purse(p: int) -> int:
+	if _oath(1):
+		p = ceili(p * 1.25)
+	if _oath(8) and dealer == "queen":
+		p = ceili(p * 1.5)
+	return p
+
+
+func _cut_at() -> int:
+	return 18 if _oath(3) else CUT_AT
 
 
 func _draw_title(area: Rect2) -> void:
@@ -3757,6 +3817,7 @@ func save_market() -> void:
 		var snapshot := {}
 		for field in MARKET_FIELDS:
 			snapshot[field] = get(field)
+		snapshot["oath"] = oath
 		host.best["glimmerjack_market"] = snapshot.duplicate(true)
 
 
@@ -3862,6 +3923,9 @@ func _stock() -> void:
 	if wagers.size() < MAX_WAGERS and not new_wagers.is_empty() and (wagers.is_empty() or rng.randf() < 0.5):
 		var w: String = str(new_wagers[_rand(new_wagers.size())])
 		shop_items[shop_items.size() - 1] = {"kind": "wager", "id": w, "price": int(WAGERS[w][3]), "sold": false}
+	if _oath(2):
+		for item in shop_items:
+			item["price"] = int(item["price"]) + 1
 
 
 func _can_buy(item: Dictionary) -> bool:
@@ -4043,7 +4107,7 @@ func _queen_shed() -> void:
 	sounds_due.append([0.45, "gt_crack", 0.6, -2.0])
 	sounds_due.append([SHIFT_SWAP + 0.3, "gt_laugh_shadow_queen", 0.9, -1.0])
 	_talk("crack3")
-	queen_full = QUEEN_PURSE * int(_bets()[0])
+	queen_full = _oath_purse(QUEEN_PURSE * int(_bets()[0]))
 	dealer_stack = queen_full
 	stack_shown = 0.0                    # (the bar refills before your eyes)
 	bar_ghost = 0.0
@@ -4087,6 +4151,7 @@ func _record_queen_win() -> void:
 	new_best = host.record(rounds_done)
 	host.best["cards_wins"] = _wins() + 1          # each win opens the next deck
 	host.best["cards_won_" + deck_id] = 1
+	host.best["cards_oath_" + deck_id] = maxi(_oath_won(deck_id), oath)   # opens the next oath for this deck
 	flirt_line = ""
 
 
@@ -5072,6 +5137,10 @@ func press(id: String) -> void:
 			_deck_pick(id.substr(5).to_int())
 		elif id == "deck_go":
 			_deck_go()
+		elif id == "oath_down":
+			_oath_step(-1)
+		elif id == "oath_up":
+			_oath_step(1)
 		elif id == "book":
 			phase = "book"
 			host.sfx("gt_pack_shake", 1.2, -8.0)
@@ -5315,6 +5384,9 @@ func key(code: int) -> void:
 			press("die/%d" % (code - KEY_1))
 		elif code == KEY_ENTER or code == KEY_SPACE:
 			_dice_confirm()
+		return
+	if phase == "decks" and code in [KEY_LEFT, KEY_RIGHT]:
+		_oath_step(-1 if code == KEY_LEFT else 1)
 		return
 	match code:
 		KEY_H: _hit()
@@ -6833,7 +6905,7 @@ func _draw_shoe(felt: Rect2) -> void:
 	cv.draw_texture_rect_region(SHOE_LEVELS, Rect2(s - Vector2(34, 22), Vector2(68, 44)), Rect2(0, lvl * 44, 68, 44))
 	# Only the player's pile counts toward the cut. Retain the full special-card breakdown on hover.
 	var num := "%d LEFT" % pile.size()
-	var ink: Color = host.RED if pile.size() < CUT_AT else host.SCREEN_TEXT
+	var ink: Color = host.RED if pile.size() < _cut_at() else host.SCREEN_TEXT
 	var kinds := _shoe_kinds(pile)
 	var w: float = host.width(num, "micro")
 	var show_kinds := w
@@ -6951,9 +7023,34 @@ func _draw_decks(felt: Rect2) -> void:
 			host.txt_c(r.get_center().x, r.end.y - 13, "WIN %d MORE" % need, "micro", host.MUTED)
 		elif picked:
 			host.txt_c(r.get_center().x, r.end.y - 13, "PICKED", "micro", Color("#f0cc60"))
+		elif _oath_won(id) > 0:
+			host.txt_c(r.get_center().x, r.end.y - 13, "OATH %d WON" % _oath_won(id), "micro", Color("#b995e8"))
 	host.wrap(Vector2(felt.position.x + 24, felt.position.y + 172), felt.size.x - 48, str(DECKS[show][0]) + ". " + str(DECKS[show][1]), "label", host.SCREEN_TEXT, 12.0)
 	TableButtons.draw(host, clock, "deck_go", Rect2(felt.get_center().x - 50, felt.position.y + 214, 100, 20), "New Game", true)
 	TableButtons.draw(host, clock, "book", Rect2(felt.end.x - 12 - 100, felt.position.y + 214, 100, 20), "Grimoire  %d/%d" % [_book_found(), _book_total()])
+	_draw_oath_pick(felt, show)
+
+
+# The oath under the decks: arrows either side, the rules it swears to below (each oath keeps every rule before it).
+func _draw_oath_pick(felt: Rect2, show: String) -> void:
+	var cv: CanvasItem = host.canvas
+	var top := _oath_open(show)
+	var k := mini(oath_sel, top)
+	var x := felt.position.x + 12
+	var y := felt.position.y + 214
+	var mine_ := show == deck_sel
+	TableButtons.draw(host, clock, "oath_down", Rect2(x, y, 20, 20), "<", false, k > 0 and mine_)
+	TableButtons.draw(host, clock, "oath_up", Rect2(x + 130, y, 20, 20), ">", false, k < top and mine_)
+	host.txt_c(x + 75, y + 4, "OATH %d" % k if k > 0 else "NO OATH", "label", host.GOLD if k > 0 else host.IVORY)
+	for i in OATHS.size() - 1:            # eight pips: sworn, open, and still locked
+		var c := Color("#f0cc60") if i < k else (Color("#6a5a8a") if i < top else Color(0.25, 0.22, 0.3))
+		cv.draw_rect(Rect2(Vector2(x + 27 + i * 12, y + 24), Vector2(8, 2)), c)
+	var line := ""
+	if k == 0:
+		line = "Win a run with this deck to open the first oath." if top == 0 else "Swear an oath for a harder table: the arrows, or < and >."
+	else:
+		line = "%s: %s" % [str(OATHS[k][0]).to_upper(), OATHS[k][1]] + ("  Plus oaths 1-%d." % (k - 1) if k > 2 else ("  Plus oath 1." if k == 2 else ""))
+	host.txt(Vector2(felt.position.x + 24, felt.position.y + 199), line, "micro", host.GOLD if k > 0 else host.MUTED)
 
 
 # The cracks in the Gilded Queen's face: gold seams, more of them as her purse falls, and bits gone. In the
@@ -7160,7 +7257,7 @@ func _draw_over(felt: Rect2) -> void:
 		var v := str(roundi(float(rows[i][1]) * k))
 		host.txt(Vector2(r.position.x + 14, y), str(rows[i][0]), "micro", Color("#b995e8"))
 		host.txt(Vector2(r.end.x - 14 - host.width(v, "label"), y - 2), v, "label", host.IVORY)
-	host.txt_c(r.get_center().x, r.position.y + 108, "A NEW BEST!" if new_best else "BEST  %d DEALERS" % int(host.best.get("cards", 0)), "micro", host.TEAL)
+	host.txt_c(r.get_center().x, r.position.y + 108, ("A NEW BEST!" if new_best else "BEST  %d DEALERS" % int(host.best.get("cards", 0))) + ("   OATH %d" % oath if oath > 0 else ""), "micro", host.TEAL)
 	cv.draw_rect(Rect2(r.position.x + 12, r.position.y + 122, r.size.x - 24, 1), Color(tone, 0.6))
 	# the most valuable patron: the one whose multipliers and adds brought in the most gold this run
 	var mvp := ""
