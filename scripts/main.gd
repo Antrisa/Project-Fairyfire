@@ -21,7 +21,7 @@ const RUN_KEY := "glimmerjack_market"     # where the game keeps a left run in t
 # The credits screen: [heading, lines]. (A first version: Z to check the wording and names.)
 const CREDITS := [            # (Z, 12 Dec: Zauberfest Studios; the AI use is disclosed on the store page, so one line here)
 	["presents", ["Glimmerjack: Fae Casino"]],
-	["Created by", ["Z"]],
+	["Created by", ["Zauberfest Studios"]],
 	["Made with", ["Godot Engine"]],
 	["", ["This game was programmed", "with help from AI."]],
 	["Also from Zauberfest Studios", ["Try our other game,", "Echo Landing, on PC!"]],
