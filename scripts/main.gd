@@ -53,6 +53,8 @@ const SOUNDS := ["gt_low_purse", "click", "deny", "hurt",
 	"gt_score", "gt_mult", "gt_drain", "gt_tension", "gt_heart", "gt_roll", "gt_pay_1", "gt_pay_2", "gt_pay_3", "gt_pay_4", "gt_ding",
 	# (12 Dec) Z's After Dark pack: cues for card breaks, pack seals, farewells, rares and tips
 	"gt_af_chip", "gt_af_fan", "gt_af_farewell", "gt_af_gilt", "gt_af_glass", "gt_af_patron", "gt_af_rare", "gt_af_smoke",
+	# (12 Dec) the full version's new spells, patrons and charms (tools/dev/gloaming_sounds.py full)
+	"gt_sp_hex", "gt_sp_fortune", "gt_sp_wane", "gt_pt_gancanagh", "gt_pt_salamander", "gt_pt_heron", "gt_pt_cusith", "gt_pt_bogle", "gt_pt_ghillie", "gt_pt_knocker", "gt_pt_hedgehog", "gt_pt_clurichaun", "gt_pt_wyrm", "gt_fx_crystal", "gt_fx_ember", "gt_fx_moon", "gt_fx_drops",
 	"gt_af_tip", "gt_af_wax"]
 
 var host                        # scripts/host.gd

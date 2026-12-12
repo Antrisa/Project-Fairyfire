@@ -587,6 +587,58 @@ def crack():
     return hall(x, 1.2, 0.3, 11)
 
 
+# The full version's new cards (12 Dec; Z: "work on 3", sounds for the new spells, patrons and charms), in the same
+# style. Run: python3 -I tools/dev/gloaming_sounds.py full
+def crackle(sec, n=40, seed=7):
+    r = np.random.default_rng(seed)
+    x = np.zeros(int(SR * sec))
+    for k in range(n):
+        pop = highpass(noise(0.006), 0.4) * np.exp(-600 * t_of(0.006))
+        place(x, pop, float(r.uniform(0, sec - 0.01)), float(r.uniform(0.2, 1.0)))
+    return x
+
+
+def full_sounds():
+    o = {}
+    # Hex: a falling minor chord into shadow, a dry rattle of a curse taking hold
+    o["sp_hex"] = mix(1.2, (glide_tone(hz(75), hz(63), 0.5, 3, 3.0), 0.0, 0.6), (glide_tone(hz(70), hz(58), 0.5, 3, 3.0), 0.04, 0.5),
+                      (crackle(0.3, 18, 11), 0.15, 0.5), (bell(hz(61), 0.8, 4.0), 0.35, 0.5))
+    # Fortune: a coin flipped spinning in the air, then a bright royal fanfare of bells
+    o["sp_fortune"] = mix(1.2, *[(clink(3000 + 200 * (k % 2), 0.05), 0.035 * k, 0.4) for k in range(8)],
+                          *[(bell(hz(m), 0.6, 5.0), 0.32 + 0.06 * k, 0.6) for k, m in enumerate([84, 88, 91, 96])])
+    # Wane: a note sagging down two steps, like a candle dimming
+    o["sp_wane"] = mix(1.1, (bell(hz(86), 0.5, 5.0), 0.0, 0.6), (glide_tone(hz(86), hz(82), 0.6, 2, 2.0), 0.08, 0.6),
+                       (swish(0.4, 0.3, 0.03, 0.6), 0.1, 1.0))
+    # Gancanagh: the love-talker's pennywhistle, a lilting little phrase
+    o["pt_gancanagh"] = run([84, 88, 86, 91], 0.08, lambda f: glide_tone(f * 0.98, f, 0.16, 2, 5.0) * np.sin(np.pi * t_of(0.16) / 0.16), 0.4)
+    # Salamander: a whoosh of flame and crackle
+    o["pt_salamander"] = mix(0.7, (swish(0.35, 0.05, 0.5, 0.9), 0.0, 1.0), (crackle(0.4, 25, 13), 0.05, 0.7), (bell(hz(79), 0.4, 6.0), 0.2, 0.4))
+    # Grey Heron: a hoarse low "fraank" and a little splash
+    o["pt_heron"] = mix(0.7, (buzz(190, 0.2, 70), 0.0, 0.8), (highpass(noise(0.15), 0.3) * np.exp(-25 * t_of(0.15)), 0.22, 0.5), (glide_tone(900, 1500, 0.06, 1, 30.0), 0.24, 0.5))
+    # Cu Sith: the fairy hound's deep bay, two notes
+    o["pt_cusith"] = mix(0.9, (glide_tone(hz(50), hz(53), 0.3, 5, 2.5) * np.sin(np.pi * t_of(0.3) / 0.3), 0.0, 0.9),
+                         (glide_tone(hz(53), hz(48), 0.4, 5, 2.0) * np.sin(np.pi * t_of(0.4) / 0.4), 0.3, 0.8))
+    # Bogle: a goofy boing (a near miss turned harmless)
+    o["pt_bogle"] = mix(0.6, (glide_tone(180, 420, 0.25, 3, 4.0) * (1 + 0.5 * np.sin(2 * np.pi * 18 * t_of(0.25))), 0.0, 0.8), (wood(400, 0.1), 0.0, 0.5))
+    # Ghillie Dhu: a rustle of leaves, a low reed note
+    o["pt_ghillie"] = mix(0.7, (flutter(0.3, 30, 0.6), 0.0, 0.6), (swish(0.3, 0.2, 0.5, 0.6), 0.05, 1.0), (pluck(hz(67), 0.4), 0.2, 0.6))
+    # Knocker: a miner's tap-tap-tap on stone, and a nugget's ring
+    o["pt_knocker"] = mix(0.7, *[(wood(1200, 0.05), 0.08 * k, 0.8) for k in range(3)], (clink(3300, 0.12), 0.27, 0.6))
+    # Hedgehog: a quick snuffle and a pop of a pack
+    o["pt_hedgehog"] = mix(0.6, *[(lowpass(noise(0.04), 0.3) * np.sin(np.pi * t_of(0.04) / 0.04), 0.06 * k, 0.8) for k in range(3)], (pluck(hz(88), 0.3), 0.22, 0.5))
+    # Clurichaun: a bottle's clink and a hiccup
+    o["pt_clurichaun"] = mix(0.7, (clink(2400, 0.12), 0.0, 0.7), (clink(2550, 0.1), 0.06, 0.5), (glide_tone(500, 900, 0.08, 2, 10.0), 0.25, 0.7))
+    # Wyrm: a deep rumble and a coin hoard sliding
+    o["pt_wyrm"] = mix(0.9, (lowpass(noise(0.5), 0.02) * np.sin(np.pi * t_of(0.5) / 0.5) * 4, 0.0, 0.9), (glide_tone(55, 45, 0.5, 6, 2.0), 0.0, 0.7),
+                       *[(clink(2600 + 250 * k, 0.08), 0.25 + 0.03 * k, 0.3) for k in range(5)])
+    # the new charms as they go off on a card: a crystal's glass ping, an ember's flare, the moonstone, the rainbow drops
+    o["fx_crystal"] = mix(0.8, (clink(5200, 0.15), 0.0, 0.7), (bell(hz(100), 0.6, 4.0), 0.0, 0.6), (bell(hz(107), 0.6, 4.0), 0.05, 0.4))
+    o["fx_ember"] = mix(0.8, (swish(0.25, 0.05, 0.4, 0.8), 0.0, 1.0), (crackle(0.3, 14, 17), 0.05, 0.7), (bell(hz(84), 0.4, 6.0), 0.15, 0.4))
+    o["fx_moon"] = mix(1.0, (bell(hz(79), 0.9, 3.0), 0.0, 0.5), (bell(hz(86), 0.9, 3.0), 0.12, 0.45), (shimmer(0.4, 86, 98, 8, 91), 0.1, 0.3))
+    o["fx_drops"] = mix(1.1, *[(bell(hz(m), 0.5, 6.0), 0.05 * k, 0.55) for k, m in enumerate([84, 86, 88, 91, 93, 96, 98])], (glide_tone(900, 1400, 0.08, 1, 30.0), 0.0, 0.4))
+    return {k: (hall(v, 1.0, 0.25), 0.5) for k, v in o.items()}
+
+
 NEW_ITEMS = ["pack_shake", "pack_burst", "fx_gilt", "fx_clover", "fx_bloom", "fx_silver", "fx_charm"]
 
 
@@ -614,6 +666,8 @@ if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "items":
     allsnd = {}
     allsnd.update(spell_sounds()); allsnd.update(patron_sounds()); allsnd.update(spectacle_sounds())
     print("made:", [save(n, *allsnd[n]) for n in NEW_ITEMS])
+elif __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "full":
+    print("made:", [save(n, *v) for n, v in full_sounds().items()])
 elif __name__ == "__main__" and len(sys.argv) > 2 and sys.argv[1] == "voice":
     print("voice takes:", voices(sys.argv[2:]))       # python3 tools/dev/gloaming_sounds.py voice <dealer id> ...
 elif __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "queen":

@@ -2744,7 +2744,7 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			if bool(c.get("crystal", false)):    # Crystal Dew: x2, and 1 in 4 it shatters out of your deck
 				base *= 2
 				var gone := rng.randf() < 0.25
-				_tally_add({"wait": 0.5, "do": "mult", "card": int(c["id"]), "at": spots[k], "text": "CRYSTAL x2" + (", SHATTERS" if gone else ""), "sum": base, "patron": ""})
+				_tally_add({"wait": 0.5, "do": "mult", "card": int(c["id"]), "at": spots[k], "text": "CRYSTAL x2" + (", SHATTERS" if gone else ""), "sum": base, "patron": "", "fx": "crystal"})
 				if gone:
 					c["crystal"] = false
 					for j in deck.size():
@@ -2824,7 +2824,7 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 				if tw != null:
 					tw["ember"] = c["ember"]
 				_tally_add({"wait": 0.4, "do": "mult", "card": int(c["id"]), "at": spots[k], "text": "EMBER x1.5" if int(c["ember"]) > 0 else "EMBER x1.5, OUT",
-					"sum": base + bonus, "patron": ""})
+					"sum": base + bonus, "patron": "", "fx": "ember"})
 		for k in mine.size():
 			var c: Dictionary = mine[k]
 			if not bool(c.get("clover", false)):
@@ -3929,7 +3929,7 @@ func _seat_rect(i: int) -> Rect2:
 
 # A card effect going off (Zachary, 10 Dec: "we need animations and sounds for card effects"): its own sound, and a
 # burst in its own colour and shape off the card.
-const CARD_FX := {"gilt": "#ffd75a", "clover": "#5fd06a", "bloom": "#ff8ac8", "silver": "#d8e4f8", "charm": "#7fd6b4"}
+const CARD_FX := {"gilt": "#ffd75a", "clover": "#5fd06a", "bloom": "#ff8ac8", "silver": "#d8e4f8", "charm": "#7fd6b4", "crystal": "#a8e4ff", "ember": "#ff9a50"}
 
 
 func _card_fx(kind: String, at: Vector2) -> void:
@@ -4596,7 +4596,7 @@ func _cast(id: String) -> void:
 			host.sfx("gt_shatter")
 	elif str(seals.get(id, "")) == "moon" and rng.randf() < 1.0 / 3.0:
 		message = "The moonstone glows: %s costs nothing." % SPELLS[id][0]
-		host.sfx("gt_sparkle", 1.3, -6.0)
+		host.sfx("gt_fx_moon", 1.0, -4.0)
 	else:
 		charges[id] = int(charges[id]) - 1
 	_bust_check()
@@ -4968,7 +4968,7 @@ func _rainbow_drops() -> void:
 	prism[keep] = int(prism.get(keep, 0)) + 1
 	seat_pop[keep] = clock
 	message = "Rainbow drops: your %s shines (x1.5 on wins)%s." % [PATRONS[keep][0], "; %d other patron%s gone" % [lost, "" if lost == 1 else "s"] if lost > 0 else ""]
-	host.sfx("gt_glamour", 1.3, -3.0)
+	host.sfx("gt_fx_drops", 1.0, -3.0)
 	if lost > 0:
 		host.sfx("gt_shatter", 0.9, -4.0)
 
