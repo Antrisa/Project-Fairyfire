@@ -67,7 +67,7 @@ const PATRONS := {
 	"owl": ["Winter Owl", "Once a game, if the dealer would beat you holding a Winter card, the Owl snatches it and she draws again. 1 in 2 the Owl flies off after.", 6, false],
 	# (Zachary, 11 Dec: "move autumn fox and winter owl and summer bee to a different new patron, and like spring hare
 	# make them do something special with their card suit". Their old powers went to these three; names are Claude's.)
-	"cat": ["Cat Sith", "Ties count as wins.", 7, false],
+	"cat": ["Cat Sith", "Ties have a 1 in 2 chance to count as wins.", 7, false],   # (Z, 12 Dec: was every tie)
 	"brownie": ["Brownie", "Your first lost game each round costs nothing.", 6, false],
 	"harper": ["The Harper", "Every twenty-one on the deal adds x0.5 to all your wins for the rest of the run.", 6, false],
 	"moth": ["Moth", "You bust one higher: over 22, not 21.", 8, false],
@@ -1965,11 +1965,18 @@ func _outcome() -> Array:
 		return ["win", toad + "%d beats %d." % [me, them], false]
 	if me < them:
 		return ["lose", toad + "%d loses to %d." % [me, them], false]
-	if has("cat"):
+	if has("cat") and _cat_tie():
 		return ["win", toad + "%d all. The Cat takes ties." % me, false]
+	if has("cat"):
+		return ["push", toad + "%d all. The Cat yawns: a push." % me, false]
 	if hag_took == "cat":
 		return ["lose", toad + "%d all. The Hag has your Cat: ties are hers." % me, false]
 	return ["push", toad + "%d all: a push." % me, false]
+
+
+# The Cat Sith takes a tie half the time (Z, 12 Dec: "1-2 chance a tie counts as win"); each Cat is another chance.
+func _cat_tie() -> bool:
+	return rng.randf() < 1.0 - pow(0.5, _n("cat"))
 
 
 # Insurance is offered when an ace is face up on the dealer's side, you don't hold twenty-one yourself, and you can
@@ -2012,7 +2019,7 @@ func _naturals(note: String) -> void:
 		hidden = false
 		flip_at = clock
 		if me21 and they21:
-			_settle("win" if has("cat") else "push", "Both of you have twenty-one.")
+			_settle("win" if has("cat") and _cat_tie() else "push", "Both of you have twenty-one.")
 		elif me21:
 			_settle("win", "Twenty-one on the deal!", true)
 		else:
