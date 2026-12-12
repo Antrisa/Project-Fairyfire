@@ -180,6 +180,7 @@ DEALER_VOICES = {
     "cailleach":   ("hum",     (140, 175), 0.12, 0.02, 0.06, 0.30, "cackle"),    # old and cold, breath like wind
     "morrigan":    ("reed",    (230, 280), 0.10, 0.04, 0.12, 0.15, "cackle"),    # a war-queen's voice, crow-rough
     "erl_queen":   ("chime",   (300, 360), 0.105, 0.03, 0.10, 0.20, "titter"),   # cool and clear, a horn-call in the distance
+    "moth_empress": ("whisper", (250, 300), 0.10, 0.03, 0.10, 0.05, "sigh"),     # soft and warm as lamplight, powdery
 }
 
 

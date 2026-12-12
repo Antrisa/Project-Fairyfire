@@ -142,6 +142,7 @@ const DEALERS := {
 	"cailleach": ["The Cailleach", "Your first card freezes: it comes back as your first card every game at her table."],
 	"morrigan": ["The Morrigan", "The battle crow. Once a game, when you would beat her, she takes one more card."],
 	"erl_queen": ["The Erl-Queen", "The lady of the Wild Hunt. She rides with three borrowed tricks."],
+	"moth_empress": ["The Moth Empress", "She burns brightest last. She plays with three borrowed tricks."],
 	# the final boss (the final table, below): not one of the run's ten
 	"queen": ["Queen Aurelith", "She holds your name. Bankrupt her to win it back."],
 }
@@ -206,7 +207,7 @@ const HOUSE_KINDS := {
 # id: [name, the dealer whose art, voice and lines she uses, what it does (shown on its tile), the tricks it borrows]
 const FINAL_BOSSES := {
 	"erlking": ["The Erl-Queen", "erl_queen", "The lady of the Wild Hunt. Stakes rise every game, and what you lose feeds her purse.", ["coin_hag", "piper", "spider"]],
-	"moth_empress": ["The Moth Empress", "moth_queen", "She burns brightest last. Stakes rise every game, and what you lose feeds her purse.", ["glamourer", "puck", "thorn_queen"]],
+	"moth_empress": ["The Moth Empress", "moth_empress", "She burns brightest last. Stakes rise every game, and what you lose feeds her purse.", ["glamourer", "puck", "thorn_queen"]],
 	# (Z's pick, 12 Dec) her own dealer entry, so her freeze is her trick; she wears the Hag's face for now
 	"cailleach": ["The Cailleach", "cailleach", "The winter hag. Your first card freezes and comes back every game. Stakes rise every game, and what you lose feeds her purse.", ["moth_queen", "brollachan"]],
 	# (Z, 12 Dec: "more powerful than the other bosses, so it's just unlucky if she's the one you have to fight ...
@@ -341,6 +342,9 @@ const TALK := {
 	"erl_queen": {"sit": ["The Hunt rides tonight, and you are the quarry.", "Listen. Hoofbeats, under the moon."],
 		"lose": ["The quarry bites. How rare.", "Ride on. The night is long."], "win": ["Run all you like. The Hunt always ends.", "Caught."],
 		"out": ["The Hunt... turns away. Go, before it turns back."]},
+	"moth_empress": {"sit": ["Every light draws something in. Tonight it drew you.", "Come closer to the flame, little moth."],
+		"lose": ["A singed wing. It will mend.", "You flicker brighter than I thought."], "win": ["Burned up, like all the rest.", "Too close to the lantern."],
+		"out": ["The light... goes out. Fly free, then."]},
 	"cailleach": {"sit": ["Winter is long, and I am older than it.", "Your first card is mine now. Keep it. Forever."],
 		"lose": ["A thaw. It won't last.", "The ice cracks, a little."], "win": ["The cold takes everything in the end.", "Frozen fast."],
 		"out": ["Spring. At last. Go on, then."]},
@@ -1988,7 +1992,7 @@ func _talk(what: String) -> void:
 # they talk. Their laugh, gasp and "hmph" are gt_laugh_<dealer>, gt_gasp_<dealer> and gt_hmph_<dealer>.
 const SYLLABLE := {"sorrel": 0.075, "thorn_queen": 0.095, "winter_king": 0.125, "glamourer": 0.095, "puck": 0.06,
 	"moth_queen": 0.1, "piper": 0.08, "spider": 0.085, "coin_hag": 0.09, "changeling": 0.075, "queen": 0.085, "shadow_queen": 0.115,
-	"brollachan": 0.11, "mirror_maid": 0.09, "huntress": 0.085, "spinner": 0.1, "bean_nighe": 0.115, "glaistig": 0.085, "cailleach": 0.12, "morrigan": 0.1, "erl_queen": 0.105}
+	"brollachan": 0.11, "mirror_maid": 0.09, "huntress": 0.085, "spinner": 0.1, "bean_nighe": 0.115, "glaistig": 0.085, "cailleach": 0.12, "morrigan": 0.1, "erl_queen": 0.105, "moth_empress": 0.1}
 
 
 # A line said aloud: a syllable for every few letters, with a lilt, rising at a question and bright at a "!".
@@ -2133,6 +2137,7 @@ const REACT := {
 	"cailleach": {"lose": ["", "", "hmph"], "win": ["", "happy", "laugh"], "big": ["shrug", "sad", "hmph"]},  # old as winter, hard to move
 	"morrigan": {"lose": ["", "", "hmph"], "win": ["laugh", "laugh", "laugh"], "big": ["shrug", "gasp", "hmph"]},  # war is her joy; a loss barely lands
 	"erl_queen": {"lose": ["", "", "hmph"], "win": ["", "happy", "laugh"], "big": ["cover", "gasp", "hmph"]},  # cool and regal at the head of the Hunt
+	"moth_empress": {"lose": ["cover", "sad", "hmph"], "win": ["", "happy", "laugh"]},  # all glow and grace, until the flame gutters
 	"queen": {"bust": ["laugh", "laugh", "laugh"], "lose": ["", "happy", "laugh"], "win": ["", "happy", "hmph"]},   # all smiles, even losing
 	"shadow_queen": {"bust": ["laugh", "laugh", "laugh"], "win": ["cover", "sad", "hmph"], "big": ["cover", "gasp", "gasp"]},
 }
@@ -2160,6 +2165,7 @@ const MOTION := {
 	"cailleach": [0.7, 1.0, 0.0, "", 0.0],                # still as frost
 	"morrigan": [1.1, 1.0, 1.0, "laugh", 13.0],           # a queen of battle, at her ease
 	"erl_queen": [0.9, 1.0, 1.0, "shrug", 14.0],          # cold and stately, the riders behind her
+	"moth_empress": [1.0, 2.0, 0.0, "laugh", 15.0],       # hovers like her moths
 }
 
 
@@ -5521,9 +5527,9 @@ func _draw_critter(f: Dictionary) -> void:
 # and little events behind the dealer. Motes: art/arcade/flourish/motes.png, 16 x 16 pairs, one pair per dealer in
 # AF_CAST order, then leaves (12), birds (13) and shards (14). Dealers after the pack (the Brollachan on) borrow the
 # Shadow Queen's motes (11) until the sheet has their own.
-const AF_CAST := ["sorrel", "winter_king", "glamourer", "puck", "moth_queen", "piper", "spider", "coin_hag", "changeling", "thorn_queen", "queen", "shadow_queen", "brollachan", "mirror_maid", "huntress", "spinner", "bean_nighe", "glaistig", "cailleach", "morrigan", "erl_queen"]
-const AF_MOTE_OF := {12: 11, 13: 2, 14: 12, 15: 6, 16: 14, 17: 0, 18: 1, 19: 13, 20: 11}   # the Brollachan has the Shadow Queen's motes, the Mirror Maid the Glamourer's, the Huntress leaves, Habetrot the Weaver's threads, the Bean Nighe water drops (14), the Glaistig heather (Sorrel's flowers), the Cailleach snow, the Morrigan crows, the Erl-Queen moons (as on her wings)
-const AF_TONES := ["#ffc2df", "#a1e7ff", "#ff8fd0", "#f0a050", "#ffdfa7", "#f0cc60", "#b995e8", "#d8aa3f", "#7fd6b4", "#ff7280", "#f0cc60", "#cb84ff", "#cc65ec", "#c8e0f0", "#9fd070", "#f0b8a0", "#9cc8dc", "#e0a0d8", "#dceeff", "#d04050", "#7fe0d0"]
+const AF_CAST := ["sorrel", "winter_king", "glamourer", "puck", "moth_queen", "piper", "spider", "coin_hag", "changeling", "thorn_queen", "queen", "shadow_queen", "brollachan", "mirror_maid", "huntress", "spinner", "bean_nighe", "glaistig", "cailleach", "morrigan", "erl_queen", "moth_empress"]
+const AF_MOTE_OF := {12: 11, 13: 2, 14: 12, 15: 6, 16: 14, 17: 0, 18: 1, 19: 13, 20: 11, 21: 4}   # the Brollachan has the Shadow Queen's motes, the Mirror Maid the Glamourer's, the Huntress leaves, Habetrot the Weaver's threads, the Bean Nighe water drops (14), the Glaistig heather (Sorrel's flowers), the Cailleach snow, the Morrigan crows, the Erl-Queen moons (as on her wings), the Moth Empress moths
+const AF_TONES := ["#ffc2df", "#a1e7ff", "#ff8fd0", "#f0a050", "#ffdfa7", "#f0cc60", "#b995e8", "#d8aa3f", "#7fd6b4", "#ff7280", "#f0cc60", "#cb84ff", "#cc65ec", "#c8e0f0", "#9fd070", "#f0b8a0", "#9cc8dc", "#e0a0d8", "#dceeff", "#d04050", "#7fe0d0", "#ffb060"]
 var af_at := -10.0              # when the last farewell or entrance began
 var af_k := 0
 var af_kind := ""               # "farewell" or "encounter"
@@ -5638,6 +5644,7 @@ func _draw_af_farewell(felt: Rect2) -> void:
 				p += Vector2(side * (60 + 40 * sin(i * 3)) * a, -150 * a + 14 * sin(i + 10 * a))
 				ang = side * 0.25
 			20: p += Vector2(side * 240 * a, 30 * a - 25 * sin(a * PI) + 8 * sin(i * 4 + 18 * a))   # the Erl-Queen: the Hunt riding off in an arc
+			21: p = p.lerp(Vector2(c.x, felt.position.y + 20), a) + Vector2.from_angle(i + 8 * a) * 40 * r   # the Moth Empress: moths spiralling up to the light
 		if not felt.grow(-2).has_point(p):
 			continue
 		if i % 3:
