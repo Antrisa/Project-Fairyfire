@@ -8085,6 +8085,8 @@ func _draw_oath_pick(felt: Rect2, show: String) -> void:
 	# (Z, 12 Dec: match the other buttons) 32 wide, so they get the table buttons' own frame, not the plain one
 	TableButtons.draw(host, clock, "oath_down", Rect2(x, y, 32, 20), "<", false, k > 0 and mine_)
 	TableButtons.draw(host, clock, "oath_up", Rect2(x + 120, y, 32, 20), ">", false, k < top and mine_)
+	# (Z: "how about where it says oath") the name sits on a plate cut from the same button art, not clickable
+	TableButtons._part(cv, Vector2(x + 40, y), int(TableButtons.ORIGINS[72]), 0, 72, 20)
 	host.txt_c(x + 76, y + 4, "OATH %d" % k if k > 0 else "CLASSIC", "label", host.GOLD if k > 0 else host.IVORY)
 	for i in OATHS.size() - 1:            # the pips: sworn, open, and still locked
 		var c := Color("#f0cc60") if i < k else (Color("#6a5a8a") if i < top else Color(0.25, 0.22, 0.3))
