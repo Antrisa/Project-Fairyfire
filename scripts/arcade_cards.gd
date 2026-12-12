@@ -47,7 +47,7 @@ const SPELLS := {
 	"ward": ["Ward", "If you lose this game, it costs nothing.", "#f0cc60"],
 	"trim": ["Trim", "Throw away your last card.", "#e0607a"],
 	"tithe": ["Tithe", "If you win this game, 3 gold more.", "#d8aa3f"],
-	"glimpse": ["Glimpse", "Turn the dealer's hidden card face up.", "#c0ffb8"],
+	"glimpse": ["Glimpse", "Turn the dealer's hidden card face up. With Firefly: see two cards, one is her next draw.", "#c0ffb8"],
 	# 10 Dec, the second batch (Zachary: "a mix of all three"). Claude's picks.
 	"swap": ["Switch", "Trade your last card for the dealer's face-up card.", "#5ad0d0"],
 	"hush": ["Hush", "The dealer can take only one more card this game.", "#8a9cc0"],
@@ -580,6 +580,10 @@ var armed := -1                 # the slot whose charm is waiting for you to pic
 var peeked := false
 var tithed := false
 var glimpsed := false
+# Glimpse with Firefly (Z, 12 Dec: Firefly already shows her hidden card, so Glimpse shows "2 choices for the third
+# card"): two cards in random order, one of them her next draw. Shown until she draws it or the hand ends.
+var foresight: Array = []
+var foresight_id := -1
 var owl_used := false
 var puck_used := false
 var washed := false             # the Bean Nighe has washed this game's face card
@@ -1369,6 +1373,8 @@ func _deal() -> void:
 	peeked = false
 	tithed = false
 	glimpsed = false
+	foresight = []
+	foresight_id = -1
 	puck_used = false
 	washed = false
 	morr_used = false
@@ -4008,9 +4014,27 @@ func _cast(id: String) -> void:
 				return
 			tithed = true
 		"glimpse":
-			if glimpsed or theirs.size() < 2:
-				return
-			glimpsed = true
+			if has("firefly"):
+				# her hidden card is already face up: see two cards instead, one of them her next draw
+				if glimpsed or house.is_empty():
+					return
+				glimpsed = true
+				var real: Dictionary = house[house.size() - 1]
+				var decoy: Dictionary = {}
+				for k in 12:                     # another card of her deck with a different rank, if there is one
+					var c: Dictionary = house[_rand(house.size())]
+					if int(c["rank"]) != int(real["rank"]) or bool(c["star"]) != bool(real["star"]):
+						decoy = c
+						break
+				if decoy.is_empty():
+					decoy = _card(1 + (int(real["rank"]) + 4 + _rand(7)) % 13, _rand(4), false, false)
+				foresight_id = int(real["id"])
+				foresight = [real, decoy] if _rand(2) == 0 else [decoy, real]
+				message = "Glimpse: one of these two is her next card."
+			else:
+				if glimpsed or theirs.size() < 2:
+					return
+				glimpsed = true
 		"swap":
 			if theirs.is_empty():
 				return
@@ -7291,6 +7315,7 @@ func _draw_side(p: Rect2) -> void:
 # Peek's next card, in a little window of its own on the table, right of the cards (10 Dec, Zachary: it sat in the
 # side panel and covered the spells' descriptions).
 func _draw_peek(felt: Rect2) -> void:
+	_draw_foresight(felt)
 	if not peeked or pile.is_empty():
 		return
 	if not phase in ["bet", "deal", "insure", "turn", "dealer", "result"]:
@@ -7300,6 +7325,20 @@ func _draw_peek(felt: Rect2) -> void:
 	host.canvas.draw_rect(Rect2(w.position + Vector2(1, 1), Vector2(w.size.x - 2, 11)), Color("#8fd0ff", 0.22))
 	host.txt_c(w.get_center().x, w.position.y + 2, "NEXT", "micro", host.TEAL)
 	_draw_card(pile[pile.size() - 1], Vector2(w.position.x + 9, w.position.y + 17))
+
+
+# Glimpse with Firefly: her next card is one of these two, until she draws.
+func _draw_foresight(felt: Rect2) -> void:
+	if foresight.is_empty() or not phase in ["turn", "dealer"]:
+		return
+	if house.is_empty() or int(house[house.size() - 1]["id"]) != foresight_id:
+		return                           # she has drawn it (or the deck moved on)
+	var w := Rect2(felt.position.x + 12, felt.position.y + 66, 84, 66)
+	host.panel(w)
+	host.canvas.draw_rect(Rect2(w.position + Vector2(1, 1), Vector2(w.size.x - 2, 11)), Color("#c0ffb8", 0.22))
+	host.txt_c(w.get_center().x, w.position.y + 2, "HER NEXT?", "micro", host.TEAL)
+	for i in 2:
+		_draw_card(foresight[i], Vector2(w.position.x + 9 + i * 36, w.position.y + 17))
 
 
 # The trash (10 Dec; Zachary: "like balatro you should be able to remove paterons or spells whenever so we need a
