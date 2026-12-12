@@ -7226,8 +7226,7 @@ func draw(area: Rect2) -> void:
 		var bet := "BET %d%s%s%s" % [stake, "  WARD" if warded else "", "  TITHE" if tithed else "",
 			("  +" + str(WAGERS[wager_on][0]).to_upper()) if wager_paid > 0 else ""]
 		_tag(Vector2(px - 12 - host.width(bet, "micro"), py + 14), bet, host.SCREEN_TEXT)
-	# the other hands of a split, off to the right: those already played, then those waiting their turn (smaller
-	# when there are several, so four hands still fit)
+	# the other hands of a split, off to the right: those already played, then those waiting their turn
 	var others: Array = []
 	for i in split_done.size():
 		var ct: int = total(split_done[i]["cards"], _limit(split_done[i]["cards"]))
@@ -7242,19 +7241,19 @@ func draw(area: Rect2) -> void:
 			tip = _card_tip((mine if hid[5] == "m" else theirs)[hid.substr(6).to_int()])
 		elif hid == str(host.hover) and hid.begins_with("hand/") and _card_tip(mine[hid.substr(5).to_int()]) != "":
 			tip = _card_tip(mine[hid.substr(5).to_int()])
-	var sc := 1.0 if others.size() <= 1 else 0.7
+	# Keep every inactive hand compact so its label clears the message strip.
+	var sc := 0.7
 	for o in others:
 		var cards: Array = o[0]
 		if cards == mine:
 			continue
 		for i in cards.size():
 			var at := Vector2(ox + i * 20 * sc, py + (42.0 * (1.0 - sc)))
-			if sc < 1.0:
-				host.canvas.draw_set_transform(at, 0.0, Vector2(sc, sc))
-				_draw_card(cards[i], Vector2.ZERO, false)
-				host.canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			else:
-				_draw_card(cards[i], at + _pop(cards[i]), false)
+			if others.size() == 1:
+				at += _pop(cards[i])
+			host.canvas.draw_set_transform(at, 0.0, Vector2(sc, sc))
+			_draw_card(cards[i], Vector2.ZERO, false)
+			host.canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		_tag(Vector2(ox, py - 13 + (42.0 * (1.0 - sc))), str(o[1]), host.RED if bool(o[2]) else host.SCREEN_TEXT)
 		ox += maxf((30.0 + 20.0 * (cards.size() - 1)) * sc, host.width(str(o[1]), "micro") + 8.0) + 8.0
 	var by := felt.end.y - 30
