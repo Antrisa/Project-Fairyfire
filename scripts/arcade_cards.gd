@@ -136,8 +136,11 @@ const DEALERS := {
 	# the Hunt's mini bosses (tables 3 and 6)
 	"huntress": ["The Huntress", "Every third game is the Hunt: the bets are doubled. Her hound cards bite when she wins."],
 	"spinner": ["Habetrot the Spinner", "Each game she spins away one of your patrons and one of your spells, for that game only. Some spells she can cast herself."],
-	# a final boss
+	"bean_nighe": ["The Bean Nighe", "The washer at the ford. The first face card you draw each game is washed into a shadow."],
+	"glaistig": ["The Glaistig", "Every hit past your second card raises the bet by the low bet."],
+	# final bosses
 	"cailleach": ["The Cailleach", "Your first card freezes: it comes back as your first card every game at her table."],
+	"morrigan": ["The Morrigan", "The battle crow. Once a game, when you would beat her, she takes one more card."],
 	# the final boss (the final table, below): not one of the run's ten
 	"queen": ["Queen Aurelith", "She holds your name. Bankrupt her to win it back."],
 }
@@ -150,7 +153,7 @@ const OATHS := [
 	["The Hunt", "Bankrupt every dealer. Bosses at tables 3 and 6, a final boss at 8."],
 	["Deeper Purses", "Every dealer's purse is a quarter deeper."],
 	# (Z's sheet, 12 Dec: Early Cut and Lean Start dropped; Dear Market and Crowded Table reworked)
-	["Dear Market", "Market prices 25% off, but what you buy leaves after two dealers."],
+	["Dear Market", "Patrons and spells in the market are cheap rentals: they break after two dealers."],
 	["Crowded Table", "-1 charm slot, -2 spell slots, +2 patron seats."],
 	["Bitter Losses", "Lost games cost a quarter more."],
 	["The Boss's Due", "Every boss's purse is half again as deep."],
@@ -164,11 +167,11 @@ const OATHS := [
 const HUNT_LEN := 8
 const HUNT_BOSSES := [3, 6]
 const HUNT_PURSE := {"": 9, "mid": 16, "final": 30}     # in low bets
-const MID_BOSSES := ["huntress", "spinner"]             # one at table 3, the other at table 6
+const MID_BOSSES := ["huntress", "spinner", "bean_nighe", "glaistig"]   # two of them a run: tables 3 and 6
 # Faces for the new dealers until Z's art packs arrive: id -> the dealer whose art, voice and moves it borrows.
 # Delete a line once that dealer's own art is in art/arcade (gloaming_<id>.png and friends).
 const STAND_IN := {"brollachan": "changeling", "mirror_maid": "glamourer", "huntress": "puck", "spinner": "spider",
-	"cailleach": "coin_hag"}
+	"cailleach": "coin_hag", "bean_nighe": "winter_king", "glaistig": "thorn_queen", "morrigan": "moth_queen"}
 # Habetrot's spells (Z, 12 Dec: "a list of compatibility spells she can take; ones not compatible she just can't
 # use, so it's like a freeze"). These she can cast on her own hand, once, when it helps her; any other spell she
 # spins away is only frozen for the game.
@@ -182,7 +185,9 @@ const HOUSE_DECKS := {
 	"spider": {"gilt": 2, "spindle": 1}, "coin_hag": {"gilt": 3}, "changeling": {"gilt": 2, "shade": 1},
 	"brollachan": {"shade": 4, "gilt": 1}, "mirror_maid": {"mirror": 4, "gilt": 1},
 	"huntress": {"hound": 5, "horn": 2, "gilt": 2}, "spinner": {"spindle": 5, "shade": 2, "gilt": 2},
+	"bean_nighe": {"shade": 4, "mirror": 2, "gilt": 3}, "glaistig": {"horn": 3, "hound": 3, "gilt": 3},
 	"cailleach": {"frost": 6, "shade": 3, "gilt": 3, "hound": 2},
+	"morrigan": {"hound": 5, "horn": 3, "shade": 4, "gilt": 4, "mirror": 2},
 	"erlking": {"horn": 5, "hound": 4, "shade": 3, "gilt": 3},
 	"moth_empress": {"flame": 5, "mirror": 3, "shade": 3, "gilt": 3},
 }
@@ -204,7 +209,11 @@ const FINAL_BOSSES := {
 	"moth_empress": ["The Moth Empress", "moth_queen", "She burns brightest last. Stakes rise every game, and what you lose feeds her purse.", ["glamourer", "puck", "thorn_queen"]],
 	# (Z's pick, 12 Dec) her own dealer entry, so her freeze is her trick; she wears the Hag's face for now
 	"cailleach": ["The Cailleach", "cailleach", "The winter hag. Your first card freezes and comes back every game. Stakes rise every game, and what you lose feeds her purse.", ["moth_queen", "brollachan"]],
+	# (Z, 12 Dec: "more powerful than the other bosses, so it's just unlucky if she's the one you have to fight ...
+	# a physically bigger health bar") a half again deeper purse, three borrowed tricks and the biggest house deck
+	"morrigan": ["The Morrigan", "morrigan", "The battle crow, the worst of them. Once a game, when you'd beat her, she takes one more card. A deeper purse, and stakes that rise every game.", ["piper", "glamourer", "brollachan"]],
 }
+const FINAL_PURSE := {"morrigan": 45}                   # final bosses whose purse isn't HUNT_PURSE's 30
 
 # The final table (10 Dec; Zachary: "a final boss, a lot of money, and there are no rounds, you just have to bankrupt
 # her to earn back your name"; "you had to fight your way up to her"; "very pretty and happy, but as you steal her
@@ -320,6 +329,15 @@ const TALK := {
 	"spinner": {"sit": ["Sit, sit. I'll just borrow a thread or two.", "Everything unravels. I simply help it along."],
 		"lose": ["A dropped stitch.", "The thread snaps."], "win": ["Spun into my cloth.", "That trick of yours suits me."],
 		"out": ["My wheel's run dry."]},
+	"bean_nighe": {"sit": ["I'm only washing. Don't mind the colour of the water.", "Whose shirt is this? Oh. Yours."],
+		"lose": ["The stain lifts.", "The river runs clear, for now."], "win": ["Washed away.", "Another one for the ford."],
+		"out": ["My basket's empty. Go on across."]},
+	"glaistig": {"sit": ["Every step costs, traveller. Every card too.", "Half goat, all trouble."],
+		"lose": ["Sure-footed, aren't you?", "Hmph. You kept your feet."], "win": ["You climbed too high.", "Greedy hands, steep fall."],
+		"out": ["Off my hill, then. Well earned."]},
+	"morrigan": {"sit": ["I have watched you since the first table, little crow-food.", "Three of me, and all of us hungry."],
+		"lose": ["A feather, nothing more.", "The battle isn't over."], "win": ["The crows eat well tonight.", "I foresaw this."],
+		"out": ["You... you've won the field."]},
 	"cailleach": {"sit": ["Winter is long, and I am older than it.", "Your first card is mine now. Keep it. Forever."],
 		"lose": ["A thaw. It won't last.", "The ice cracks, a little."], "win": ["The cold takes everything in the end.", "Frozen fast."],
 		"out": ["Spring. At last. Go on, then."]},
@@ -371,7 +389,7 @@ const CHARMS := {
 	"seal_gold": ["Gold Seal", "Seal a spell: each cast pays 2 gold."],
 	# The full version's charms (12 Dec, the content plan; Claude's drafts)
 	"crystal": ["Crystal Dew", "A crystal card: x2 in a winning hand. 1 in 4 it breaks after."],
-	"ember": ["Ember", "Light a card: +5 gold in a winning hand. It burns out after three wins."],
+	"ember": ["Ember", "Light a card: x1.5 in a winning hand. It burns out after three wins."],
 	"seal_moon": ["Moonstone Seal", "Seal a spell: each cast has a 1 in 3 chance to cost nothing."],
 }
 const PACKS := {
@@ -554,6 +572,8 @@ var tithed := false
 var glimpsed := false
 var owl_used := false
 var puck_used := false
+var washed := false             # the Bean Nighe has washed this game's face card
+var morr_used := false          # the Morrigan has taken her one more card this game
 var won_last := false
 var message := ""
 var queue: Array = []           # [seconds, action]
@@ -1110,7 +1130,7 @@ func _begin_round() -> void:
 		scenes[_skin(dealer)] = _texture("res://art/arcade/gloaming_%s.png" % _skin(dealer))
 	dealer_stack = (QUEEN_PURSE if dealer == "queen" else (12 if crowned else 9)) * _bets()[0]
 	if _hunt_table():
-		dealer_stack = int(HUNT_PURSE[boss]) * int(_bets()[0])
+		dealer_stack = int(FINAL_PURSE.get(final_boss, HUNT_PURSE[boss]) if boss == "final" else HUNT_PURSE[boss]) * int(_bets()[0])
 	if deck_id == "hunt":
 		dealer_stack = int(dealer_stack * 1.5)
 	dealer_stack = _oath_purse(dealer_stack)
@@ -1177,7 +1197,7 @@ func _name() -> String:
 func _regulars() -> Array:
 	var out: Array = []
 	for id in DEALERS:
-		if not id in ["sorrel", "queen", "cailleach"] and not MID_BOSSES.has(id):
+		if not id in ["sorrel", "queen", "cailleach", "morrigan"] and not MID_BOSSES.has(id):
 			out.append(id)
 	return out
 
@@ -1320,6 +1340,8 @@ func _deal() -> void:
 	tithed = false
 	glimpsed = false
 	puck_used = false
+	washed = false
+	morr_used = false
 	owl_snatched = false
 	won_last = false
 	dealer_bust = false
@@ -1449,6 +1471,11 @@ func _draw_mine() -> void:
 
 # A card comes into your hand. A die card rolls, and waits for you to pick one die or both.
 func _take(c: Dictionary) -> void:
+	if _trick("bean_nighe") and not washed and int(c["rank"]) >= 11 and not bool(c["star"]) and not bool(c["neg"]):
+		washed = true                    # the Bean Nighe washes your first face card of the game into a shadow
+		c["neg"] = true
+		message = "The Bean Nighe washes your %s into a shadow." % _card_name(c)
+		_sparks(_hand_at(), 12, Color("#8fb8e0"), 60.0)
 	mine.append(c)
 	if gold_round:
 		_gild_face(c)
@@ -1686,6 +1713,11 @@ func _run(action: String) -> void:
 						break
 				_tension()
 				message = "Nudge: one more card for the house."
+				queue.append([_suspense(t), "draw"])
+			elif _trick("morrigan") and not morr_used and _my_total() <= _limit() and t < _to_beat():
+				morr_used = true             # the Morrigan: losing, she takes one more card
+				_tension()
+				message = "The Morrigan takes one more card."
 				queue.append([_suspense(t), "draw"])
 			elif _owl_snatch():
 				queue.append([0.9, "draw"])
@@ -2438,14 +2470,14 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 					"sum": base + bonus, "patron": who, "fx": "bloom" if int(c.get("bloom", 0)) > 0 else ("gilt" if bool(c["gilt"]) else "")})
 		for k in mine.size():
 			var c: Dictionary = mine[k]
-			if int(c.get("ember", 0)) > 0:  # Ember: +5, and one win nearer burning out
-				bonus += 5
+			if int(c.get("ember", 0)) > 0:  # Ember: x1.5, and one win nearer burning out (Z, 12 Dec: it should scale)
+				base = ceili(base * 1.5)
 				c["ember"] = int(c["ember"]) - 1
 				var tw = _twin(c)
 				if tw != null:
 					tw["ember"] = c["ember"]
-				_tally_add({"wait": 0.32, "do": "add", "card": int(c["id"]), "at": spots[k], "text": "EMBER +5" if int(c["ember"]) > 0 else "EMBER +5, OUT",
-					"sum": base + bonus, "fx": "bloom"})
+				_tally_add({"wait": 0.4, "do": "mult", "card": int(c["id"]), "at": spots[k], "text": "EMBER x1.5" if int(c["ember"]) > 0 else "EMBER x1.5, OUT",
+					"sum": base + bonus, "patron": ""})
 		for k in mine.size():
 			var c: Dictionary = mine[k]
 			if bool(c.get("clover", false)) and rng.randf() < 0.25:     # Four-Leaf: 1 in 4 for +6
@@ -3709,6 +3741,9 @@ func _hit() -> void:
 	if not _act():
 		return
 	host.sfx("gt_op_hit", rng.randf_range(0.95, 1.05), -4.0)
+	if _trick("glaistig") and mine.size() >= 2:
+		stake += int(_bets()[0])         # the Glaistig: every hit past your second card raises the bet
+		message = "The Glaistig's toll: the bet rises to %d." % stake
 	_draw_mine()
 	peeked = false
 	_bust_check()
@@ -4462,14 +4497,31 @@ func _sell_price(id: String) -> int:
 # Dear Market (oath 3): what the market sells stays for two dealers, then leaves.
 func _rent(kind: String, id: String) -> void:
 	if _oath(3) and (phase == "shop" or resume_to == "shop"):
-		rented.append([kind, id, round_no])
+		rented.append([kind, id, rounds_done])
+
+
+# How many more dealers a rental stays for (counting the one at the table), or -1 if it isn't one.
+func _rent_left(kind: String, id: String) -> int:
+	for e in rented:
+		if str(e[0]) == kind and str(e[1]) == id:
+			return int(e[2]) + 2 - rounds_done
+	return -1
+
+
+# A rental's mark: a red tag with a crack and the dealers it has left.
+func _rent_badge(at: Vector2, n: int) -> void:
+	var cv: CanvasItem = host.canvas
+	var r := Rect2(at, Vector2(17, 11))
+	cv.draw_colored_polygon(host.cut_rect(r, 2), Color("#7a1e2e" if n > 1 else "#c0283e"))
+	cv.draw_polyline(PackedVector2Array([at + Vector2(3, 1), at + Vector2(5, 5), at + Vector2(3, 7), at + Vector2(5, 10)]), Color("#ffd0d8"), 1.0)
+	host.txt(at + Vector2(8, 1), str(n), "micro", Color("#ffd0d8"))
 
 
 func _rentals_leave() -> void:
 	var gone: Array = []
 	for k in range(rented.size() - 1, -1, -1):
 		var e: Array = rented[k]
-		if round_no <= int(e[2]) + 2:
+		if int(e[2]) + 2 - rounds_done > 0:
 			continue
 		rented.remove_at(k)
 		var id := str(e[1])
@@ -4484,7 +4536,8 @@ func _rentals_leave() -> void:
 			_forget(id)
 			gone.append(str(SPELLS[id][0]))
 	if not gone.is_empty():
-		rent_note = "Your market time is up: %s leave%s." % [" and ".join(PackedStringArray(gone)), "s" if gone.size() == 1 else ""]
+		rent_note = "Rentals break: %s %s gone." % [" and ".join(PackedStringArray(gone)), "is" if gone.size() == 1 else "are"]
+		host.sfx("gt_shatter", 1.1, -4.0)
 
 
 func _seat_patron(id: String) -> void:
@@ -4547,8 +4600,15 @@ func _stock() -> void:
 		var w: String = str(new_wagers[_rand(new_wagers.size())])
 		shop_items[shop_items.size() - 1] = {"kind": "wager", "id": w, "price": int(WAGERS[w][3]), "sold": false}
 	if _oath(3):
+		# Dear Market (Z, 12 Dec: "like Balatro's rented jokers: every spell and patron is cheap, but they break"):
+		# patrons cost 2, patron and spell packs half; what comes of them breaks after two dealers
 		for item in shop_items:
-			item["price"] = maxi(1, roundi(int(item["price"]) * 0.75))
+			if _rental(item):
+				item["price"] = 2 if str(item["kind"]) == "patron" else maxi(1, ceili(int(item["price"]) / 2.0))
+
+
+func _rental(item: Dictionary) -> bool:
+	return _oath(3) and (str(item["kind"]) == "patron" or (str(item["kind"]) == "pack" and not str(item["id"]).ends_with("charm")))
 
 
 func _can_buy(item: Dictionary) -> bool:
@@ -6212,7 +6272,7 @@ func draw(area: Rect2) -> void:
 		var tiles_y := 15.0
 		if boss != "":
 			_draw_boss_bar(felt)                 # the Hunt's bosses: a health bar like the Queen's
-			tiles_y = 23.0
+			tiles_y = 31.0 if _big_bar() else 23.0
 		else:
 			cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 12)), Color(0.04, 0.03, 0.09, 0.72))
 			var who := "DEALER %d   GAME %d OF %d   %s%s" % [round_no, game_no, GAMES, _name().to_upper(), ("   FREE PLAY %d" % fp_depth) if house_broken else ""]
@@ -6572,7 +6632,7 @@ func _card_tip(c: Dictionary) -> String:
 	if bool(c.get("frozen", false)):
 		bits.append("Frozen: the Cailleach brings it back as your first card every game.")
 	if int(c.get("ember", 0)) > 0:
-		bits.append("Ember: +5 gold in a winning hand, %d more win%s before it burns out." % [int(c["ember"]), "" if int(c["ember"]) == 1 else "s"])
+		bits.append("Ember: x1.5 in a winning hand, %d more win%s before it burns out." % [int(c["ember"]), "" if int(c["ember"]) == 1 else "s"])
 	if bits.is_empty():
 		return ""
 	if bool(c["gilt"]) and theirs.has(c):
@@ -6813,6 +6873,9 @@ func _draw_seats(felt: Rect2) -> void:
 			top = i                    # the hovered (or carried) one is drawn last, on top
 			continue
 		_patron_card(i, r)
+		var rl := _rent_left("patron", str(patrons[i]))
+		if rl > 0:
+			_rent_badge(r.position + Vector2(r.size.x - 18, -4), rl)
 	_hits_on_top(h0)
 	if top >= 0:
 		var r := Rect2(roundf(x0 + top * step), y, PATRON_W, PATRON_H)
@@ -6962,6 +7025,9 @@ func _spell_button(id: String, r: Rect2, n: int) -> void:
 		_motif(id, Vector2(r.position.x + 9, r.get_center().y), 5.0, 0.95 if can else 0.4)
 	var both: bool = seal != "" and dark.has("spell/" + id)     # (two marks at the left: the words start after them)
 	host.txt(Vector2(r.position.x + (24 if both else 20), r.position.y + (r.size.y - 13) / 2.0), "%d  %s" % [n, SPELLS[id][0]], "label", host.INK if can else host.MUTED)
+	var rl := _rent_left("spell", id)
+	if rl > 0:
+		_rent_badge(Vector2(r.end.x - 52, r.position.y + 2), rl)
 	var left := "TIED" if id == tied else "SPUN" if id == spun else ("ANY" if seal == "glass" else str(int(charges.get(id, 0))))
 	host.txt(Vector2(r.end.x - 5 - host.width(left, "micro"), r.position.y + 3), left, "micro", host.RED if id == tied or id == spun else (host.GOLD if can else host.MUTED))
 	if seal != "" and not finished:
@@ -7891,12 +7957,14 @@ func _draw_boss_bar(felt: Rect2) -> void:
 	var cv: CanvasItem = host.canvas
 	var final_: bool = boss == "final"
 	var ink := Color("#ff7280") if final_ else Color("#cb84ff")
-	cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 22)), Color(0.04, 0.03, 0.09, 0.8))
+	var big := _big_bar()
+	cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 30 if big else 22)), Color(0.04, 0.03, 0.09, 0.8))
 	var who := "%s   TABLE %d OF %d   GAME %d   %s" % ["FINAL BOSS" if final_ else "BOSS", round_no, HUNT_LEN, game_no, _name().to_upper()]
 	host.txt(Vector2(felt.position.x + 8, felt.position.y + 1), who, "micro", ink)
 	var stack := "HER GOLD %d" % roundi(stack_shown)
 	host.txt(Vector2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1), stack, "micro", host.GOLD)
-	var bar := Rect2(felt.position.x + 8, felt.position.y + 11, felt.size.x - 16, 7)
+	var bar := Rect2(felt.position.x + 8, felt.position.y + 11, felt.size.x - 16, 15 if big else 7)
+	cv.draw_rect(bar.grow(2 if big else 1), Color("#ff3048" if big else "#150f24", 0.5 + 0.25 * sin(clock * 3.0)) if big else Color("#150f24"))
 	cv.draw_rect(bar.grow(1), Color("#150f24"))
 	cv.draw_rect(bar, Color("#2a1c47"))
 	var full := maxf(1.0, float(queen_full))
@@ -7906,11 +7974,22 @@ func _draw_boss_bar(felt: Rect2) -> void:
 		cv.draw_rect(Rect2(bar.position.x + bar.size.x * f, bar.position.y, bar.size.x * (g - f), bar.size.y), Color(1.0, 0.95, 0.85, 0.85))
 	var body := Color("#b0303e") if final_ else Color("#8f5fd0")
 	var top := Color("#ff9aa0") if final_ else Color("#e0c4ff")
+	if big:
+		body = Color("#6a0e22")          # the Morrigan: a long, dark blood-red bar, marked in thirds
+		top = Color("#e0303a")
 	cv.draw_rect(Rect2(bar.position, Vector2(bar.size.x * f, bar.size.y)), body)
 	cv.draw_rect(Rect2(bar.position, Vector2(bar.size.x * f, 2)), top)
 	var gx := fposmod(clock * 0.35, 1.4) - 0.2
 	if gx > 0.0 and gx < f:
 		cv.draw_rect(Rect2(bar.position.x + bar.size.x * gx, bar.position.y + 2, 3, bar.size.y - 4), Color(1, 1, 1, 0.4))
+	if big:
+		for q in [1, 2]:
+			cv.draw_rect(Rect2(bar.position.x + bar.size.x * q / 3.0, bar.position.y, 1, bar.size.y), Color(0.05, 0.02, 0.06, 0.8))
+
+
+# The final bosses with the bigger, deeper bar (the Morrigan).
+func _big_bar() -> bool:
+	return boss == "final" and FINAL_PURSE.has(final_boss)
 
 
 # The Queen's purse as a great gold bar across the top of the table, chipping away (Zachary: "a giant gold health bar
@@ -8002,6 +8081,10 @@ func _draw_shop(felt: Rect2) -> void:
 			host.txt_c(r.get_center().x, r.get_center().y - 6, "SOLD", "micro", host.MUTED)
 			continue
 		_tile(r, i + 1, "%s/%s" % [item["kind"], item["id"]], "buy/%d" % i, "Buy  %d" % int(item["price"]), _can_buy(item), false)
+		if _rental(item):                # a rental: a red tag across its corner
+			var tag := Rect2(r.position + Vector2(r.size.x - 43, 2), Vector2(40, 10))
+			host.canvas.draw_colored_polygon(host.cut_rect(tag, 2), Color("#7a1e2e"))
+			host.txt_c(tag.get_center().x, tag.position.y + 1, "RENTAL", "micro", Color("#ffd0d8"))
 	var y := felt.position.y + 214
 	var x := felt.position.x + 12
 	TableButtons.draw(host, clock, "reroll", Rect2(x, y, 80, 20), "Reroll  free" if _reroll_price() == 0 else "Reroll  %d" % _reroll_price(), false, gold >= _reroll_price())
