@@ -169,6 +169,7 @@ const OATHS := [
 const HUNT_LEN := 8
 const HUNT_BOSSES := [3, 6]
 const HUNT_PURSE := {"": 9, "mid": 16, "final": 30}     # in low bets
+const HUNT_GROWTH := 1.3        # each Hunt table's purse (not the final's) is this much deeper than the last
 const MID_BOSSES := ["huntress", "spinner", "bean_nighe", "glaistig"]   # two of them a run: tables 3 and 6
 # Faces for the new dealers until Z's art packs arrive: id -> the dealer whose art, voice and moves it borrows.
 # Delete a line once that dealer's own art is in art/arcade (gloaming_<id>.png and friends).
@@ -1241,6 +1242,8 @@ func _begin_round() -> void:
 	dealer_stack = (QUEEN_PURSE if dealer == "queen" else (12 if crowned else 9)) * _bets()[0]
 	if _hunt_table():
 		dealer_stack = int(FINAL_PURSE.get(final_boss, HUNT_PURSE[boss]) if boss == "final" else HUNT_PURSE[boss]) * int(_bets()[0])
+		if boss != "final":              # each table's purse 30% deeper than the last, compounding (Z, 12 Dec: "a little easy")
+			dealer_stack = ceili(dealer_stack * pow(HUNT_GROWTH, maxi(0, round_no - 1)))
 	if deck_id == "hunt":
 		dealer_stack = int(dealer_stack * 1.5)
 	dealer_stack = _oath_purse(dealer_stack)
