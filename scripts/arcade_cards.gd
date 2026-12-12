@@ -6959,7 +6959,7 @@ func draw(area: Rect2) -> void:
 			_dim(felt, "SHADOW SEAL", "CLICK ONE OF YOUR SPELLS OR PATRONS TO TURN IT DARK")
 			host.txt_c(felt.get_center().x, felt.position.y + 90, "A dark spell or patron takes up no slot.", "label", host.SCREEN_TEXT)
 			host.txt_c(felt.get_center().x, felt.position.y + 106, "That leaves room for one more.", "label", host.SCREEN_TEXT)
-			TableButtons.draw(host, clock, "skip", Rect2(felt.get_center().x - 40, felt.position.y + 214, 80, 20), "Skip")
+			TableButtons.draw(host, clock, "skip", Rect2(felt.get_center().x - 40, felt.position.y + 258, 80, 20), "Skip")   # (below your hand, not over it: Z, 12 Dec)
 		"sweep": _draw_choices(felt, "%s IS OUT OF GOLD!" % _name().to_upper(), "+%d GOLD, AND A FREE PACK. A STRONGER DEALER IS ON THE WAY." % sweep_gold,
 			["pack/charm", "pack/patron", "pack/spell"], "sweep", "Open it", false, false)
 		"swap": _draw_choices(felt, "YOUR SPELL SLOTS ARE FULL", "REPLACE ONE WITH %s, OR KEEP YOURS" % str(SPELLS[swap_new][0]).to_upper(), _spell_list(), "swap", "Replace", true, true)
@@ -8194,7 +8194,7 @@ func _draw_choices(felt: Rect2, title: String, sub: String, list: Array, prefix:
 	if list.is_empty():
 		host.txt_c(felt.get_center().x, felt.position.y + 110, "Nothing left to offer.", "label", host.SCREEN_TEXT)
 	if skip:
-		TableButtons.draw(host, clock, "skip", Rect2(felt.get_center().x - 50, felt.position.y + 45 + th + 3, 100, 20), "Keep mine" if prefix == "swap" else "Skip")
+		TableButtons.draw(host, clock, "skip", Rect2(felt.get_center().x - 50, felt.position.y + 258, 100, 20), "Keep mine" if prefix == "swap" else "Skip")   # (below your hand, so the cards under it can still be looked at: Z, 12 Dec)
 
 
 # The pack itself before it bursts: it shakes harder and glows brighter, then a white burst.
@@ -8624,7 +8624,7 @@ func _draw_pick(felt: Rect2) -> void:
 		if not bool(c["star"]):
 			host.txt_c(at.x + 15, at.y + 46, str(COURTS[int(c["suit"])]).to_upper(), "micro", host.SCREEN_TEXT)
 		TableButtons.draw(host, clock, "pick/%d" % i, Rect2(at.x - 5, at.y + 62, 40, 18), "%d" % (i + 1), host.hover == "pick/%d" % i)
-	TableButtons.draw(host, clock, "skip", Rect2(felt.get_center().x - 40, felt.position.y + 214, 80, 20), "Skip")
+	TableButtons.draw(host, clock, "skip", Rect2(felt.get_center().x - 40, felt.position.y + 258, 80, 20), "Skip")   # (below your hand, not over it: Z, 12 Dec)
 
 
 func _draw_shop(felt: Rect2) -> void:
