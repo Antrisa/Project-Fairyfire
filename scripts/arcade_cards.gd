@@ -25,6 +25,7 @@ extends RefCounted
 const RANKS := ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
 const COURTS := ["Spring", "Summer", "Autumn", "Winter"]
 const COURT_INK := ["#3f8a4a", "#c7742a", "#a4472f", "#3f6fa8"]
+const DeckPicker := preload("res://scripts/deck_picker.gd")
 const TableButtons := preload("res://art/arcade/controls/table_buttons.gd")
 const FeltFX := preload("res://art/arcade/felt_fx/felt.gd")
 const HandPayout := preload("res://art/arcade/felt_fx/payout.gd")
@@ -6944,6 +6945,9 @@ func draw(area: Rect2) -> void:
 	if phase == "title":
 		_draw_title(area)
 		return
+	if phase == "decks":
+		DeckPicker.draw(self, area)
+		return
 	var look_id := _look_id()
 	if not scenes.has(look_id):
 		scenes[look_id] = _texture("res://art/arcade/gloaming_%s.png" % look_id)
@@ -7289,7 +7293,6 @@ func draw(area: Rect2) -> void:
 		"pick": _draw_pick(felt)
 		"shop": _draw_shop(felt)
 		"over", "won": _draw_over(felt)
-		"decks": _draw_decks(felt)
 		"book": _draw_book(felt)
 	if phase in ["bet", "deal", "insure", "turn", "dealer", "result", "farewell"]:
 		_draw_shoe(felt)
@@ -8699,94 +8702,6 @@ func _draw_deck_view(felt: Rect2) -> void:
 		host.txt(Vector2(x, felt.end.y - 22), "%s %d" % [str(kv[0]).to_upper(), kv[1]], "micro", col)
 		x += host.width("%s %d" % [str(kv[0]).to_upper(), kv[1]], "micro") + 12
 	host.txt_c(felt.get_center().x, felt.end.y - 10, "CLICK ANYWHERE TO GO BACK", "micro", host.MUTED)
-
-
-# The deck screen: the five decks face down, the locked ones dark, the picked one lifted with its tale below.
-func _draw_decks(felt: Rect2) -> void:
-	var cv: CanvasItem = host.canvas
-	_dim(felt, "CHOOSE YOUR DECK", "EACH RUN YOU WIN OPENS THE NEXT ONE")
-	var ids: Array = DECKS.keys()
-	var n := ids.size()
-	var w: float = minf(76.0, floorf((felt.size.x - 20.0 - 6.0 * (n - 1)) / n))
-	var x0 := felt.get_center().x - (w * n + 6.0 * (n - 1)) / 2.0
-	var show := deck_sel
-	for i in n:
-		var id := str(ids[i])
-		var open := _deck_open(id)
-		var r := Rect2(x0 + i * (w + 6.0), felt.position.y + 52, w, 112)
-		var picked := id == deck_sel
-		var over: bool = host.hover == "deck/%d" % i
-		if over and open:
-			show = id
-		host.hits.append(["deck/%d" % i, r, true])
-		cv.draw_colored_polygon(host.cut_rect(r, 4), Color(0.1, 0.07, 0.18, 0.9) if not picked else Color(0.22, 0.15, 0.32, 0.95))
-		if picked:
-			cv.draw_polyline(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]), Color("#f0cc60"), 1.0)
-		# the deck: a few backs stacked, the top one lifted when picked or hovered
-		var lift := -4.0 if picked else (-2.0 if over and open else 0.0)
-		var bc := Vector2(r.get_center().x, r.position.y + 42 + lift)
-		var own := _back_tex("deck_" + id) != null
-		var tint := (Color.WHITE if own else Color(str(DECKS[id][2]))) if open else Color(0.25, 0.22, 0.3)
-		for k in 3:
-			var at := bc + Vector2(-22.5 + (2 - k) * 1.5, -31.5 + (2 - k) * 1.5)
-			_draw_back(Rect2(at, Vector2(45, 63)), tint, "deck_" + id)
-		if not open:
-			host.txt_c(bc.x, bc.y - 6, "LOCKED", "micro", host.MUTED)
-		host.wrap(Vector2(r.position.x + 4, r.position.y + 80), w - 8, str(DECKS[id][0]).trim_suffix(" Deck") if open else "?", "micro", host.GOLD if open else host.MUTED, 9.0)
-		if int(host.best.get("cards_won_" + id, 0)) > 0:
-			_suit(1, Vector2(r.end.x - 7, r.position.y + 7), 4.0, Color("#f0cc60"))     # won with this deck
-		if not open:
-			var need := i - _wins()
-			host.txt_c(r.get_center().x, r.end.y - 13, "%d MORE" % need, "micro", host.MUTED)
-		elif picked:
-			host.txt_c(r.get_center().x, r.end.y - 13, "PICKED", "micro", Color("#f0cc60"))
-		elif _oath_won(id) > 0:
-			host.txt_c(r.get_center().x, r.end.y - 13, "OATH %d WON" % _oath_won(id), "micro", Color("#b995e8"))
-	host.wrap(Vector2(felt.position.x + 24, felt.position.y + 172), felt.size.x - 48, str(DECKS[show][0]) + ". " + str(DECKS[show][1]), "label", host.SCREEN_TEXT, 12.0)
-	TableButtons.draw(host, clock, "deck_go", Rect2(felt.get_center().x - 50, felt.position.y + 214, 100, 20), "New Game", true)
-	TableButtons.draw(host, clock, "book", Rect2(felt.end.x - 12 - 100, felt.position.y + 214, 100, 20), "Grimoire  %d/%d" % [_book_found(), _book_total()])
-	_draw_oath_pick(felt, show)
-	if hunt_story >= 0:
-		_draw_hunt_story(felt)
-
-
-# The oath under the decks: arrows either side, the rules it swears to below (each oath keeps every rule before it).
-func _draw_oath_pick(felt: Rect2, show: String) -> void:
-	var cv: CanvasItem = host.canvas
-	var top := _oath_open(show)
-	var k := mini(oath_sel, top)
-	var x := felt.position.x + 12
-	var y := felt.position.y + 214
-	var mine_ := show == deck_sel
-	# (Z, 12 Dec: match the other buttons) 32 wide, so they get the table buttons' own frame, not the plain one
-	TableButtons.draw(host, clock, "oath_down", Rect2(x, y, 32, 20), "<", false, k > 1 and mine_)
-	TableButtons.draw(host, clock, "oath_up", Rect2(x + 120, y, 32, 20), ">", false, k >= 1 and k < top and mine_)
-	# (Z: "how about where it says oath") the name sits on a plate cut from the same button art, not clickable
-	TableButtons._part(cv, Vector2(x + 40, y), int(TableButtons.ORIGINS[72]), 0, 72, 20)
-	host.txt_c(x + 76, y + 1, "OATH %d" % k if k > 0 else "CLASSIC", "label", host.GOLD if k > 0 else host.IVORY)
-	for i in OATHS.size() - 1:            # the pips: sworn, open, and still locked
-		var c := Color("#f0cc60") if i < k else (Color("#6a5a8a") if i < top else Color(0.25, 0.22, 0.3))
-		cv.draw_rect(Rect2(Vector2(x + 76 - (OATHS.size() - 1) * 6 + 2 + i * 12, y + 24), Vector2(8, 2)), c)
-	# the Hunt's checkmark (H), once it's open
-	if top >= 1:
-		var box := Rect2(x + 2, y + 32, 11, 11)
-		var over: bool = mine_ and host.hover == "hunt_toggle"
-		if not UiFrames.cell(cv, "checkbox", Rect2(box.position - Vector2(0, 1), Vector2(12, 12)), 1 if k > 0 else (2 if over else 0)):
-			cv.draw_rect(box, Color("#150f24"))
-			cv.draw_rect(box, host.GOLD if over or k > 0 else host.MUTED, false, 1.0)
-			if k > 0:
-				cv.draw_polyline(PackedVector2Array([box.position + Vector2(2, 5), box.position + Vector2(4, 8), box.position + Vector2(9, 2)]), host.GOLD, 2.0)
-		host.txt(Vector2(x + 18, y + 32), "THE HUNT  (H)", "micro", host.GOLD if k > 0 else host.IVORY)
-		if mine_:
-			host.hits.append(["hunt_toggle", Rect2(x, y + 30, 100, 15), true])
-	var line := ""
-	if k == 0:
-		line = "Win a run to open the first oath: the Hunt." if top == 0 else "CLASSIC: the mini game's rules. Tick the Hunt below for the harder road."
-	else:
-		line = "%s: %s" % [str(OATHS[k][0]).to_upper(), OATHS[k][1]] + ("  Plus oaths 1-%d." % (k - 1) if k > 2 else ("  Plus oath 1." if k == 2 else ""))
-	if host.width(line, "micro") > felt.size.x - 40 and line.find("  Plus") > 0:
-		line = line.substr(0, line.find("  Plus"))      # (no room: the oaths before it go unsaid)
-	host.txt(Vector2(felt.position.x + 24, felt.position.y + 199), line, "micro", host.GOLD if k > 0 else host.MUTED)
 
 
 # The cracks in the Gilded Queen's face: gold seams, more of them as her purse falls, and bits gone. In the
