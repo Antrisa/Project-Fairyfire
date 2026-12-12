@@ -465,10 +465,10 @@ const SEAL_NAMES := {"red": "RAINBOW SEAL", "glass": "GLASS SEAL", "gold": "GOLD
 # price times its number, from the air and not from the dealer's stack. Each leans on something your deck can change.
 # id: [name, what has to happen, what it pays (times its cost), price at the market]
 const WAGERS := {
-	"pair": ["Pair", "Your first two cards share a rank.", 10, 5],
+	"pair": ["Pair Plus", "Your first two cards and her first card make a pair, a straight, three of a kind or a straight flush.", 2, 5],
 	"court": ["Court Match", "Your first two cards share a court.", 3, 5],
 	"shadow": ["Shadow Bet", "Your hand ends with a shadow card in it.", 4, 4],
-	"bust": ["She Busts", "The dealer goes over.", 3, 5],
+	"bust": ["She Busts", "The dealer goes over. The more cards she busts with, the more it pays.", 1, 5],
 	"royal": ["Two Crowns", "Your first two cards are both face cards.", 6, 5],
 	"long": ["Long Hand", "You end the game holding five or more cards.", 5, 4],
 	# The full version's wagers (12 Dec, the content plan; Claude's drafts)
@@ -478,6 +478,14 @@ const WAGERS := {
 	"trio": ["Three Courts", "Your first three cards share a court.", 12, 5],
 }
 const MAX_WAGERS := 2
+# Tiered wagers, paid as a percent of your bet that game, like a casino's side bets (Z, 12 Dec: "a pair gets some
+# money, a 3 of a kind gets more with your cards and the dealer's first card, a straight and a straight flush - she
+# busts, with 3 cards it's a little, 4 more, 5 even more, make them percentages"). Every other wager pays its number
+# x100 percent of your bet. Tuned so each pays back about 80% of its cost on the low bet, more on the higher bets.
+const WAGER_TIERS := {
+	"pair": [["Pair", 200], ["Straight", 800], ["Three of a kind", 1500], ["Straight flush", 4000]],
+	"bust": [["3 cards", 150], ["4 cards", 350], ["5 or more", 800]],
+}
 
 var host
 var rng := RandomNumberGenerator.new()
@@ -3814,13 +3822,68 @@ func _wager_pays(id: String) -> int:
 	return int(WAGERS[id][2]) * int(pow(2, _n("hobgoblin")))
 
 
+# What a wager pays, as a percent of your bet (its best tier for a tiered one); doubled by each Hobgoblin.
+func _wager_pct(id: String) -> int:
+	var top: int = int(WAGER_TIERS[id][-1][1]) if WAGER_TIERS.has(id) else int(WAGERS[id][2]) * 100
+	return top * int(pow(2, _n("hobgoblin")))
+
+
+# The wager's pay line for the tooltips: "Pays 300% of your bet." or each tier.
+func _wager_pay_text(id: String) -> String:
+	var h := int(pow(2, _n("hobgoblin")))
+	if not WAGER_TIERS.has(id):
+		return "Pays %d%% of your bet." % (int(WAGERS[id][2]) * 100 * h)
+	var parts := []
+	for t in WAGER_TIERS[id]:
+		parts.append("%s %d%%" % [t[0], int(t[1]) * h])
+	return "Pays " + ", ".join(parts) + " of your bet."
+
+
+# Your first two cards and her first card as a poker hand: the best tier (0 pair ... 3 straight flush), or -1.
+# A wild card stands in for whatever helps most.
+func _poker_tier(cards: Array) -> int:
+	var best := -1
+	var wild := -1
+	for i in cards.size():
+		if bool(cards[i]["star"]):
+			wild = i
+	if wild >= 0:
+		for r in range(1, 14):
+			for su in 4:
+				var trial := cards.duplicate()
+				trial[wild] = {"rank": r, "suit": su, "star": false}
+				best = maxi(best, _poker_tier(trial))
+		return best
+	var ranks := []
+	for c in cards:
+		ranks.append(int(c["rank"]))
+	ranks.sort()
+	var flush: bool = int(cards[0]["suit"]) == int(cards[1]["suit"]) and int(cards[1]["suit"]) == int(cards[2]["suit"])
+	var straight: bool = (ranks[1] == ranks[0] + 1 and ranks[2] == ranks[1] + 1) or ranks == [1, 12, 13]
+	if straight and flush:
+		return 3
+	if ranks[0] == ranks[2]:
+		return 2
+	if straight:
+		return 1
+	if ranks[0] == ranks[1] or ranks[1] == ranks[2]:
+		return 0
+	return -1
+
+
 # Settle this game's wager: it hit or it didn't. Returns the line to show.
-func _wager_settle(hit: bool) -> String:
+func _wager_settle(hit: bool, tier: int = -1) -> String:
 	var paid := wager_paid
 	wager_paid = 0
 	var called := str(WAGERS[wager_on][0])
 	if hit:
-		var win: int = paid * _wager_pays(wager_on)
+		var pct: int = int(WAGERS[wager_on][2]) * 100
+		if WAGER_TIERS.has(wager_on):
+			var tiers: Array = WAGER_TIERS[wager_on]
+			pct = int(tiers[clampi(tier, 0, tiers.size() - 1)][1])
+			called = "%s (%s)" % [called, tiers[clampi(tier, 0, tiers.size() - 1)][0]]
+		var low: int = maxi(1, int(_bets()[0]))
+		var win: int = maxi(1, ceili(stake * pct / 100.0 * float(paid) / low)) * int(pow(2, _n("hobgoblin")))
 		gold += win
 		_sparks(_hand_at() + Vector2(-70, 0), 14, Color("#7fd6b4"), 90.0)
 		_coins(_hand_at() + Vector2(-70, 0), side_at.position + Vector2(16, 24), clampi(win, 3, 10))
@@ -3844,6 +3907,9 @@ func _wager_deal() -> String:
 		return _wager_settle(int(a["rank"]) == 7 or bool(a["star"]))
 	if wager_on == "natural":
 		return _wager_settle(_my_total() == 21)
+	if wager_on == "pair":
+		var t := _poker_tier([a, b, theirs[0]]) if not theirs.is_empty() else -1
+		return _wager_settle(t >= 0, t)
 	if bool(a["star"]) or bool(b["star"]):
 		return _wager_settle(true)               # a wild card matches anything
 	if wager_on == "royal":
@@ -3856,7 +3922,7 @@ func _wager_end() -> String:
 	if wager_paid <= 0:
 		return ""
 	if wager_on == "bust":
-		return _wager_settle(dealer_bust)
+		return _wager_settle(dealer_bust, clampi(theirs.size() - 3, 0, 2))
 	if wager_on == "long":
 		return _wager_settle(mine.size() >= 5)
 	if wager_on == "even":
@@ -4330,7 +4396,7 @@ func _describe(o: String) -> Array:
 		return ["PACK", str(PACKS[id][0]), str(PACKS[id][1])]
 	if o.begins_with("wager/"):
 		var id := o.substr(6)
-		return ["WAGER", str(WAGERS[id][0]), "A side bet. %s Pays %d times its cost." % [WAGERS[id][1], int(WAGERS[id][2])]]
+		return ["WAGER", str(WAGERS[id][0]), "A side bet. %s %s" % [WAGERS[id][1], _wager_pay_text(id)]]
 	return ["FAIRY GOLD", "A purse", "Take %d gold." % _reward_gold()]
 
 
@@ -6849,7 +6915,7 @@ func draw(area: Rect2) -> void:
 			var wr := Rect2(bx + i * 103, by - 24, 100, 20)
 			TableButtons.draw(host, clock, wid, wr, "%s  %d" % [WAGERS[w][0], _wager_cost()], wager_on == w, gold > _wager_cost())
 			if host.hover == wid:
-				tip = "Side bet, %s. %s Pays %d times its cost. Click to turn it %s." % ["ON" if wager_on == w else "off", WAGERS[w][1], _wager_pays(w), "off" if wager_on == w else "on"]
+				tip = "Side bet, %s. %s %s Click to turn it %s." % ["ON" if wager_on == w else "off", WAGERS[w][1], _wager_pay_text(w), "off" if wager_on == w else "on"]
 	var panel := Rect2(felt.end.x + 12, area.position.y, side, area.size.y)
 	side_at = panel
 	_draw_side(panel)
@@ -7710,7 +7776,7 @@ func _tile_art(o: String, a: Rect2) -> void:
 			var e := q * 0.42
 			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(-e, -q), c + Vector2(e, -q), c + Vector2(q, -e), c + Vector2(q, e),
 				c + Vector2(e, q), c + Vector2(-e, q), c + Vector2(-q, e), c + Vector2(-q, -e)]), ring[1])
-		host.txt_c(c.x, c.y - 7, "x%d" % _wager_pays(o.substr(6)), "strong", host.IVORY)
+		host.txt_c(c.x, c.y - 6, "%d%%" % _wager_pct(o.substr(6)), "label", host.IVORY)
 	else:
 		# a purse of fairy gold: three stacks of coins
 		for i in 3:
