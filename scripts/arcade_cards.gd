@@ -695,7 +695,10 @@ var sweep_gold := 0
 var pack_kind := ""
 var pack_choices: Array = []
 var new_best := false
-var unlock_note := 0            # new cards the win just now opened, for the victory screen
+var unlock_note := 0            # cards opened this run, for the run record
+var win_run := 0                # hands won in a row (for the Clurichaun's challenge)
+var loss_run := 0               # hands lost in a row (for the Cu Sith's)
+var lost_here := 0              # games lost to this dealer (for Ember's)
 var tip := ""
 var clock := 0.0
 const CrowTiming = preload("res://scripts/morrigan_crows.gd")
@@ -894,6 +897,9 @@ func _fresh_run() -> void:
 	rounds_done = 0
 	new_best = false
 	unlock_note = 0
+	win_run = 0
+	loss_run = 0
+	lost_here = 0
 	house_broken = false
 	games_won = 0
 	held.clear()
@@ -964,26 +970,131 @@ func _wins() -> int:
 	return int(host.best.get("cards_wins", 0))
 
 
-# The full version's new cards open a few at a time as you win runs (Z, 12 Dec: "yah"). Wins needed for each.
+# The full version's new cards each open with a challenge, like Balatro's locked jokers (Z, 12 Dec: "some are
+# unlocked by doing specific things, like winning with under 15, or bankrupting your first dealer, 5+ card win").
+# Done once, kept in best["cards_unlocked"]; a banner says so. Until then a card never shows in the market and its
+# Grimoire page says what opens it. [what to do]
 const UNLOCKS := {
-	"patron/gancanagh": 1, "patron/salamander": 1, "patron/heron": 1, "spell/hex": 1, "charm/crystal": 1, "wager/seven": 1,
-	"patron/cusith": 2, "patron/bogle": 2, "patron/ghillie": 2, "spell/fortune": 2, "charm/ember": 2, "wager/natural": 2,
-	"patron/knocker": 3, "patron/hedgehog": 3, "spell/wane": 3, "charm/seal_moon": 3, "wager/even": 3,
-	"patron/clurichaun": 4, "patron/wyrm": 4, "charm/drops": 4, "wager/trio": 4,
+	"patron/heron": "Win a hand on 14 or less.",
+	"patron/gancanagh": "Win a hand holding two Queens.",
+	"patron/salamander": "Win a hand holding two 7s.",
+	"patron/ghillie": "Win a hand with five or more cards.",
+	"patron/bogle": "Bust on exactly 22, three times.",
+	"patron/cusith": "Win a hand right after losing three in a row.",
+	"patron/clurichaun": "Win five hands in a row.",
+	"patron/knocker": "Use 10 charms.",
+	"patron/hedgehog": "Open 10 packs.",
+	"patron/wyrm": "Have five patrons at the table at once.",
+	"spell/hex": "Bankrupt a dealer.",
+	"spell/fortune": "Win a hand holding two Aces.",
+	"spell/wane": "Bust 10 times.",
+	"charm/crystal": "Win 100 gold or more in one hand.",
+	"charm/ember": "Beat a dealer without losing a game to her.",
+	"charm/seal_moon": "Cast 25 spells.",
+	"charm/drops": "Win a run on the Hunt.",
+	"wager/seven": "Win a wager.",
+	"wager/natural": "Get twenty-one on the deal.",
+	"wager/even": "Push five times.",
+	"wager/trio": "Win a hand with three or more cards of one court.",
 }
+var unlock_queue: Array = []    # cards just opened, for the banner: [id, when it began]
 
 
 func _unlocked(o: String) -> bool:
-	return int(UNLOCKS.get(o, 0)) <= _wins()
+	if not UNLOCKS.has(o):
+		return true
+	var got = host.best.get("cards_unlocked", {})
+	return got is Dictionary and (got as Dictionary).has(o)
 
 
-# How many cards the win just now opened.
-func _unlocks_at(w: int) -> int:
-	var n := 0
-	for o in UNLOCKS:
-		if int(UNLOCKS[o]) == w:
-			n += 1
-	return n
+func _unlock(o: String) -> void:
+	if _unlocked(o):
+		return
+	if not host.best.get("cards_unlocked", null) is Dictionary:
+		host.best["cards_unlocked"] = {}
+	host.best["cards_unlocked"][o] = 1
+	unlock_note += 1
+	unlock_queue.append([o, -1.0])
+	host.sfx("gt_af_rare", 1.0, -3.0)
+
+
+func _unlock_count(key: String, at: int, o: String) -> void:
+	_stat_add(key)
+	if int(_stats().get(key, 0)) >= at:
+		_unlock(o)
+
+
+# After each hand is settled: how it went, what you held and what it paid.
+func _unlock_hand(how: String, natural: bool, bust: bool, paid: int) -> void:
+	if natural:
+		_unlock("wager/natural")
+	if how == "win":
+		var queens := 0
+		var sevens := 0
+		var aces := 0
+		var courts := {}
+		for c in mine:
+			var r := int(c["rank"])
+			queens += 1 if r == 12 else 0
+			sevens += 1 if r == 7 else 0
+			aces += 1 if r == 1 else 0
+			courts[int(c["suit"])] = int(courts.get(int(c["suit"]), 0)) + 1
+		if _my_total() <= 14:
+			_unlock("patron/heron")
+		if queens >= 2:
+			_unlock("patron/gancanagh")
+		if sevens >= 2:
+			_unlock("patron/salamander")
+		if aces >= 2:
+			_unlock("spell/fortune")
+		if mine.size() >= 5:
+			_unlock("patron/ghillie")
+		for k in courts:
+			if int(courts[k]) >= 3:
+				_unlock("wager/trio")
+		if loss_run >= 3:
+			_unlock("patron/cusith")
+		win_run += 1
+		loss_run = 0
+		if win_run >= 5:
+			_unlock("patron/clurichaun")
+		if paid >= 100:
+			_unlock("charm/crystal")
+	elif how == "push":
+		_unlock_count("pushes", 5, "wager/even")
+	else:
+		win_run = 0
+		loss_run += 1
+		lost_here += 1
+		if bust:
+			_unlock_count("busts", 10, "spell/wane")
+			if _my_total() == _limit() + 1:
+				_unlock_count("busts_by_one", 3, "patron/bogle")
+
+
+# The banner for a card just opened, at the top of the table.
+func _draw_unlocks(felt: Rect2) -> void:
+	if unlock_queue.is_empty():
+		return
+	var e: Array = unlock_queue[0]
+	if float(e[1]) < 0.0:
+		e[1] = clock
+	var t := clock - float(e[1])
+	if t > 3.6:
+		unlock_queue.pop_front()
+		return
+	var a := clampf(minf(t / 0.3, (3.6 - t) / 0.4), 0.0, 1.0)
+	a = a * a * (3.0 - 2.0 * a)
+	var o := str(e[0])
+	var d: Array = _describe(o)
+	var w := maxf(200.0, host.width(str(d[1]).to_upper(), "strong") + 40)
+	var r := Rect2(felt.get_center().x - w / 2.0, felt.position.y + 22 - 8 * (1.0 - a), w, 38)
+	var cv: CanvasItem = host.canvas
+	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if not UiFrames.nine(cv, "small_frame", r, Color(1, 1, 1, a)):
+		cv.draw_colored_polygon(host.cut_rect(r, 3), Color(0.08, 0.05, 0.15, 0.96 * a))
+	host.txt_c(r.get_center().x, r.position.y + 5, "UNLOCKED  -  NEW IN THE MARKET", "micro", Color(host.TEAL, a))
+	host.txt_c(r.get_center().x, r.position.y + 17, str(d[1]).to_upper(), "strong", Color(host.GOLD, a))
 
 
 func _open_charms() -> Array:
@@ -1241,6 +1352,7 @@ func _reserve_next() -> void:
 
 func _begin_round() -> void:
 	gold_round = false
+	lost_here = 0
 	if house_broken:
 		fp_depth += 1
 		_stat_max("free_play", fp_depth)
@@ -2203,9 +2315,12 @@ func _finish() -> void:
 		doubled = bool(h["doubled"])
 		var o: Array = _outcome()
 		_pay(str(o[0]), str(o[1]), false, bool(o[2]))
+		_unlock_hand(str(o[0]), false, bool(o[2]), 0)
 		won = won or str(o[0]) == "win"
 		words.append({"win": "wins", "lose": "loses", "push": "pushes"}[str(o[0])])
 	won_last = won
+	if gold - before >= 100:
+		_unlock("charm/crystal")
 	if words.size() == 2:
 		message = "First hand %s, second %s.  %s%d gold" % [words[0], words[1], "+" if gold >= before else "", gold - before]
 	else:
@@ -2246,6 +2361,7 @@ func _settle(how: String, why: String, natural: bool = false, bust: bool = false
 	last_how = how
 	var before := gold
 	_pay(how, why, natural, bust)
+	_unlock_hand(how, natural, bust, gold - before)
 	if why == MINUS_21:
 		_react("win", "MINUS 21!", Color("#b995e8"))
 	elif natural:
@@ -4005,6 +4121,7 @@ func _wager_settle(hit: bool, tier: int = -1) -> String:
 	wager_paid = 0
 	var called := str(WAGERS[wager_on][0])
 	if hit:
+		_unlock("wager/seven")
 		var pct: int = int(WAGERS[wager_on][2]) * 100
 		if WAGER_TIERS.has(wager_on):
 			var tiers: Array = WAGER_TIERS[wager_on]
@@ -4351,6 +4468,7 @@ func _can_cast(id: String) -> bool:
 func _cast(id: String) -> void:
 	if not _can_cast(id):
 		return
+	_unlock_count("casts", 25, "charm/seal_moon")
 	match id:
 		"flip":
 			var c: Dictionary = mine[mine.size() - 1]
@@ -4788,6 +4906,7 @@ func _held_box(i: int, t: Rect2) -> void:
 
 func _use_charm(id: String) -> void:
 	pick_kind = id
+	_unlock_count("charms", 10, "patron/knocker")
 	if id == "drops":
 		_rainbow_drops()
 		_resume()
@@ -4985,6 +5104,8 @@ func _snapshot(at: String) -> Dictionary:
 
 
 func _enter_shop() -> void:
+	if lost_here == 0:
+		_unlock("charm/ember")
 	rounds_done += 1
 	_stat_add("dealers")
 	beaten.append(_name())
@@ -5090,6 +5211,8 @@ func _rentals_leave() -> void:
 func _seat_patron(id: String) -> void:
 	_rent("patron", id)
 	patrons.append(id)
+	if patrons.size() >= 5:
+		_unlock("patron/wyrm")
 	if id == "pool":
 		pool_at = rounds_done
 
@@ -5188,6 +5311,7 @@ func _buy(i: int) -> void:
 
 func _open_pack(id: String) -> void:
 	pack_kind = id
+	_unlock_count("packs", 10, "patron/hedgehog")
 	var mega: bool = id.begins_with("mega_")
 	var n: int = 5 if mega else 3
 	pack_left = mini(n, (2 if mega else 1) + _n("hedgehog"))
@@ -5376,6 +5500,7 @@ func _queen_falls() -> void:
 
 # The Hunt is won: the final boss is bankrupt. On to the victory screen, then free play.
 func _hunt_won() -> void:
+	_unlock("charm/drops")
 	rounds_done += 1
 	_stat_add("dealers")
 	beaten.append(_name())
@@ -5399,7 +5524,6 @@ func _record_queen_win() -> void:
 # A run won (the Queen or the Hunt): the next deck, this deck's next oath, and the Hunt as the default from now on.
 func _record_win() -> void:
 	host.best["cards_wins"] = _wins() + 1          # each win opens the next deck
-	unlock_note = _unlocks_at(_wins())             # and maybe a few new cards
 	host.best["cards_won_" + deck_id] = 1
 	_stat_add("queens")
 	host.best["cards_oath_" + deck_id] = maxi(_oath_won(deck_id), oath)   # opens the next oath for this deck
@@ -5954,6 +6078,7 @@ const AF_EXIT_SECONDS := 2.0
 
 
 func _af_farewell(who: String) -> void:
+	_unlock("spell/hex")                 # (only a bankrupt dealer bids farewell)
 	phase = "farewell"
 	af_k = maxi(0, AF_CAST.find(_skin(who)))
 	af_name = _name().to_upper()
@@ -7093,6 +7218,7 @@ func draw(area: Rect2) -> void:
 	if not phase in ["over", "won"]:
 		_draw_seats(felt)       # (the run record holds its buttons there; its MVP stands for the patrons)
 	_draw_peek(felt)
+	_draw_unlocks(felt)
 	if not dice_wait.is_empty():
 		_draw_dice(felt)
 	waymarks.notice(host,panel,tip == "" and not deck_view and phase not in ["over","won","decks","book","title"] and not host.dragging)
@@ -8254,8 +8380,8 @@ func _draw_book(felt: Rect2) -> void:
 	if hover_o == "":
 		host.txt_c(plate.get_center().x, plate.position.y + 10, "POINT AT A PAGE", "micro", host.MUTED)
 	elif d.is_empty() and not _unlocked(hover_o):
-		var need := int(UNLOCKS[hover_o])
-		host.txt_c(plate.get_center().x, plate.position.y + 10, "OPENS AFTER %d WIN%s" % [need, "" if need == 1 else "S"], "micro", host.MUTED)
+		host.txt(plate.position + Vector2(8, 3), "LOCKED", "micro", host.MUTED)
+		host.wrap(plate.position + Vector2(8, 13), pw - 16, "To unlock: " + str(UNLOCKS[hover_o]), "label", host.SCREEN_TEXT, 12.0)
 	elif d.is_empty():
 		host.txt_c(plate.get_center().x, plate.position.y + 10, "NOT YET FOUND", "micro", host.MUTED)
 	else:
@@ -8842,8 +8968,8 @@ func _draw_over(felt: Rect2) -> void:
 	var why := ("\"%s\"  - Sorrel" % flirt_line) if won and flirt_line != "" else (over_why if over_why != "" else ("" if won else _over_line()))
 	if why != "":
 		host.wrap(Vector2(lx - 100, ly + 117), 200, why, "label", Color("#8fe8c4") if won else host.MUTED, 11.0)
-	if won and unlock_note > 0:
-		host.txt_c(lx, ly + 160, "%d new cards in the market!" % unlock_note, "label", host.GOLD)
+	if unlock_note > 0:
+		host.txt_c(lx, ly + 160, "%d new card%s unlocked this run!" % [unlock_note, "" if unlock_note == 1 else "s"], "label", host.GOLD)
 	# the right: the run record
 	var r := Rect2(felt.position.x + 236, felt.position.y + 24 + h, 206, 238)
 	_af_frame(r, tone, true)
