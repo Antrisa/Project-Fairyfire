@@ -28,6 +28,7 @@ const COURT_INK := ["#3f8a4a", "#c7742a", "#a4472f", "#3f6fa8"]
 const TableButtons := preload("res://art/arcade/controls/table_buttons.gd")
 const FeltFX := preload("res://art/arcade/felt_fx/felt.gd")
 const HandPayout := preload("res://art/arcade/felt_fx/payout.gd")
+const UiFrames := preload("res://scripts/ui_frames.gd")
 const DealRoute := preload("res://art/arcade/felt_fx/deal_route.gd")
 const SHOE_LEVELS := preload("res://art/arcade/felt_fx/shoe_levels.png")
 const START_GOLD := 12
@@ -3064,7 +3065,7 @@ func _draw_hunt_story(felt: Rect2) -> void:
 	r.position = r.position.round()
 	# (Z: "can it have the art like the rest of the UI") the run record's gem-cornered frame, her picture in a
 	# gold rim, and her name on a plate cut from the button art
-	_af_frame(r, host.GOLD)
+	_af_frame(r, host.GOLD, true)
 	if sorrel_pic == null:
 		sorrel_pic = _texture("res://art/arcade/dealers/sorrel/portrait.png")
 	var pic: Texture2D = sorrel_pic
@@ -3075,6 +3076,7 @@ func _draw_hunt_story(felt: Rect2) -> void:
 	if pic != null:
 		var cell := _portrait_cell("sorrel", str(story_faces[hunt_story]), clock - hunt_story_t)
 		cv.draw_texture_rect_region(pic, pr, Rect2(cell * 128, Vector2(128, 128)))
+	UiFrames.nine(cv, "portrait_frame", pr.grow(4))         # (Z's portrait frame over the gold rim)
 	TableButtons._part(cv, Vector2(pr.get_center().x - 36, pr.end.y + 6), int(TableButtons.ORIGINS[72]), 0, 72, 20)
 	host.txt_c(pr.get_center().x, pr.end.y + 7, "Sorrel", "label", host.GOLD)
 	host.wrap(Vector2(r.position.x + 122, r.position.y + 16), r.size.x - 136, str(story_lines[hunt_story]), "label", host.IVORY, 13.0)
@@ -5962,8 +5964,10 @@ func _af_spark(p: Vector2, size: float, col: Color, a: float) -> void:
 	cv.draw_rect(Rect2(p.x, p.y, 1, 1), Color(Color.WHITE, a))
 
 
-func _af_frame(r: Rect2, tone: Color) -> void:
+func _af_frame(r: Rect2, tone: Color, art: bool = false) -> void:
 	var cv: CanvasItem = host.canvas
+	if art and UiFrames.nine(cv, "window_frame", r):                 # (Z's window frame, art/arcade/ui)
+		return
 	cv.draw_rect(r.grow(2), Color("#080611"))
 	cv.draw_rect(r, tone)
 	cv.draw_rect(r.grow(-1), Color("#1c1630"))
@@ -7068,7 +7072,8 @@ func draw(area: Rect2) -> void:
 		if ty < free_y and str(host.hover).begins_with("held/"):
 			ty = maxf(panel.position.y + 4, held_y - 16 - th)   # (above the charm you're pointing at, not over it)
 		if ty < free_y:
-			host.canvas.draw_colored_polygon(host.cut_rect(Rect2(panel.position.x + 5, ty - 4, tw + 8, th + 6), 3), Color(0.1, 0.07, 0.18, 0.97))
+			if not UiFrames.nine(host.canvas, "small_frame", Rect2(panel.position.x + 3, ty - 6, tw + 12, th + 10)):
+				host.canvas.draw_colored_polygon(host.cut_rect(Rect2(panel.position.x + 5, ty - 4, tw + 8, th + 6), 3), Color(0.1, 0.07, 0.18, 0.97))
 		host.wrap(Vector2(panel.position.x + 9, ty), tw, tip, "label", host.INK, 12.0)
 	if _af_busy():
 		_draw_af_farewell(felt)
@@ -7097,7 +7102,8 @@ func _draw_dice(felt: Rect2) -> void:
 	var rolling: bool = dice_t < DICE_ROLL
 	var r := Rect2(felt.get_center().x - 110, felt.position.y + 54, 220, 128)
 	cv.draw_rect(felt, Color(0.04, 0.03, 0.09, 0.45))
-	host.panel(r)
+	if not UiFrames.nine(cv, "window_frame", r):
+		host.panel(r)
 	host.txt_c(r.get_center().x, r.position.y + 7, "DIE CARD", "micro", host.OCHRE)
 	host.txt_c(r.get_center().x, r.position.y + 18, "The dice tumble..." if rolling else "Pick one die, or both.", "label", host.INK)
 	var picked := 0
@@ -7132,7 +7138,8 @@ func _draw_numbers(felt: Rect2, c: Dictionary) -> void:
 	var nums: Array = c["opts"]
 	var r := Rect2(felt.get_center().x - 110, felt.position.y + 54, 220, 128)
 	cv.draw_rect(felt, Color(0.04, 0.03, 0.09, 0.45))
-	host.panel(r)
+	if not UiFrames.nine(cv, "window_frame", r):
+		host.panel(r)
 	host.txt_c(r.get_center().x, r.position.y + 7, "EVEN STEVEN" if int(nums[0]) == 2 else "ODD TODD", "micro", host.OCHRE)
 	host.txt_c(r.get_center().x, r.position.y + 18, "What does it count as?", "label", host.INK)
 	var picked := 0
@@ -7715,8 +7722,9 @@ func _draw_peek(felt: Rect2) -> void:
 	if not phase in ["bet", "deal", "insure", "turn", "dealer", "result"]:
 		return                           # only at the table: it sat over the market's tiles (Z, 12 Dec)
 	var w := Rect2(felt.end.x - 60, felt.end.y - PATRON_H - 82, 48, 66)
-	host.panel(w)
-	host.canvas.draw_rect(Rect2(w.position + Vector2(1, 1), Vector2(w.size.x - 2, 11)), Color("#8fd0ff", 0.22))
+	if not UiFrames.nine(host.canvas, "small_frame", w):
+		host.panel(w)
+	host.canvas.draw_rect(Rect2(w.position + Vector2(3, 2), Vector2(w.size.x - 6, 10)), Color("#8fd0ff", 0.22))
 	host.txt_c(w.get_center().x, w.position.y + 2, "NEXT", "micro", host.TEAL)
 	_draw_card(pile[pile.size() - 1], Vector2(w.position.x + 9, w.position.y + 17))
 
@@ -7728,8 +7736,9 @@ func _draw_foresight(felt: Rect2) -> void:
 	if house.is_empty() or int(house[house.size() - 1]["id"]) != foresight_id:
 		return                           # she has drawn it (or the deck moved on)
 	var w := Rect2(felt.position.x + 12, felt.position.y + 66, 84, 66)
-	host.panel(w)
-	host.canvas.draw_rect(Rect2(w.position + Vector2(1, 1), Vector2(w.size.x - 2, 11)), Color("#c0ffb8", 0.22))
+	if not UiFrames.nine(host.canvas, "small_frame", w):
+		host.panel(w)
+	host.canvas.draw_rect(Rect2(w.position + Vector2(3, 2), Vector2(w.size.x - 6, 10)), Color("#c0ffb8", 0.22))
 	host.txt_c(w.get_center().x, w.position.y + 2, "HER NEXT?", "micro", host.TEAL)
 	for i in 2:
 		_draw_card(foresight[i], Vector2(w.position.x + 9 + i * 36, w.position.y + 17))
@@ -7783,9 +7792,10 @@ func _tile(r: Rect2, n: int, o: String, btn_id: String, btn: String, can: bool, 
 	var d: Array = _describe(o)
 	var lit: bool = host.hover == btn_id and can
 	var col := _kind_colour(o)
-	host.panel(r, lit)
-	cv.draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(r.size.x - 2, 12)), Color(col, 0.26))
-	cv.draw_rect(Rect2(r.position + Vector2(1, 13), Vector2(r.size.x - 2, 1)), Color(col, 0.85))
+	if not UiFrames.nine(cv, "tile_frame_lit" if lit else "tile_frame", r):     # (Z's tile frame, art/arcade/ui)
+		host.panel(r, lit)
+	cv.draw_rect(Rect2(r.position + Vector2(4, 3), Vector2(r.size.x - 8, 11)), Color(col, 0.26))
+	cv.draw_rect(Rect2(r.position + Vector2(4, 14), Vector2(r.size.x - 8, 1)), Color(col, 0.85))
 	var kicker := str(d[0])
 	host.txt(Vector2(r.position.x + 6, r.position.y + 2), "%d  %s" % [n, kicker], "micro", host.RED if kicker == "BARGAIN" else (host.TEAL if kicker == "WAGER" else host.OCHRE))
 	var inner: float = r.size.x - 14
@@ -8520,10 +8530,11 @@ func _draw_oath_pick(felt: Rect2, show: String) -> void:
 	if top >= 1:
 		var box := Rect2(x + 2, y + 32, 11, 11)
 		var over: bool = mine_ and host.hover == "hunt_toggle"
-		cv.draw_rect(box, Color("#150f24"))
-		cv.draw_rect(box, host.GOLD if over or k > 0 else host.MUTED, false, 1.0)
-		if k > 0:
-			cv.draw_polyline(PackedVector2Array([box.position + Vector2(2, 5), box.position + Vector2(4, 8), box.position + Vector2(9, 2)]), host.GOLD, 2.0)
+		if not UiFrames.cell(cv, "checkbox", Rect2(box.position - Vector2(0, 1), Vector2(12, 12)), 1 if k > 0 else (2 if over else 0)):
+			cv.draw_rect(box, Color("#150f24"))
+			cv.draw_rect(box, host.GOLD if over or k > 0 else host.MUTED, false, 1.0)
+			if k > 0:
+				cv.draw_polyline(PackedVector2Array([box.position + Vector2(2, 5), box.position + Vector2(4, 8), box.position + Vector2(9, 2)]), host.GOLD, 2.0)
 		host.txt(Vector2(x + 18, y + 32), "THE HUNT  (H)", "micro", host.GOLD if k > 0 else host.IVORY)
 		if mine_:
 			host.hits.append(["hunt_toggle", Rect2(x, y + 30, 100, 15), true])
@@ -8796,7 +8807,7 @@ func _draw_over(felt: Rect2) -> void:
 		host.wrap(Vector2(lx - 100, ly + 117), 200, why, "label", Color("#8fe8c4") if won else host.MUTED, 11.0)
 	# the right: the run record
 	var r := Rect2(felt.position.x + 236, felt.position.y + 24 + h, 206, 238)
-	_af_frame(r, tone)
+	_af_frame(r, tone, true)
 	host.txt_c(r.get_center().x, r.position.y + 12, "RUN RECORD", "strong", tone)
 	# (Z, 12 Dec: "text still hard to read") the bigger label font throughout, in lighter colours
 	var soft := Color("#e2d6fa")
@@ -8824,7 +8835,8 @@ func _draw_over(felt: Rect2) -> void:
 		cv.draw_rect(pr.grow(1), Color(tone, 0.6))
 		if art_big[mvp] != null:
 			cv.draw_texture(art_big[mvp], pr.position)
-		FX.marked(cv, "portrait", pr, "gilded" if won else "glass", false, clock, 0)
+		if not UiFrames.nine(cv, "portrait_frame", pr.grow(4)):
+			FX.marked(cv, "portrait", pr, "gilded" if won else "glass", false, clock, 0)
 		host.wrap(Vector2(r.position.x + 82, r.position.y + 145), r.size.x - 92, str(PATRONS[mvp][0]), "label", host.IVORY, 11.0)
 		host.txt(Vector2(r.position.x + 82, r.position.y + 170), "+%d gold" % most, "label", Color("#7fd6b4"))
 	else:
@@ -8874,7 +8886,7 @@ func _draw_record_all(felt: Rect2, tone: Color) -> void:
 	host.hits.clear()                    # (only this list takes clicks while it's open)
 	cv.draw_rect(felt, Color(0.03, 0.02, 0.07, 0.75))
 	var r := felt.grow(-14)
-	_af_frame(r, tone)
+	_af_frame(r, tone, true)
 	host.txt_c(r.get_center().x, r.position.y + 10, ("BANKRUPTED" if oath >= 1 else "OUTLASTED") + "  %d" % beaten.size(), "strong", tone)
 	var cols := 3
 	var col_w := (r.size.x - 28) / cols

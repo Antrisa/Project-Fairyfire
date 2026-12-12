@@ -1,4 +1,5 @@
 extends RefCounted
+const UiFrames = preload("res://scripts/ui_frames.gd")
 # The standalone game's own screens, drawn over the table by scripts/host.gd in the game's look (the table buttons,
 # the fae panels): the main menu under the title, Settings, the pause menu (Esc in a run), a yes/no box and the
 # credits. None of them is in Echo Landing; the game script (arcade_cards.gd) knows nothing of them.
@@ -202,11 +203,15 @@ func _btn(id: String, r: Rect2, caption: String, main_one: bool = false, enabled
 
 
 func _box(r: Rect2, heading: String) -> float:
-	host.panel(r)
-	var inset := r.grow(-3)
-	host.canvas.draw_rect(inset, Color(host.GOLD, 0.35), false, 1.0)
+	# Z's window frame, a heading plate behind the title and the gem rule under it (art/arcade/ui)
+	if not UiFrames.nine(host.canvas, "window_frame", r):
+		host.panel(r)
+		host.canvas.draw_rect(r.grow(-3), Color(host.GOLD, 0.35), false, 1.0)
+	var hw: float = minf(r.size.x - 24, host.width(heading, "strong") + 48)
+	UiFrames.strip(host.canvas, "window_header", Vector2(r.get_center().x - hw / 2.0, r.position.y + 8), hw, 16)
 	host.txt_c(r.get_center().x, r.position.y + 8, heading, "strong", host.GOLD)
-	host.canvas.draw_rect(Rect2(r.position.x + 12, r.position.y + 30, r.size.x - 24, 1), host.RULE)
+	if not UiFrames.strip(host.canvas, "window_rule", Vector2(r.position.x + 12, r.position.y + 31), r.size.x - 24, 8):
+		host.canvas.draw_rect(Rect2(r.position.x + 12, r.position.y + 30, r.size.x - 24, 1), host.RULE)
 	return r.position.y + 38
 
 
@@ -285,10 +290,12 @@ func _draw_settings(view: Rect2) -> void:
 			var cell := Rect2(bx + i * 10, y + 3, 8, 14)
 			host.hits.append(["vol/%s/%d" % [which, i + 1], cell.grow_individual(1, 3, 1, 3), true])
 			var lit := i < on
-			host.canvas.draw_rect(cell, host.EDGE)
-			host.canvas.draw_rect(cell.grow(-1), host.GOLD if lit else host.BTN_OFF)
-			if host.hover == "vol/%s/%d" % [which, i + 1]:
-				host.canvas.draw_rect(cell, host.IVORY, false, 1.0)
+			var over: bool = host.hover == "vol/%s/%d" % [which, i + 1]
+			if not UiFrames.cell(host.canvas, "slider_pips", cell, 2 if over else (1 if lit else 0)):
+				host.canvas.draw_rect(cell, host.EDGE)
+				host.canvas.draw_rect(cell.grow(-1), host.GOLD if lit else host.BTN_OFF)
+				if over:
+					host.canvas.draw_rect(cell, host.IVORY, false, 1.0)
 		_btn("vol/%s/up" % which, Rect2(cx + 154, y, 40, BTN_H), "+", false, float(main.volumes[which]) < 0.999)
 		host.txt(Vector2(cx + 202, y + 4), "%d%%" % roundi(float(main.volumes[which]) * 100), "label", host.MUTED)
 		y += 26
