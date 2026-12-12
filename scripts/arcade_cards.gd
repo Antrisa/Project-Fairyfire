@@ -586,6 +586,10 @@ var pick_cards: Array = []
 var swap_new := ""              # the spell waiting to replace one of your five
 var resume_to := "advance"      # where a reward, charm or pack leads when it's done: "advance", "shop" or "enter_shop"
 var next_dealer := ""
+# What a hand's checkpoint keeps besides MARKET_FIELDS: the table as the bet is offered.
+const HAND_FIELDS := ["boss", "queen_games", "frost_card", "pile", "house", "owl_used", "crow_used", "gold_round",
+	"bar_ghost", "stack_seen", "deck_id"]
+var hand_save := {}             # the run at the start of this hand (continue run)
 const MARKET_FIELDS := [
 	"deck", "deck_id", "_uid", "spells", "seals", "charges", "dark", "patrons", "seats", "max_spells",
 	"wagers", "wager_on", "held", "gold", "dealer", "round_no", "rounds_done", "dealers_met",
@@ -717,6 +721,15 @@ func _init(h) -> void:
 		gold_hold = gold
 		scenes[_skin(dealer)] = _texture("res://art/arcade/gloaming_%s.png" % _skin(dealer))
 		phase = "shop"
+		if str(saved.get("at", "shop")) == "bet" and HAND_FIELDS.all(func(field): return saved.has(field)):
+			for field in HAND_FIELDS:
+				set(field, saved[field])
+			stack_shown = dealer_stack
+			queen_full = maxi(queen_full, dealer_stack)
+			opening_seen = true
+			_to_bet()                    # back at the start of the hand
+			if phase == "bet":
+				message = "Welcome back. The hand starts over."
 		return
 	_fresh_run()
 	phase = "title"                      # the title screen first, each time the cabinet is opened (10 Dec)
@@ -753,6 +766,7 @@ func hint() -> String:
 
 func _fresh_run() -> void:
 	_tally_skip()
+	hand_save = {}
 	mvp_gold = {}
 	over_why = ""
 	_build_deck()
@@ -1281,6 +1295,8 @@ func _to_bet() -> void:
 		over_why = "You couldn't cover her lowest bet (%d)." % int(_bets()[0])
 		new_best = host.record(rounds_done)
 		host.sfx("gt_over")
+	if phase == "bet":
+		hand_save = _snapshot("bet")     # the checkpoint a continued run comes back to
 
 
 # Out of gold with the Leprechaun still seated (even one the Hag is holding): he sells himself for his pot before the
@@ -4494,15 +4510,30 @@ func _seats_used() -> int:
 # ---------------------------------------------------------------- the Moonlit Market
 func save_market() -> void:
 	if phase == "shop":
-		var snapshot := {}
-		for field in MARKET_FIELDS:
+		host.best["glimmerjack_market"] = _snapshot("shop")
+	elif phase == "over":
+		host.best.erase("glimmerjack_market")
+	elif not hand_save.is_empty() and not phase in ["title", "decks", "won", "book"]:
+		# continue run (Z, 12 Dec: "if you exit you can start back at the beginning of the hand"): the run as it
+		# stood when this hand's bet was offered
+		host.best["glimmerjack_market"] = hand_save.duplicate(true)
+
+
+# The run, for the save: the market's fields and the extras since. At a hand ("bet"), the table too.
+func _snapshot(at: String) -> Dictionary:
+	var snapshot := {}
+	for field in MARKET_FIELDS:
+		snapshot[field] = get(field)
+	snapshot["oath"] = oath
+	snapshot["rented"] = rented.duplicate(true)
+	snapshot["prism"] = prism.duplicate()
+	snapshot["cu_ready"] = cu_ready
+	snapshot["final_boss"] = final_boss
+	snapshot["at"] = at
+	if at == "bet":
+		for field in HAND_FIELDS:
 			snapshot[field] = get(field)
-		snapshot["oath"] = oath
-		snapshot["rented"] = rented.duplicate(true)
-		snapshot["prism"] = prism.duplicate()
-		snapshot["cu_ready"] = cu_ready
-		snapshot["final_boss"] = final_boss
-		host.best["glimmerjack_market"] = snapshot.duplicate(true)
+	return snapshot.duplicate(true)
 
 
 func _enter_shop() -> void:
