@@ -51,14 +51,11 @@ static func stamp(host, felt:Rect2, word:String, tint:Color, gold:int, clock:flo
     var fit:=minf(1.0,(123-sw)/dw)
     dw=ceilf(dw*fit)
     var w:=ceilf(sw+dw)
-    var right:=felt.end.x-14.0
-    var x:=minf(right-w, felt.end.x-77-w*0.5)
-    var y:=felt.position.y+240
-    var compact:=split or x<last_card_right+41
-    if compact:
-        # The reserved bottom lane ends before the first possible patron seat.
-        x=felt.position.x+222-w
-        y=felt.position.y+278
+    # (Z, 12 Dec: "move to above the chip stack so its always in the same spot") one fixed place, over your chips and
+    # clear of the hand and its bet label, whatever the hand's size or a split; the fire rises over the empty felt above it
+    var compact:=false
+    var x:=felt.position.x+6
+    var y:=felt.position.y+196
     var at:=Vector2(x,y).round()
     var rect:=Rect2(at-Vector2(0,10),Vector2(w,20))
     cv.draw_set_transform(Vector2.ZERO)
