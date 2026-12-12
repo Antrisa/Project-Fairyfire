@@ -137,16 +137,30 @@ const RUN_LEN := 10             # dealers in a run before the Queen
 # Oaths (the full version, 12 Dec): difficulty levels, one set per deck. Each oath keeps every rule before it, and
 # winning a run under an oath opens the next one for that deck. id: [name, the rule it adds]
 const OATHS := [
-	["No Oath", "The table as it always was."],
+	["Classic", "The mini game's rules: survive five games at each of ten dealers, then the Queen."],
+	["The Hunt", "Bankrupt every dealer. Bosses at tables 3 and 6, a final boss at 8."],
 	["Deeper Purses", "Every dealer's purse is a quarter deeper."],
 	["Dear Market", "Everything in the market costs 1 more."],
 	["Early Cut", "The cut card comes up at 18 cards, not 12."],
 	["Lean Start", "You start with 4 less gold."],
 	["Crowded Table", "One fewer patron seat."],
 	["Bitter Losses", "Lost games cost a quarter more."],
-	["Early Tricks", "Dealers borrow tricks from dealer 4 on, not 6."],
-	["The Queen's Due", "The Queen's purses are half again as deep."],
+	["The Boss's Due", "Every boss's purse is half again as deep."],
 ]
+
+# The Hunt (Oath 1 and up; Z, 12 Dec: "all dealers have to be defeated instead of just surviving 5 games, and like
+# every 3rd dealer is a boss ... the 8th or something is the final boss before free play"; the Queen is dead by then,
+# so the Hunt ends on other final bosses). Eight tables, no game limit: bankrupt each dealer or run out trying.
+# Bosses are the table's dealer Crowned, with a health bar and a bounty. Final bosses are pluggable: each names the
+# dealer whose face and voice it wears until its own art arrives (then set it to its own id, once that's in DEALERS).
+const HUNT_LEN := 8
+const HUNT_BOSSES := [3, 6]
+const HUNT_PURSE := {"": 9, "mid": 16, "final": 30}     # in low bets
+# id: [name, the dealer it wears for now, what it does (shown on its tile), the tricks it borrows]
+const FINAL_BOSSES := {
+	"erlking": ["The Erl-King", "winter_king", "The lord of the Wild Hunt. Stakes rise every game, and what you lose feeds his purse.", ["coin_hag", "piper", "spider"]],
+	"moth_empress": ["The Moth Empress", "moth_queen", "She burns brightest last. Stakes rise every game, and what you lose feeds her purse.", ["glamourer", "puck", "thorn_queen"]],
+}
 
 # The final table (10 Dec; Zachary: "a final boss, a lot of money, and there are no rounds, you just have to bankrupt
 # her to earn back your name"; "you had to fight your way up to her"; "very pretty and happy, but as you steal her
@@ -379,6 +393,8 @@ var crowned := false            # the tenth dealer: two borrowed tricks, a deepe
 var deck_id := "fair"           # the deck this run is played with (DECKS)
 var oath := 0                   # the run's oath (OATHS)
 var oath_sel := 0               # the one picked on the deck screen
+var boss := ""                  # the Hunt: "" a regular table, "mid" a boss, "final" the final boss
+var final_boss := "erlking"     # the Hunt's final boss this run (FINAL_BOSSES)
 var queen_full := 0             # the Queen's purse when she sat down
 var queen_phase := 0            # 0 the Gilded Queen ... 3 the Shadow Queen
 var queen_games := 0            # games played against her
@@ -597,6 +613,9 @@ func _init(h) -> void:
 			set(field, saved[field])
 		oath = int(saved.get("oath", 0))
 		cu_ready = bool(saved.get("cu_ready", false))
+		final_boss = str(saved.get("final_boss", "erlking"))
+		if not FINAL_BOSSES.has(final_boss):
+			final_boss = FINAL_BOSSES.keys()[0]
 		gold_shown = gold
 		gold_hold = gold
 		scenes[dealer] = _texture("res://art/arcade/gloaming_%s.png" % dealer)
@@ -643,7 +662,7 @@ func _fresh_run() -> void:
 	spells = ["flip", "peek"]
 	seals.clear()
 	dark.clear()
-	seats = START_SEATS - (1 if _oath(5) else 0)
+	seats = START_SEATS - (1 if _oath(6) else 0)
 	max_spells = START_SPELLS
 	patrons.clear()
 	if deck_id == "unseelie":
@@ -655,7 +674,7 @@ func _fresh_run() -> void:
 	wagers.clear()
 	wager_on = ""
 	dealers_met.clear()
-	gold = START_GOLD - (4 if deck_id == "seelie" else 0) - (4 if _oath(4) else 0)
+	gold = START_GOLD - (4 if deck_id == "seelie" else 0) - (4 if _oath(5) else 0)
 	round_no = 1
 	rounds_done = 0
 	new_best = false
@@ -669,6 +688,8 @@ func _fresh_run() -> void:
 	house.clear()
 	moon_run = 0
 	cu_ready = false
+	boss = ""
+	final_boss = str(FINAL_BOSSES.keys()[_rand(FINAL_BOSSES.size())])
 	bee_stacks = 0
 	harp_stacks = 0
 	lep_pot = 0
@@ -896,9 +917,13 @@ func _uses(id: String) -> int:
 
 
 func _choose_dealer(number: int) -> String:
-	if rounds_done >= RUN_LEN and not house_broken:
+	if _hunt_table() and number >= HUNT_LEN:
+		return str(FINAL_BOSSES[final_boss][1])
+	if rounds_done >= RUN_LEN and not house_broken and not _hunt():
 		return "queen"
 	var tier: int = clampi((number - 2) / 3, 0, 2)
+	if _hunt_table():
+		tier = 0 if number <= 3 else (1 if number <= 6 else 2)
 	var left: Array = []
 	for id in (DEALER_TIERS[tier] if not house_broken else _regulars()):
 		if not dealers_met.has(id):
@@ -927,9 +952,20 @@ func _begin_round() -> void:
 	crowned = false
 	queen_games = 0
 	queen_phase = 0
+	boss = ""
+	if _hunt_table():
+		if round_no >= HUNT_LEN:
+			boss = "final"
+		elif HUNT_BOSSES.has(round_no):
+			boss = "mid"
 	if round_no == 1:
 		dealer = "sorrel"
-	elif rounds_done >= RUN_LEN and not house_broken:
+	elif boss == "final":
+		dealer = str(FINAL_BOSSES[final_boss][1])          # (a stand-in face until the boss's own art arrives)
+		dealers_met.append(dealer)
+		borrowed = Array(FINAL_BOSSES[final_boss][3]).duplicate()
+		crowned = true
+	elif rounds_done >= RUN_LEN and not house_broken and not _hunt():
 		dealer = "queen"                 # the final table
 		_af_encounter(10)
 	else:
@@ -937,9 +973,9 @@ func _begin_round() -> void:
 		dealers_met.append(dealer)
 		# later dealers borrow tricks: one from dealer 6, two for the tenth (Crowned) and in free play
 		var n := 0
-		if round_no >= (4 if _oath(7) else 6):
+		if round_no >= 6:
 			n = 1
-		if round_no >= RUN_LEN or house_broken:
+		if round_no >= RUN_LEN or house_broken or boss == "mid":
 			n = 2 + (fp_depth / 2 if house_broken else 0)   # free play: one more borrowed trick every second dealer
 			crowned = true
 		var pool: Array = []
@@ -950,6 +986,8 @@ func _begin_round() -> void:
 	if not scenes.has(dealer):
 		scenes[dealer] = _texture("res://art/arcade/gloaming_%s.png" % dealer)
 	dealer_stack = (QUEEN_PURSE if dealer == "queen" else (12 if crowned else 9)) * _bets()[0]
+	if _hunt_table():
+		dealer_stack = int(HUNT_PURSE[boss]) * int(_bets()[0])
 	if deck_id == "hunt":
 		dealer_stack = int(dealer_stack * 1.5)
 	dealer_stack = _oath_purse(dealer_stack)
@@ -1000,6 +1038,8 @@ func _begin_round() -> void:
 
 
 func _name() -> String:
+	if boss == "final":
+		return str(FINAL_BOSSES[final_boss][0])
 	if dealer == "queen":
 		return "Queen Aurelith, the %s Queen" % ("Shadow" if _look_id() == "shadow_queen" else "Gilded")
 	return str(DEALERS[dealer][0]) + (", Crowned" if crowned else "")
@@ -1038,7 +1078,7 @@ func _trick(id: String) -> bool:
 # The three bets on offer this round: low, middle, high.
 func _bets() -> Array:
 	var u: int = round_no * (2 if _trick("piper") else 1)
-	if dealer == "queen":
+	if dealer == "queen" or boss == "final":
 		u = (round_no + queen_games) * (2 if _trick("piper") else 1)   # the stakes rise every game at the final table
 	if house_broken and fp_depth > 0:
 		# free play: the stakes climb x1.6 every dealer, and her purse with them (it's counted in low bets), so the
@@ -1067,9 +1107,9 @@ func _to_bet() -> void:
 	phase = "bet"
 	# free play: if you can't cover her lowest bet, you're out (Zachary, 10 Dec: "if you can't cover the bet then
 	# it's another game over")
-	if house_broken and gold < int(_bets()[0]):
+	if (house_broken or _hunt()) and gold < int(_bets()[0]):
 		_lep_cash_in()
-	if house_broken and gold < int(_bets()[0]):
+	if (house_broken or _hunt()) and gold < int(_bets()[0]):
 		phase = "over"
 		over_at = clock
 		over_why = "You couldn't cover her lowest bet (%d)." % int(_bets()[0])
@@ -2125,7 +2165,7 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			cost *= 2
 		if _shadow():
 			cost *= 2
-		if _oath(6):
+		if _oath(7):
 			cost = ceili(cost * 1.25)
 		if has("mouse"):
 			cost = maxi(1, ceili(cost * pow(0.9, _n("mouse"))))
@@ -2153,7 +2193,7 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			cost = mini(cost, gold)
 			_tally_begin()
 			gold -= cost
-			if dealer == "queen":
+			if dealer == "queen" or boss == "final":
 				dealer_stack = mini(queen_full, dealer_stack + cost)     # back into her purse
 			_tally_add({"wait": 0.6, "do": "drain", "amount": cost})
 			message = "%s  -%d gold" % [why, cost]
@@ -2352,7 +2392,16 @@ func _oath_won(id: String) -> int:
 
 
 func _oath_open(id: String) -> int:
-	return mini(OATHS.size() - 1, _oath_won(id) + 1)
+	return mini(OATHS.size() - 1, maxi(_oath_won(id) + 1, 1 if _wins() > 0 else 0))
+
+
+# The Hunt is on (and not yet won: free play after it plays as it always has).
+func _hunt() -> bool:
+	return oath >= 1
+
+
+func _hunt_table() -> bool:
+	return _hunt() and not house_broken
 
 
 func _oath_step(d: int) -> void:
@@ -2370,15 +2419,15 @@ func _oath(k: int) -> bool:
 
 
 func _oath_purse(p: int) -> int:
-	if _oath(1):
+	if _oath(2):
 		p = ceili(p * 1.25)
-	if _oath(8) and dealer == "queen":
+	if _oath(8) and (dealer == "queen" or boss != ""):
 		p = ceili(p * 1.5)
 	return p
 
 
 func _cut_at() -> int:
-	return 18 if _oath(3) else CUT_AT
+	return 18 if _oath(4) else CUT_AT
 
 
 func _draw_title(area: Rect2) -> void:
@@ -3243,7 +3292,8 @@ func _after_game() -> void:
 		return
 	# Finish the table exit before offering a reward, a sweep pack or the market.
 	# Aurelith has her own change of form and ending.
-	if (dealer != "queen" or house_broken) and (dealer_stack <= 0 or game_no >= GAMES):
+	var done: bool = dealer_stack <= 0 if _hunt_table() else (dealer_stack <= 0 or game_no >= GAMES)
+	if (dealer != "queen" or house_broken) and done:
 		_af_farewell(dealer)
 		return
 	_continue_result()
@@ -3257,6 +3307,28 @@ func _continue_result() -> void:
 
 
 func _advance() -> void:
+	if _hunt_table():
+		if dealer_stack <= 0:
+			if boss == "final":
+				_hunt_won()
+			elif boss == "mid":
+				sweep_gold = 6 * int(_bets()[0])     # a boss's bounty, and a free pack
+				gold += sweep_gold
+				resume_to = "enter_shop"
+				phase = "sweep"
+				host.sfx("gt_house", 1.12)
+			else:
+				_enter_shop()
+			return
+		game_no += 1
+		if boss == "final":
+			queen_games += 1
+		if (game_no - 1) % 3 == 0:
+			for id in spells:            # no game limit here: your spells come back every three games
+				charges[id] = _uses(id)
+			message = "Your spells come back to you."
+		_to_bet()
+		return
 	if dealer == "queen" and not house_broken:
 		if dealer_stack <= 0:
 			_queen_falls()
@@ -4005,6 +4077,7 @@ func save_market() -> void:
 			snapshot[field] = get(field)
 		snapshot["oath"] = oath
 		snapshot["cu_ready"] = cu_ready
+		snapshot["final_boss"] = final_boss
 		host.best["glimmerjack_market"] = snapshot.duplicate(true)
 
 
@@ -4035,6 +4108,10 @@ func _enter_shop() -> void:
 	host.sfx("gt_shop")
 	if rounds_done >= RUN_LEN and not house_broken:
 		message = "Queen Aurelith is waiting. Spend well."
+	if _hunt_table() and round_no + 1 >= HUNT_LEN:
+		message = "%s is waiting. Spend well." % FINAL_BOSSES[final_boss][0]
+	elif _hunt_table() and HUNT_BOSSES.has(round_no + 1):
+		message = "The next dealer sits down Crowned: a boss. Spend well."
 
 
 # A reroll costs more with each dealer you've passed, and more again each time you reroll in the same market
@@ -4118,7 +4195,7 @@ func _stock() -> void:
 	if wagers.size() < MAX_WAGERS and not new_wagers.is_empty() and (wagers.is_empty() or rng.randf() < 0.5):
 		var w: String = str(new_wagers[_rand(new_wagers.size())])
 		shop_items[shop_items.size() - 1] = {"kind": "wager", "id": w, "price": int(WAGERS[w][3]), "sold": false}
-	if _oath(2):
+	if _oath(3):
 		for item in shop_items:
 			item["price"] = int(item["price"]) + 1
 
@@ -4339,16 +4416,36 @@ func _queen_falls() -> void:
 	_record_queen_win()
 
 
+# The Hunt is won: the final boss is bankrupt. On to the victory screen, then free play.
+func _hunt_won() -> void:
+	rounds_done += 1
+	_stat_add("dealers")
+	beaten.append(_name())
+	house_broken = true
+	new_best = host.record(rounds_done)
+	_record_win()
+	phase = "won"
+	over_at = clock
+	host.sfx("gt_house")
+
+
 func _record_queen_win() -> void:
 	rounds_done += 1
 	beaten.append("Queen Aurelith")
 	house_broken = true
 	new_best = host.record(rounds_done)
+	_record_win()
+	flirt_line = ""
+
+
+# A run won (the Queen or the Hunt): the next deck, this deck's next oath, and the Hunt as the default from now on.
+func _record_win() -> void:
 	host.best["cards_wins"] = _wins() + 1          # each win opens the next deck
 	host.best["cards_won_" + deck_id] = 1
 	_stat_add("queens")
 	host.best["cards_oath_" + deck_id] = maxi(_oath_won(deck_id), oath)   # opens the next oath for this deck
-	flirt_line = ""
+	if int(host.best.get("cards_oath_sel", 0)) == 0:
+		host.best["cards_oath_sel"] = 1                # (Z: the Hunt "becomes the default play option")
 
 
 func _queen_beaten() -> void:
@@ -5266,7 +5363,7 @@ func update(delta: float) -> void:
 		return                           # (the table waits while you look through your deck)
 	if dealer == "queen" or phase == "dying" or not qfx.is_empty():
 		_queen_tick(delta)
-	if dealer == "queen":
+	if dealer == "queen" or boss != "":
 		bar_ghost = stack_shown if bar_ghost < stack_shown else move_toward(bar_ghost, stack_shown, maxf(4.0, float(queen_full) * 0.12) * delta)
 		if queen_phase in [1, 2, 3] and rng.randf() < delta * (0.6 * queen_phase):
 			_sparks(_queen_face() + Vector2(rng.randf_range(-10, 10), rng.randf_range(-8, 12)), 1, Color("#f0cc60"), 20.0)   # bits falling
@@ -5761,11 +5858,18 @@ func draw(area: Rect2) -> void:
 		_draw_queen_bar(felt)
 	else:
 		var trick := str(DEALERS[dealer][1])
-		cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 12)), Color(0.04, 0.03, 0.09, 0.72))
-		var who := "DEALER %d   GAME %d OF %d   %s%s" % [round_no, game_no, GAMES, _name().to_upper(), ("   FREE PLAY %d" % fp_depth) if house_broken else ""]
-		host.txt(Vector2(felt.position.x + 8, felt.position.y + 1), who, "micro", host.GOLD if trick != "" else host.SCREEN_TEXT)
-		var stack := "HER GOLD %d" % roundi(stack_shown)
-		host.txt(Vector2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1), stack, "micro", host.GOLD)
+		var tiles_y := 15.0
+		if boss != "":
+			_draw_boss_bar(felt)                 # the Hunt's bosses: a health bar like the Queen's
+			tiles_y = 23.0
+		else:
+			cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 12)), Color(0.04, 0.03, 0.09, 0.72))
+			var who := "DEALER %d   GAME %d OF %d   %s%s" % [round_no, game_no, GAMES, _name().to_upper(), ("   FREE PLAY %d" % fp_depth) if house_broken else ""]
+			if _hunt_table():
+				who = "TABLE %d OF %d   GAME %d   %s" % [round_no, HUNT_LEN, game_no, _name().to_upper()]
+			host.txt(Vector2(felt.position.x + 8, felt.position.y + 1), who, "micro", host.GOLD if trick != "" else host.SCREEN_TEXT)
+			var stack := "HER GOLD %d" % roundi(stack_shown)
+			host.txt(Vector2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1), stack, "micro", host.GOLD)
 		# her powers as tiles along the top (Zachary, 11 Dec: "patron squares ... without a bunch of text always on
 		# screen"): her own trick first, then the borrowed ones; hover one to read it
 		var powers: Array = []
@@ -5777,7 +5881,7 @@ func draw(area: Rect2) -> void:
 			var id := str(powers[i])
 			var lent: bool = i > 0 or trick == ""
 			var short := str(TRICK_SHORT.get(id, DEALERS[id][0])).split(" (")[0]
-			_trick_tile(Rect2(felt.position + Vector2(6, 15) + _tile_step(i), Vector2(25, 25)), id,
+			_trick_tile(Rect2(felt.position + Vector2(6, tiles_y) + _tile_step(i), Vector2(25, 25)), id,
 				short + ("  (borrowed from %s)" % DEALERS[id][0] if lent else ""), str(DEALERS[id][1]), Color("#e889b8") if lent else host.GOLD)
 	if phase in ["bet", "deal", "insure", "turn", "dealer", "result", "farewell"]:
 		_draw_mountain()  # Bet labels and cards stay in front of the stacks.
@@ -5828,6 +5932,8 @@ func draw(area: Rect2) -> void:
 	var say := message
 	if phase == "bet":
 		say = "Place your bet. Bankrupt her to win back your name." if dealer == "queen" else "Place your bet. Empty her stack before game %d for a big prize." % GAMES
+		if _hunt_table():
+			say = "Place your bet. Bankrupt %s to move on." % ("the boss" if boss != "" else "her")
 	if say != "":
 		var mw: float = host.width(say, "label") + 16
 		cv.draw_rect(Rect2(mid - mw / 2.0, felt.position.y + 187, mw, 17), Color(0.04, 0.03, 0.09, 0.8))
@@ -7324,7 +7430,7 @@ func _draw_decks(felt: Rect2) -> void:
 			_suit(1, Vector2(r.end.x - 7, r.position.y + 7), 4.0, Color("#f0cc60"))     # won with this deck
 		if not open:
 			var need := i - _wins()
-			host.txt_c(r.get_center().x, r.end.y - 13, "WIN %d MORE" % need, "micro", host.MUTED)
+			host.txt_c(r.get_center().x, r.end.y - 13, "%d MORE" % need, "micro", host.MUTED)
 		elif picked:
 			host.txt_c(r.get_center().x, r.end.y - 13, "PICKED", "micro", Color("#f0cc60"))
 		elif _oath_won(id) > 0:
@@ -7345,13 +7451,13 @@ func _draw_oath_pick(felt: Rect2, show: String) -> void:
 	var mine_ := show == deck_sel
 	TableButtons.draw(host, clock, "oath_down", Rect2(x, y, 20, 20), "<", false, k > 0 and mine_)
 	TableButtons.draw(host, clock, "oath_up", Rect2(x + 130, y, 20, 20), ">", false, k < top and mine_)
-	host.txt_c(x + 75, y + 4, "OATH %d" % k if k > 0 else "NO OATH", "label", host.GOLD if k > 0 else host.IVORY)
+	host.txt_c(x + 75, y + 4, "OATH %d" % k if k > 0 else "CLASSIC", "label", host.GOLD if k > 0 else host.IVORY)
 	for i in OATHS.size() - 1:            # eight pips: sworn, open, and still locked
 		var c := Color("#f0cc60") if i < k else (Color("#6a5a8a") if i < top else Color(0.25, 0.22, 0.3))
 		cv.draw_rect(Rect2(Vector2(x + 27 + i * 12, y + 24), Vector2(8, 2)), c)
 	var line := ""
 	if k == 0:
-		line = "Win a run with this deck to open the first oath." if top == 0 else "Swear an oath for a harder table: the arrows, or < and >."
+		line = "Win a run to open the first oath: the Hunt." if top == 0 else "CLASSIC: the mini game's rules. Swear an oath with the arrows, or < and >."
 	else:
 		line = "%s: %s" % [str(OATHS[k][0]).to_upper(), OATHS[k][1]] + ("  Plus oaths 1-%d." % (k - 1) if k > 2 else ("  Plus oath 1." if k == 2 else ""))
 	host.txt(Vector2(felt.position.x + 24, felt.position.y + 199), line, "micro", host.GOLD if k > 0 else host.MUTED)
@@ -7397,6 +7503,33 @@ func _draw_cracks(felt: Rect2, off: Vector2) -> void:
 			cv.draw_line(a, b, Color(1.0, 0.9, 0.55, 0.3 * shine), 3.0)               # light leaking through
 			cv.draw_line(a + Vector2(1, 1), b + Vector2(1, 1), Color("#2a1408"), 1.0)  # the seam's shadow
 			cv.draw_line(a, b, Color("#ffd75a"), 1.0)
+
+
+# A boss's purse in the Hunt (12 Dec): one bar like the Queen's, violet for a boss and red for the final boss.
+func _draw_boss_bar(felt: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	var final_: bool = boss == "final"
+	var ink := Color("#ff7280") if final_ else Color("#cb84ff")
+	cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 22)), Color(0.04, 0.03, 0.09, 0.8))
+	var who := "%s   TABLE %d OF %d   GAME %d   %s" % ["FINAL BOSS" if final_ else "BOSS", round_no, HUNT_LEN, game_no, _name().to_upper()]
+	host.txt(Vector2(felt.position.x + 8, felt.position.y + 1), who, "micro", ink)
+	var stack := "HER GOLD %d" % roundi(stack_shown)
+	host.txt(Vector2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1), stack, "micro", host.GOLD)
+	var bar := Rect2(felt.position.x + 8, felt.position.y + 11, felt.size.x - 16, 7)
+	cv.draw_rect(bar.grow(1), Color("#150f24"))
+	cv.draw_rect(bar, Color("#2a1c47"))
+	var full := maxf(1.0, float(queen_full))
+	var f := clampf(stack_shown / full, 0.0, 1.0)
+	var g := clampf(bar_ghost / full, 0.0, 1.0)
+	if g > f:
+		cv.draw_rect(Rect2(bar.position.x + bar.size.x * f, bar.position.y, bar.size.x * (g - f), bar.size.y), Color(1.0, 0.95, 0.85, 0.85))
+	var body := Color("#b0303e") if final_ else Color("#8f5fd0")
+	var top := Color("#ff9aa0") if final_ else Color("#e0c4ff")
+	cv.draw_rect(Rect2(bar.position, Vector2(bar.size.x * f, bar.size.y)), body)
+	cv.draw_rect(Rect2(bar.position, Vector2(bar.size.x * f, 2)), top)
+	var gx := fposmod(clock * 0.35, 1.4) - 0.2
+	if gx > 0.0 and gx < f:
+		cv.draw_rect(Rect2(bar.position.x + bar.size.x * gx, bar.position.y + 2, 3, bar.size.y - 4), Color(1, 1, 1, 0.4))
 
 
 # The Queen's purse as a great gold bar across the top of the table, chipping away (Zachary: "a giant gold health bar
@@ -7471,8 +7604,13 @@ func _draw_pick(felt: Rect2) -> void:
 
 
 func _draw_shop(felt: Rect2) -> void:
-	_dim(felt, "THE MOONLIT MARKET", "NEXT: %s  /  %s" % [DEALERS[next_dealer][0], TRICK_SHORT.get(next_dealer, "Win back your name")])
-	_trick_tile(Rect2(felt.position + Vector2(8, 6), Vector2(26, 26)), next_dealer, DEALERS[next_dealer][0], DEALERS[next_dealer][1], host.GOLD)
+	var nb := ""                         # the Hunt: is the next table a boss?
+	if _hunt_table():
+		nb = "final" if round_no + 1 >= HUNT_LEN else ("mid" if HUNT_BOSSES.has(round_no + 1) else "")
+	var nname := str(FINAL_BOSSES[final_boss][0]) if nb == "final" else str(DEALERS[next_dealer][0])
+	var nsub := "FINAL BOSS" if nb == "final" else (("BOSS  /  " if nb == "mid" else "") + str(TRICK_SHORT.get(next_dealer, "Win back your name")))
+	_dim(felt, "THE MOONLIT MARKET", "NEXT: %s  /  %s" % [nname, nsub])
+	_trick_tile(Rect2(felt.position + Vector2(8, 6), Vector2(26, 26)), next_dealer, nname, str(FINAL_BOSSES[final_boss][2]) if nb == "final" else str(DEALERS[next_dealer][1]), host.GOLD)
 	var w := 108.0
 	var x0 := felt.get_center().x - (w * shop_items.size() + 6 * (shop_items.size() - 1)) / 2.0
 	for i in shop_items.size():
@@ -7498,7 +7636,7 @@ func _draw_shop(felt: Rect2) -> void:
 		var note := Rect2(felt.position.x + 12, y + 28, nw, 12.0 * host.lines(nw - 12, MARKET_LESSON, "label") + 10)
 		host.canvas.draw_colored_polygon(host.cut_rect(note, 3), Color(1.0, 0.96, 0.86, 0.95))
 		host.wrap(note.position + Vector2(6, 5), note.size.x - 12, MARKET_LESSON, "label", Color(0.16, 0.11, 0.24), 12.0)
-	TableButtons.draw(host, clock, "leave_shop", Rect2(felt.end.x - 12 - 100, y, 100, 20), "Face the Queen" if rounds_done >= RUN_LEN and not house_broken else "Next Dealer", true)
+	TableButtons.draw(host, clock, "leave_shop", Rect2(felt.end.x - 12 - 100, y, 100, 20), ("Final Boss" if _hunt() else "Face the Queen") if (rounds_done >= (HUNT_LEN - 1 if _hunt() else RUN_LEN) and not house_broken) else ("Face the Boss" if _hunt_table() and HUNT_BOSSES.has(round_no + 1) else "Next Dealer"), true)
 
 
 func _over_line() -> String:
@@ -7546,7 +7684,7 @@ func _draw_over(felt: Rect2) -> void:
 	cv.draw_set_transform(Vector2(lx, ly + 70), 0.0, Vector2(2, 2))
 	host.txt_c(0, 0, "VICTORY" if won else "BANKRUPT", "strong", tone)
 	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	host.txt_c(lx, ly + 104, "YOUR NAME IS YOURS AGAIN." if won else "THE HOUSE KEEPS YOUR NAME.", "micro", host.IVORY)
+	host.txt_c(lx, ly + 104, ("THE HUNT IS YOURS." if oath >= 1 else "YOUR NAME IS YOURS AGAIN.") if won else "THE HOUSE KEEPS YOUR NAME.", "micro", host.IVORY)
 	var why := ("\"%s\"  - Sorrel" % flirt_line) if won and flirt_line != "" else (over_why if over_why != "" else ("" if won else _over_line()))
 	if why != "":
 		host.wrap(Vector2(lx - 100, ly + 117), 200, why, "label", Color("#8fe8c4") if won else host.MUTED, 11.0)
@@ -7586,7 +7724,7 @@ func _draw_over(felt: Rect2) -> void:
 		host.txt(Vector2(r.position.x + 82, r.position.y + 156), "NONE THIS RUN", "micro", host.MUTED)
 	# the outlasted, in a line
 	var names := "No one yet" if beaten.is_empty() else ", ".join(PackedStringArray(beaten))
-	host.wrap(Vector2(r.position.x + 14, r.position.y + 192), r.size.x - 28, "Outlasted: " + names, "micro", host.MUTED, 9.0)
+	host.wrap(Vector2(r.position.x + 14, r.position.y + 192), r.size.x - 28, ("Bankrupted: " if oath >= 1 else "Outlasted: ") + names, "micro", host.MUTED, 9.0)
 	cv.draw_rect(felt, Color(0.03, 0.02, 0.07, 1.0 - clampf(t / 0.42, 0.0, 1.0)))
 	var br := Rect2(felt.position.x + 236, felt.end.y - 34, 206, 20)
 	if won:
