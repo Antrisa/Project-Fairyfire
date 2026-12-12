@@ -324,6 +324,22 @@ const TALK_HUNT_EXTRA := {
 	"cailleach": {"sit": ["The border freezes the moment you near it. I keep it so.", "Escape? Through my winter? Brave."],
 		"out": ["Spring comes for you, then. The road is clear."]},
 }
+# What a dealer says when you last her five games without emptying her purse (Z, 12 Dec: "a unique line from all of
+# them about outlasting them, or I've got other things to do, I'm sending another dealer").
+const TALK_OUTLAST := {
+	"sorrel": ["Five games and you're still standing? Go on, someone meaner is waiting for you."],
+	"thorn_queen": ["Still breathing? Fine. My roses need tending. Someone else can bleed you."],
+	"winter_king": ["You've lasted the cold. I have a kingdom to freeze. Another will deal."],
+	"glamourer": ["You've outlasted the show, darling. I need a new gown. Next!"],
+	"puck": ["Five games! I'm bored. I'm off to switch someone's boots. Next dealer!"],
+	"moth_queen": ["The candle's burning low, and you're still here. I'm off to the lanterns."],
+	"piper": ["The song's over and you're still dancing. I'll play somewhere else tonight."],
+	"spider": ["You slipped through five games. I have other webs to mend. Off you go."],
+	"coin_hag": ["Lasted, have you? Bah. I've coins to count. Someone else can rob you."],
+	"changeling": ["Still you? I'm tired of this face. I'll send someone new."],
+	"brollachan": ["You didn't fade. Strange. The dark has other places to be."],
+	"mirror_maid": ["You held your own reflection five games. I'll find another face to wear."],
+}
 const TALK := {
 	"sorrel": {"sit": ["First time at my table? Sit. I'll be gentle.", "Fairy gold spends like any other. For now."],
 		# the Queen is dead, and the dealer from your first table comes back to keep you playing (Zachary, 10 Dec: "the
@@ -1201,6 +1217,7 @@ func _begin_round() -> void:
 			held.append({"id": last, "dark": true})   # the Fetch: a shadow double
 		_chimes(["fetch"], 1.0)
 	borrowed.clear()
+	outlast_said = false
 	crowned = false
 	queen_games = 0
 	queen_phase = 0
@@ -2089,6 +2106,8 @@ func _talk(what: String) -> void:
 		return
 	var who: String = dealer if TALK.has(dealer) and not _shadow() else _art_id()
 	var lines: Array = TALK.get(who, {}).get(what, [])
+	if what == "outlast":
+		lines = TALK_OUTLAST.get(who, TALK_OUTLAST["sorrel"])
 	if _hunt_table() and TALK_HUNT.get(who, {}).has(what):
 		lines = TALK_HUNT[who][what]
 	elif _hunt_table() and TALK_HUNT_EXTRA.get(who, {}).has(what):
@@ -4029,10 +4048,24 @@ func _after_game() -> void:
 	# Finish the table exit before offering a reward, a sweep pack or the market.
 	# Aurelith has her own change of form and ending.
 	var done: bool = dealer_stack <= 0 if _hunt_table() else (dealer_stack <= 0 or game_no >= GAMES)
+	if (dealer != "queen" or house_broken) and done and dealer_stack > 0:
+		# (Z, 12 Dec) five games survived but her purse not emptied: she isn't beaten, so no farewell. She waves
+		# you on with a line of her own, and the next press moves on.
+		if not outlast_said:
+			outlast_said = true
+			_talk("outlast")
+			said_t = 5.0
+			message = "You outlasted %s. On to the next table." % _name()
+			return
+		_continue_result()
+		return
 	if (dealer != "queen" or house_broken) and done:
 		_af_farewell(dealer)
 		return
 	_continue_result()
+
+
+var outlast_said := false           # her "you outlasted me" line has been said this table
 
 
 func _continue_result() -> void:
