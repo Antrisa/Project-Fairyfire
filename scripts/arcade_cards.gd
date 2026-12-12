@@ -731,6 +731,11 @@ var tally: Array = []           # steps still to come: {wait, do, ...}
 var tally_t := 0.0              # time to the next step
 var tally_n := 0                # steps sounded so far (each a note higher)
 var tally_sum := 0              # the running figure in the box by the stamp
+# The payout badge counts up to tally_sum (Z, 12 Dec: "should go up, not just show all gold at once", so the fire
+# lights and changes colour as it climbs)
+var pay_from := 0.0
+var pay_to := 0
+var pay_at := -10.0
 var tally_bump := -10.0         # when that figure last changed (it swells)
 var tally_done_at := -10.0
 var holding := false            # the counter waits at gold_hold while a tally runs
@@ -3623,6 +3628,8 @@ func _tally_begin() -> void:
 	tally_prev_sum = -1
 	tally_n = 0
 	tally_sum = 0
+	pay_from = 0.0
+	pay_to = 0
 
 
 func _tally_add(st: Dictionary) -> void:
@@ -6020,6 +6027,8 @@ func _draw_fx() -> void:
 		stamp_life = stamp_age + 1.0
 	elif tally_done_at > hand_fx_at:
 		stamp_life = maxf(1.8, tally_done_at - hand_fx_at + 1.6)
+	if hand_fx == "win" and pay_to > 0:
+		stamp_life = maxf(stamp_life, pay_at - hand_fx_at + _pay_dur() + 1.2)   # (the count finishes before it fades)
 	if stamp != "" and stamp_age < stamp_life and phase == "result":
 		# the result, stamped under your hand: it lands big and settles
 		var land := clampf(stamp_age / 0.14, 0.0, 1.0)
@@ -6029,7 +6038,7 @@ func _draw_fx() -> void:
 			# Z's Payout Fire pack: one badge right of your cards, flame by the hand's winnings
 			var right_edge := _hand_x0(mine.size()) + maxi(0, mine.size() - 1) * _card_step(mine.size()) + 30
 			var split_layout := not split_done.is_empty() or not split_wait.is_empty()
-			HandPayout.stamp(host, felt_at, stamp, stamp_col, tally_sum, clock, fade, right_edge, split_layout)
+			HandPayout.stamp(host, felt_at, stamp, stamp_col, _pay_shown(), clock, fade, right_edge, split_layout)
 		else:
 			var sw: float = host.width(stamp, "strong") + 16.0
 			cv.draw_set_transform(Vector2(felt_at.get_center().x, felt_at.position.y + 261), 0.0, Vector2(size, size))
@@ -6070,6 +6079,21 @@ func _draw_fx() -> void:
 				var at: Vector2 = f["p"]
 				host.txt(Vector2(at.x - host.width(text, "strong") / 2.0 + 1, at.y + 1), text, "strong", Color(0.04, 0.03, 0.09, a))
 				host.txt(Vector2(at.x - host.width(text, "strong") / 2.0, at.y), text, "strong", Color(f["col"], a))
+
+
+# The badge's figure, eased in and out up to the hand's winnings: longer for bigger wins (up to 2 s).
+func _pay_dur() -> float:
+	return clampf(0.6 + 0.4 * log(maxf(1.0, float(pay_to))) / log(10.0), 0.6, 2.0)
+
+
+func _pay_shown() -> int:
+	if tally_sum != pay_to:
+		var k := clampf((clock - pay_at) / _pay_dur(), 0.0, 1.0)
+		pay_from = lerpf(pay_from, float(pay_to), k * k * (3.0 - 2.0 * k))
+		pay_to = tally_sum
+		pay_at = clock
+	var t := clampf((clock - pay_at) / _pay_dur(), 0.0, 1.0)
+	return maxi(1, int(roundf(lerpf(pay_from, float(pay_to), t * t * (3.0 - 2.0 * t)))))
 
 
 # How far one of your cards is from its place after a result: a win hops along the hand, a bust shakes then drops,
