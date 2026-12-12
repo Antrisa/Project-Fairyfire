@@ -2281,13 +2281,19 @@ const SYLLABLE := {"sorrel": 0.075, "thorn_queen": 0.095, "winter_king": 0.125, 
 
 # A line said aloud: a syllable for every few letters, with a lilt, rising at a question and bright at a "!".
 func _voice(line: String, after: float = 0.0) -> void:
-	var n := clampi(line.length() / 5, 3, 11)
-	var gap: float = float(SYLLABLE.get(_art_id(), 0.08))
+	_voice_as(_art_id(), dealer, line, after)
+
+
+# (who: the dealer, for her quirks; voice: whose syllables. mood: her pitch for the face she's pulling; most: the
+# longest a line runs, in syllables)
+func _voice_as(voice: String, who: String, line: String, after: float = 0.0, mood: float = 1.0, most: int = 11) -> void:
+	var n := clampi(line.length() / 5, 3, most)
+	var gap: float = float(SYLLABLE.get(voice, 0.08))
 	var asks := line.strip_edges().ends_with("?")
 	var cries := line.find("!") != -1
-	var db := -3.0 if dealer in ["moth_queen", "spider"] else -5.0
+	var db := -3.0 if who in ["moth_queen", "spider"] else -5.0
 	for k in n:
-		var lilt := 1.0 + 0.06 * sin(float(k) * 1.9) + rng.randf_range(-0.04, 0.04)
+		var lilt := mood * (1.0 + 0.06 * sin(float(k) * 1.9) + rng.randf_range(-0.04, 0.04))
 		if asks and k >= n - 2:
 			lilt *= 1.12 + 0.08 * float(k - (n - 2))
 		elif k == n - 1:
@@ -2295,9 +2301,9 @@ func _voice(line: String, after: float = 0.0) -> void:
 		if cries and k == 0:
 			lilt *= 1.1
 		var when := after + float(k) * gap * rng.randf_range(0.9, 1.25) + (0.06 if k > 0 and k % 4 == 0 else 0.0)
-		if dealer == "changeling":
+		if who == "changeling":
 			lilt *= 1.35 if rng.randf() < 0.3 else 1.0     # her voice slips between two people
-		sounds_due.append([when, "gt_v_" + _art_id(), lilt, db + (1.5 if cries and k == 0 else 0.0)])
+		sounds_due.append([when, "gt_v_" + voice, lilt, db + (1.5 if cries and k == 0 else 0.0)])
 
 
 func _finish() -> void:
@@ -3209,6 +3215,7 @@ func _story_open(lines: Array, faces: Array, key: String, end: String) -> void:
 	story_end = end
 	hunt_story = 0
 	hunt_story_t = clock
+	_story_say()
 # (Z: "can she have expressions in the window") each line's face from her portrait sheet: it plays once, then she
 # talks a moment, then idles
 const HUNT_STORY_FACES := ["victory", "talking", "fidget", "happy"]
@@ -3222,6 +3229,20 @@ func _hunt_story_next() -> void:
 	if hunt_story >= story_lines.size():
 		hunt_story = -1
 		host.best[story_key] = 1
+	_story_say()
+
+
+# (Z, 12 Dec: speaking sounds for Sorrel's tellings) each page said in her own voice, pitched to the face she pulls;
+# a page turned early cuts the last one short
+const STORY_MOOD := {"happy": 1.04, "victory": 1.07, "fidget": 0.95, "talking": 1.0}
+
+
+func _story_say() -> void:
+	sounds_due = sounds_due.filter(func(d): return str(d[1]) != "gt_v_sorrel")
+	if hunt_story < 0 or hunt_story >= story_lines.size():
+		return
+	var face := str(story_faces[hunt_story]) if hunt_story < story_faces.size() else "talking"
+	_voice_as("sorrel", "sorrel", str(story_lines[hunt_story]), 0.15, float(STORY_MOOD.get(face, 1.0)), 16)
 
 
 func _draw_hunt_story(felt: Rect2) -> void:
