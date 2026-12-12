@@ -6009,8 +6009,17 @@ func update(delta: float) -> void:
 		_run(action)
 
 
+var record_all := false         # the run record's full list of dealers, opened from "View all" (Z, 12 Dec)
+
+
 func press(id: String) -> void:
 	if _af_busy():
+		return
+	if id == "record_all":
+		record_all = not record_all
+		return
+	if record_all:
+		record_all = false           # (any other click closes the list first)
 		return
 	if id.begins_with("look/"):
 		return                       # a card's effects, read on hover; nothing to click
@@ -8446,8 +8455,31 @@ func _draw_over(felt: Rect2) -> void:
 	else:
 		host.txt(Vector2(r.position.x + 82, r.position.y + 156), "NONE THIS RUN", "micro", host.MUTED)
 	# the outlasted, in a line
-	var names := "No one yet" if beaten.is_empty() else ", ".join(PackedStringArray(beaten))
-	host.wrap(Vector2(r.position.x + 14, r.position.y + 192), r.size.x - 28, ("Bankrupted: " if oath >= 1 else "Outlasted: ") + names, "micro", host.MUTED, 9.0)
+	# (Z, 12 Dec: a long run's list ran out of the box. It drops "The", then names from the end, "and N more".)
+	var lead := "Bankrupted: " if oath >= 1 else "Outlasted: "
+	var room_w: float = r.size.x - 28
+	var room_lines := int(floorf((r.end.y - 6 - (r.position.y + 192)) / 9.0))
+	var line := lead + ("No one yet" if beaten.is_empty() else ", ".join(PackedStringArray(beaten)))
+	if host.lines(room_w, line, "micro") > room_lines:
+		var short: Array = []
+		for nm in beaten:
+			short.append(str(nm).trim_prefix("The ").trim_prefix("Queen "))
+		var shown := short.size()
+		line = lead + ", ".join(PackedStringArray(short))
+		if host.lines(room_w, line, "micro") > room_lines:
+			room_lines -= 1                      # the last line holds "VIEW ALL"
+		while shown > 1 and host.lines(room_w, line, "micro") > room_lines:
+			shown -= 1
+			line = lead + ", ".join(PackedStringArray(short.slice(0, shown))) + " and %d more" % (short.size() - shown)
+		if shown < short.size():
+			var vy := r.position.y + 192 + 9.0 * room_lines
+			var vs := "VIEW ALL %d" % short.size()
+			var vr := Rect2(r.end.x - 14 - host.width(vs, "micro") - 4, vy - 2, host.width(vs, "micro") + 8, 12)
+			host.hits.append(["record_all", vr, true])
+			if host.hover == "record_all":
+				cv.draw_rect(vr, Color(host.TEAL, 0.2))
+			host.txt(Vector2(vr.position.x + 4, vy), vs, "micro", host.TEAL)
+	host.wrap(Vector2(r.position.x + 14, r.position.y + 192), room_w, line, "micro", host.MUTED, 9.0)
 	cv.draw_rect(felt, Color(0.03, 0.02, 0.07, 1.0 - clampf(t / 0.42, 0.0, 1.0)))
 	var br := Rect2(felt.position.x + 236, felt.end.y - 34, 206, 20)
 	if won:
@@ -8455,3 +8487,31 @@ func _draw_over(felt: Rect2) -> void:
 	else:
 		TableButtons.draw(host, clock, "again", Rect2(br.position.x, br.position.y, 100, 20), "Play Again", true)
 	TableButtons.draw(host, clock, "leave", Rect2(br.end.x - 100, br.position.y, 100, 20), "Leave")
+	if record_all:
+		_draw_record_all(felt, tone)
+
+
+# Every dealer of the run, in columns over the table, opened from the run record's "View all" (Z, 12 Dec: "for free
+# play maybe there is a view more to see all the dealers defeated").
+func _draw_record_all(felt: Rect2, tone: Color) -> void:
+	var cv: CanvasItem = host.canvas
+	host.hits.clear()                    # (only this list takes clicks while it's open)
+	cv.draw_rect(felt, Color(0.03, 0.02, 0.07, 0.75))
+	var r := felt.grow(-14)
+	_af_frame(r, tone)
+	host.txt_c(r.get_center().x, r.position.y + 10, ("BANKRUPTED" if oath >= 1 else "OUTLASTED") + "  %d" % beaten.size(), "strong", tone)
+	var cols := 3
+	var col_w := (r.size.x - 28) / cols
+	var per_col := int(ceilf(beaten.size() / float(cols)))
+	var row_h := 12.0
+	if per_col * row_h > r.size.y - 70:
+		cols = 4
+		col_w = (r.size.x - 28) / cols
+		per_col = int(ceilf(beaten.size() / float(cols)))
+		row_h = minf(12.0, (r.size.y - 70) / maxf(1.0, per_col))
+	for i in beaten.size():
+		var cx := r.position.x + 14 + col_w * (i / per_col)
+		var cy := r.position.y + 36 + row_h * (i % per_col)
+		host.txt(Vector2(cx, cy), "%d" % (i + 1), "micro", host.MUTED)
+		host.txt(Vector2(cx + 18, cy - 1), str(beaten[i]), "label", host.IVORY)
+	TableButtons.draw(host, clock, "record_all", Rect2(r.get_center().x - 50, r.end.y - 28, 100, 20), "Back", true)
