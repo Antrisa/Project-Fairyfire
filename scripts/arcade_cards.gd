@@ -8082,12 +8082,13 @@ func _draw_oath_pick(felt: Rect2, show: String) -> void:
 	var x := felt.position.x + 12
 	var y := felt.position.y + 214
 	var mine_ := show == deck_sel
-	TableButtons.draw(host, clock, "oath_down", Rect2(x, y, 20, 20), "<", false, k > 0 and mine_)
-	TableButtons.draw(host, clock, "oath_up", Rect2(x + 130, y, 20, 20), ">", false, k < top and mine_)
-	host.txt_c(x + 75, y + 4, "OATH %d" % k if k > 0 else "CLASSIC", "label", host.GOLD if k > 0 else host.IVORY)
-	for i in OATHS.size() - 1:            # eight pips: sworn, open, and still locked
+	# (Z, 12 Dec: match the other buttons) 32 wide, so they get the table buttons' own frame, not the plain one
+	TableButtons.draw(host, clock, "oath_down", Rect2(x, y, 32, 20), "<", false, k > 0 and mine_)
+	TableButtons.draw(host, clock, "oath_up", Rect2(x + 120, y, 32, 20), ">", false, k < top and mine_)
+	host.txt_c(x + 76, y + 4, "OATH %d" % k if k > 0 else "CLASSIC", "label", host.GOLD if k > 0 else host.IVORY)
+	for i in OATHS.size() - 1:            # the pips: sworn, open, and still locked
 		var c := Color("#f0cc60") if i < k else (Color("#6a5a8a") if i < top else Color(0.25, 0.22, 0.3))
-		cv.draw_rect(Rect2(Vector2(x + 27 + i * 12, y + 24), Vector2(8, 2)), c)
+		cv.draw_rect(Rect2(Vector2(x + 76 - (OATHS.size() - 1) * 6 + 2 + i * 12, y + 24), Vector2(8, 2)), c)
 	var line := ""
 	if k == 0:
 		line = "Win a run to open the first oath: the Hunt." if top == 0 else "CLASSIC: the mini game's rules. Swear an oath with the arrows, or < and >."
