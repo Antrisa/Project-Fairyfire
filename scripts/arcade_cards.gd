@@ -5629,11 +5629,9 @@ func _draw_af_farewell(felt: Rect2) -> void:
 	var cv: CanvasItem = host.canvas
 	var k := af_k
 	var col := Color(str(AF_TONES[k]))
-	var f := clampf((t - 0.32) / 1.06, 0.0, 1.0)
 	var cover := clampf((AF_EXIT_SECONDS - t) / 0.55, 0.0, 1.0)
 	var c := Vector2(felt.get_center().x, felt.position.y + 90)
-	var lt := sin(f * PI) * 0.95
-	cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -97), c + Vector2(140, 0), c + Vector2(0, 97), c + Vector2(-140, 0)]), Color(col, 0.22 * lt))
+	# (no tinted diamond behind her: the dealer's own farewell art is there. Z, 12 Dec)
 	for i in 44:
 		var a := (t - 0.17 - fmod(i * 0.271, 0.57)) / 0.98
 		if a <= 0.0 or a >= 1.0:
@@ -5843,8 +5841,7 @@ func _draw_fx() -> void:
 		cv.draw_colored_polygon(host.cut_rect(b, 3), Color(1.0, 0.96, 0.86, fade))
 		cv.draw_colored_polygon(PackedVector2Array([Vector2(b.position.x + 1, b.position.y + 8), Vector2(b.position.x - 8, b.position.y + 14), Vector2(b.position.x + 1, b.position.y + 15)]), Color(1.0, 0.96, 0.86, fade))
 		host.wrap(Vector2(b.position.x + 6, b.position.y + 4), bw - 12.0, said, "label", Color(0.16, 0.11, 0.24, fade), 12.0)
-	if dealer == "queen":
-		_draw_queen_names()
+	# (her code-drawn name banner, _draw_queen_names, is off: the pack's name card, _draw_af_encounter, says it. Z, 12 Dec)
 	var stamp_age := clock - hand_fx_at
 	var stamp_life := 1.8                # (it stays while the count runs, and a moment after)
 	if holding:
