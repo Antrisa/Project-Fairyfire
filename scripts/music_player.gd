@@ -125,8 +125,8 @@ func _opening_ending(m: AudioStreamPlayer) -> bool:
 
 # Where the song is, in seconds, as heard; -1 when that song isn't playing.
 func song_time(song: String) -> float:
-	if _song != song or not player.playing:
-		return -1.0
+	if _song != song or not player.playing or OS.has_feature("web"):
+		return -1.0                      # (in a browser the playback position isn't kept: the title keeps its own clock)
 	return player.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
 
 

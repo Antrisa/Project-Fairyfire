@@ -101,7 +101,9 @@ func _process(delta: float) -> void:
     if paused: return
     time += delta
     advance_hunt(delta)
-    if $Music.playing:
+    if $Music.playing and not OS.has_feature("web"):
+        # (in a browser the score's playback position can't be trusted: it lags or stalls after a skip, and the
+        # pictures jumped and ran behind the music, Z 12 Dec. There the pictures keep their own clock, started with it.)
         var pos: float = $Music.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
         if absf(pos-time) > 0.045: time = maxf(0.0,pos)
     queue_redraw()
