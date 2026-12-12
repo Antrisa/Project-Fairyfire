@@ -1,0 +1,7195 @@
+extends RefCounted
+# The Gloaming Table (9 Dec 2026), the right arcade cabinet in the community centre: blackjack as a roguelite in a
+# Fae casino, with a look of its own. Zachary's idea ("a rouglite version of blackjack, you could unlock speels to
+# change cards or give upgrades to the deck, make cards negative ... its own thing ... Fae casino ... a liek balatro
+# joker system ... most of the cards should be pure upside but add some special Fae cards that have an up and a
+# down ... somthing like the taro card packs"), and his rules of 9 Dec, second pass:
+#   - "game = hand -- round = 5 games". A ROUND is one dealer: five games (hands) against her. "after the 5th or
+#     you run them out of money the dealer is replaced with a stronger dealer": no bosses as such, a cast of Fae
+#     dealers, each with a trick and a look to match it.
+#   - "the skip is forced if you make the dealer run out of money, lets just make sure the reward is worth it":
+#     empty her stack before the fifth game and you get gold for every game skipped and a free pack of your choice,
+#     and the next dealer sits down at once.
+#   - "only way to lose is run out of money".
+#   - You choose your bet each game (low, middle, high), and can still double.
+#   - Spells: "you can only use the spells once per round ... like a red stamp in balatro, or we can do glass use as
+#     many times as you want but 1-4 it will break the spell. i think max 5 spells, but you can sell or trash them".
+#     Each spell is cast once a round. A red seal makes it twice; a glass seal any number of times, with a 1 in 4
+#     chance each cast that it shatters. Seals come from charm packs. Five spells at most: a sixth replaces one.
+#   - Patrons are joker-sized cards on your rail with room for art; each spell has its own colour and motif.
+# After a game you WIN you take one of three rewards (Claude's call: not after every game). When the dealer changes
+# you visit the Moonlit Market: patrons and packs, a reroll, and you can sell a patron or a spell.
+# Names, numbers and every text are Claude's placeholders. Everything is drawn in straight lines. The scenes are
+# art/arcade/gloaming_<dealer>.png and patron art art/arcade/patrons/<id>.png (30 x 26) when they exist; without
+# them the cards sit on the plain dark screen and patrons show an emblem.
+const RANKS := ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
+const COURTS := ["Spring", "Summer", "Autumn", "Winter"]
+const COURT_INK := ["#3f8a4a", "#c7742a", "#a4472f", "#3f6fa8"]
+const TableButtons := preload("res://art/arcade/controls/table_buttons.gd")
+const FeltFX := preload("res://art/arcade/felt_fx/felt.gd")
+const HandPayout := preload("res://art/arcade/felt_fx/payout.gd")
+const DealRoute := preload("res://art/arcade/felt_fx/deal_route.gd")
+const SHOE_LEVELS := preload("res://art/arcade/felt_fx/shoe_levels.png")
+const START_GOLD := 12
+const START_SEATS := 5
+const START_SPELLS := 5
+const MOST_SEATS := 6
+const GAMES := 5
+const SELL_PATRON := 3
+const SELL_SPELL := 2
+# id: [name, what it does, its colour]
+const SPELLS := {
+	"flip": ["Flip", "Turn your last card over: plus becomes minus, minus becomes plus.", "#b995e8"],
+	"redraw": ["Redraw", "Put your last card back and draw another.", "#7fd6b4"],
+	"peek": ["Peek", "See the next card in your deck.", "#8fd0ff"],
+	"echo": ["Echo", "Take a copy of your last card.", "#e889b8"],
+	"nudge": ["Nudge", "When the dealer stops, she takes one more card: a low one, Ace to 6.", "#f0a050"],
+	"ward": ["Ward", "If you lose this game, it costs nothing.", "#f0cc60"],
+	"trim": ["Trim", "Throw away your last card.", "#e0607a"],
+	"tithe": ["Tithe", "If you win this game, 3 gold more.", "#d8aa3f"],
+	"glimpse": ["Glimpse", "Turn the dealer's hidden card face up.", "#c0ffb8"],
+	# 10 Dec, the second batch (Zachary: "a mix of all three"). Claude's picks.
+	"swap": ["Switch", "Trade your last card for the dealer's face-up card.", "#5ad0d0"],
+	"hush": ["Hush", "The dealer can take only one more card this game.", "#8a9cc0"],
+	"goldleaf": ["Goldleaf", "For the rest of this round, every face card in your hand turns gold, for good.", "#ffd75a"],
+}
+# id: [name, what it does, price, is it a bargain]
+const PATRONS := {
+	"magpie": ["Magpie", "Each shadow card in a winning hand pays the low bet again.", 6, false],
+	"hare": ["Spring Hare", "Each Spring card in a winning hand adds x0.5 to the win.", 6, false],
+	"bee": ["Summer Bee", "Each Summer card in a winning hand adds x0.1 to all your wins for the rest of the run.", 6, false],
+	"fox": ["Autumn Fox", "End your turn bust and the Fox snatches an Autumn card from your hand to save it. 1 in 4 he runs off after.", 6, false],
+	"owl": ["Winter Owl", "Once a game, if the dealer would beat you holding a Winter card, the Owl snatches it and she draws again. 1 in 2 the Owl flies off after.", 6, false],
+	# (Zachary, 11 Dec: "move autumn fox and winter owl and summer bee to a different new patron, and like spring hare
+	# make them do something special with their card suit". Their old powers went to these three; names are Claude's.)
+	"cat": ["Cat Sith", "Ties count as wins.", 7, false],
+	"brownie": ["Brownie", "Your first lost game each round costs nothing.", 6, false],
+	"harper": ["The Harper", "Every twenty-one on the deal adds x0.5 to all your wins for the rest of the run.", 6, false],
+	"moth": ["Moth", "You bust one higher: over 22, not 21.", 8, false],
+	"firefly": ["Firefly", "The dealer's hidden card is face up.", 8, false],
+	"squirrel": ["Squirrel", "After each round, +1 gold for every 5 you hold (up to 100).", 6, false],
+	"toad": ["Toad", "Five cards (not counting shadows) without busting: your hand counts as 20.", 6, false],
+	"spider": ["Spider", "Every spell has one more cast each round.", 7, false],
+	"wren": ["Wren", "You can double on any number of cards.", 5, false],
+	"mouse": ["Mouse", "Lost games cost 10% less.", 5, false],
+	"dragonfly": ["Dragonfly", "Winning on exactly 21 pays x3.", 7, false],
+	"thorn": ["Thorn Sprite", "Wins pay double. Busts cost double.", 6, true],
+	"wisp": ["Will-o'-Wisp", "Wins pay x3. All the dealer's cards are face down.", 7, true],
+	"banshee": ["Banshee", "Shadow cards count double their minus.", 4, true],
+	"kelpie": ["Kelpie", "You bust two higher: over 23, not 21. The dealer isn't held to 17: she plays freely.", 6, true],
+	"pixie": ["Pixie Thief", "+3 gold at the start of each round. Lost games cost 1 more.", 5, true],
+	"redcap": ["Redcap", "Doubled wins pay triple. Doubling costs 10% more.", 5, true],
+	"crow": ["Crow", "Once a round, a lost wager is given back.", 5, false],
+	"hobgoblin": ["Hobgoblin", "Wagers pay double. Wagers cost double.", 5, true],
+	# 9 Dec, with the dearer rerolls (Zachary: "a few easy patreons for free re rolls or cheaper re rolls"). Claude's names.
+	"jay": ["Jay", "Your first reroll in each market is free.", 4, false],
+	"weasel": ["Weasel", "Rerolls cost half.", 5, false],
+	# 10 Dec, for the charm slots (Zachary: "two patreons, one that adds a charm slot, a bargin one that like balatro
+	# creates a shadow copy of your right most charm every round, but also has a downside ... it costs money to use charms")
+	"bowerbird": ["Bowerbird", "+1 charm slot.", 5, false],
+	# (Zachary, 10 Dec: "take echo bell without the downside, remove moon hare for now. add hunt horn". The Moon Hare's
+	# code, art and sound are kept for later: put its line back to bring it in.)
+	#"moonhare": ["Moon Hare", "Each win in a row adds x0.5 to your wins. A loss starts it over.", 7, false],
+	"echo": ["Echo Bell", "Copies the patron to its right.", 8, false],
+	# (Zachary, 10 Dec: "something like reflecting pool, rare card after beating the next dealer, sell or remove to
+	# duplicate another patron", like Balatro's Invisible Joker)
+	"pool": ["Reflecting Pool", "Rare. Once you've beaten the next dealer, sell it or bin it to copy one of your other patrons at random.", 6, false],
+	"horn": ["Hunt Horn", "Wins pay 20% more for each dealer you have beaten (5 beaten: wins pay x2). Downside: every dealer starts with 50% more gold to empty.", 6, true],
+	# (Zachary, 11 Dec: "a safety patron, the banker or some fairy version ... adds 10% of game winnings to this
+	# card's sell value, also increases its sell value every round end by 10%")
+	"leprechaun": ["Leprechaun", "Banks 10% of every win in its pot, and the pot grows 10% at each round's end. Sell it to take the pot.", 6, false],
+	"fetch": ["The Fetch", "Every round, creates a shadow copy of your rightmost charm (it takes no slot). Using any charm costs 2 gold.", 6, true],
+}
+# The dealers. id: [name, their trick]. Sorrel deals the first round and has none; the rest come in a random order.
+const DEALERS := {
+	"sorrel": ["Sorrel", ""],
+	"thorn_queen": ["The Thorn Queen", "Each face card she draws raises the bet by the low bet."],
+	"winter_king": ["The Winter King", "Three actions a game: wagers, hits, spells, doubles."],
+	"glamourer": ["The Glamourer", "She deals two face-up cards and uses whichever suits her."],
+	"puck": ["Puck", "Once a game, if he busts, he swaps his last card."],
+	"moth_queen": ["The Moth Queen", "She only busts over 22."],
+	"piper": ["The Piper", "Every bet is doubled."],
+	"spider": ["The Weaver", "One of your spells is tied up this round."],
+	"coin_hag": ["The Hag", "Each game she takes one of your patrons and uses it against you."],
+	"changeling": ["The Changeling", "After the deal, your first card is replaced with one from her deck."],
+	# the final boss (the final table, below): not one of the run's ten
+	"queen": ["Queen Aurelith", "She holds your name. Bankrupt her to win it back."],
+}
+const RUN_LEN := 10             # dealers in a run before the Queen
+
+# The final table (10 Dec; Zachary: "a final boss, a lot of money, and there are no rounds, you just have to bankrupt
+# her to earn back your name"; "you had to fight your way up to her"; "very pretty and happy, but as you steal her
+# gold the facade cracks, golden cracks appear in her face and bits fall off; her final form a dark shadow queen, very
+# angry"; "a giant gold health bar that chips away as you steal her gold"). After the tenth dealer's market the
+# Gilded Queen sits down with a purse of 30 low bets. There are no rounds: you play until she's bankrupt or you are.
+# Whatever you lose goes back into her purse. Your name is a card in both decks (wild for whoever draws it; a win
+# with it in your hand pays triple), the stakes rise by 1 every game, and your spells come back every 3 games.
+# As her purse falls past each quarter her face cracks and she plays harder. Two phases (Zachary, 10 Dec: "the queen
+# did not shed her skin ... maybe instead of a last section it's a second phase, cause it was pretty easy to defeat
+# her ... more powers after she hits half health, then a second phase (shadow phase) where she gets more powerups
+# every quarter"): empty the Gilded Queen's purse and she sheds her skin and sits back down as the Shadow Queen with
+# a fresh purse; bankrupt that one and she dies. Each step she borrows another dealer's trick, and keeps them all.
+const SHADOW_AT := 4            # queen_phase 0-3 the Gilded Queen (cracking at each quarter), 4-7 the Shadow Queen
+const QUEEN_POWERS := ["", "She stands only on 18 or more.", "She busts only over 22, and plays with Glamour: two cards, and she picks.",
+	"Puck's luck: once a game, if she busts, she swaps her last card.", "Losses cost double, and her hidden card stays dark.",
+	"Hag's grasp: each game she takes one of your patrons.", "Thorns: each face card she draws raises the bet.",
+	"The Piper's tune: every bet is doubled."]
+const QUEEN_TAGS := ["", "STANDS ON 18", "BUSTS OVER 22, GLAMOUR", "PUCK'S LUCK", "DOUBLE LOSSES, DARK CARD", "HAG'S GRASP", "THORNS", "BETS DOUBLED"]
+const QUEEN_TRICKS := {2: "glamourer", 3: "puck", 5: "coin_hag", 6: "thorn_queen", 7: "piper"}
+const QUEEN_PURSE := 30
+# What each dealer says (9 Dec, Zachary: "do ad dealer talk"): sitting down, when you win well, when you lose, and
+# when you clean them out. The lines are Claude's placeholders.
+# An easter egg (Zachary, 9 Dec: "if you somehow get -21 you get a reward or in the future steam rerlase an
+# acheivement"): end your turn on exactly minus twenty-one and the hand wins outright, at three times the bet. How
+# often it has happened is kept with the cabinet's best scores (best["minus21"]), ready for an achievement later.
+const MINUS_21 := "Minus twenty-one! The table turns inside out."
+# The dealers in three tiers (Zachary, 10 Dec: "make some of the later dealers more powerful and/or interesting").
+# Dealers 2-4 come from the first tier, 5-7 the second, 8-10 the third, each tier in a random order. From dealer 6
+# each one also borrows a trick from another dealer; the tenth is Crowned: two borrowed tricks and a deeper purse.
+const DEALER_TIERS := [["thorn_queen", "piper", "moth_queen"], ["puck", "glamourer", "changeling"], ["winter_king", "spider", "coin_hag"]]
+const TRICK_SHORT := {
+	"thorn_queen": "Thorns (her face cards raise the bet)",
+	"winter_king": "Frost (three actions a game)",
+	"glamourer": "Glamour (two cards, she picks)",
+	"puck": "Puck's luck (swaps a bust card)",
+	"moth_queen": "Moth flame (busts over 22)",
+	"piper": "Piper's tune (bets doubled)",
+	"spider": "Web (one spell tied up)",
+	"coin_hag": "Hag's grasp (takes a patron)",
+	"changeling": "Swap (your first card replaced)",
+}
+# The decks (Zachary, 10 Dec: "a few special cards in the generic deck so you don't have to buy them to experience
+# them, then some other themed decks you unlock by beating the game"). Each win unlocks the next deck in the list.
+# id: [name, what's in it, the colour of its back]
+const DECKS := {
+	"fair": ["Fair Deck", "The fifty-two, with four fae cards to try: a shadow 5, a gilded 9, a die card and an Even Steven.", "#ffffff"],
+	"unseelie": ["Unseelie Deck", "Every 2 to 6 of Autumn and Winter is a shadow card. The Magpie sits with you from the start.", "#9a8fb8"],
+	"seelie": ["Seelie Deck", "No 2s or 3s, and every court card is gilded. You start with 8 gold, not 12.", "#ffe08a"],
+	"bones": ["Puck's Bones", "Every 2 to 6 of Spring and Summer is a die card. You know Redraw from the start.", "#9fe0b0"],
+	"hunt": ["Wild Hunt Deck", "The four Aces are wild. Every dealer comes with half again as much gold.", "#ff9a8a"],
+}
+const TALK := {
+	"sorrel": {"sit": ["First time at my table? Sit. I'll be gentle.", "Fairy gold spends like any other. For now."],
+		# the Queen is dead, and the dealer from your first table comes back to keep you playing (Zachary, 10 Dec: "the
+		# flirting should be the original dealer from the first round flirting with you, the queen is dead")
+		"flirt_first": ["You won back your name! ...But can you win my heart?"],
+		"flirt": ["Back again? I was hoping you'd stay.", "The Queen's gone, and the night's still young. Deal you in?",
+			"Your name is yours. Shall we play for something sweeter?", "Leaving so soon? I was just starting to like you.",
+			"The mad Queen is gone! I can't believe you actually beat her.", "Aurelith, broke and shattered. And by YOU. Sit with me a while?",
+			"I dealt you your very first hand, you know. I always knew you'd go far.", "No more Queen. No more ledger. Just you, me, and a fresh deck.",
+			"You climbed all that way, and you came back to my table? I'm flattered.", "I'd let you win, but you'd only win anyway.",
+			"Free of her at last! The whole wood owes you. I'll start paying it back... one hand at a time.",
+			"Leaving already? The fireflies only just came out.", "You've got your name back. Might I have it? Just to whisper it, now and then.",
+			"Careful. Beat me too many times and I might start to like it.", "Stay. I'll even let you shuffle.",
+			"Every fae in the wood is talking about you. I'm the only one you're sitting with.",
+			"I wasn't nervous for you. My wings always shake like this.", "One more hand? For me?"],
+		"lose": ["Oh, well played!", "You've done this before."], "win": ["The house thanks you.", "Better luck on the next."],
+		"out": ["Cleaned out! I'll fetch someone meaner."]},
+	"thorn_queen": {"sit": ["Every crown I turn will cost you.", "Mind the thorns, little guest."],
+		"lose": ["A scratch. Nothing more.", "Enjoy it while it lasts."], "win": ["Roses want feeding.", "It stings, doesn't it?"],
+		"out": ["You've stripped my garden bare."]},
+	"winter_king": {"sit": ["Three moves. Spend them wisely.", "Cold hands, clear head."],
+		"lose": ["Hm. A thaw.", "The ice gives, this once."], "win": ["Winter always collects.", "Too slow."],
+		"out": ["My vaults are empty. Spring comes early."]},
+	"glamourer": {"sit": ["Two faces, darling. Guess which is mine.", "Nothing here is what it seems."],
+		"lose": ["You saw through me!", "How rude of the cards."], "win": ["I wore it better.", "Lovely, isn't she? My other card."],
+		"out": ["Even my purse was an illusion, it seems."]},
+	"puck": {"sit": ["A game! A game! I do love cheating.", "Lord, what fools these players be."],
+		"lose": ["Ha! Do that again!", "Now who taught you that?"], "win": ["Oops. Was that your gold?", "Swapped it. Didn't see? Good."],
+		"out": ["Empty pockets! Best joke of the night."]},
+	"moth_queen": {"sit": ["I can lean a little closer to the flame.", "Twenty-two is quite safe, for me."],
+		"lose": ["Singed.", "The light was yours tonight."], "win": ["You flew too near.", "Dust to dust."],
+		"out": ["You've put out every lamp I had."]},
+	"piper": {"sit": ["Double the tune, double the price.", "Everyone pays the Piper."],
+		"lose": ["A sour note.", "You dance well."], "win": ["And that's the fee.", "Follow me a little further."],
+		"out": ["The pipes are silent. You win the town."]},
+	"spider": {"sit": ["One of your tricks is mine tonight.", "Hold still. It's only thread."],
+		"lose": ["A strand snaps.", "You wriggle well."], "win": ["Caught.", "Don't struggle. It tightens."],
+		"out": ["My web is all unpicked."]},
+	"coin_hag": {"sit": ["Lend me a friend, dearie.", "What's yours is mine, a game at a time."],
+		"lose": ["Keep it, then. For now.", "Bah."], "win": ["Into the purse it goes.", "I'll have that, and that."],
+		"out": ["Robbed! Me! The cheek of it."]},
+	"queen": {"sit": ["At last! The one who climbed all the way up. Sit, sit.", "I've kept your name safe, darling. Win it back.",
+			"Such a long climb for such a little name.", "Shall we play for it? Everything else is so dull."],
+		"lose": ["Oh, how lovely for you!", "Take it, take it. I have plenty.", "Clever thing!", "Oh, you ARE fun.",
+			"Mm. Take it. I've a mountain more."],
+		"win": ["Thank you, sweet thing.", "Don't frown. It's only gold.", "Back where it belongs.", "Lovely. Again?",
+			"Your name looks so pretty in my book."],
+		"crack1": ["Oh! A little scratch. It's nothing.", "Hm? Something on my face?", "That's... nothing. A trick of the light."],
+		"crack2": ["Stop it. Stop that at once.", "You're spoiling my lovely face.", "My face. MY FACE.",
+			"Do you know how long I wore this smile?"],
+		"crack3": ["Fine. FINE. You want to play rough?", "Look what you've done to me.", "Hold still while I smile at you."],
+		},
+	"shadow_queen": {"sit": ["Enough smiling."],
+		"crack3": ["ENOUGH. No more pretty faces.", "You want your name? COME AND TAKE IT.", "You wanted to see me? HERE I AM."],
+		"rage5": ["Give me your little friends.", "Mine. Your patrons are MINE now."],
+		"rage6": ["Every crown I draw cuts you.", "Bleed for it."],
+		"rage7": ["Double or nothing, mortal. FOREVER.", "Let's see how brave you are now."],
+		"lose": ["No. NO.", "You'll pay for every coin.", "Every coin you take, I take back twice.", "Insolent little mortal."],
+		"win": ["Mine. All of it is MINE.", "Crawl back to your little life.", "Kneel.", "Your name will rot in my ledger."],
+		"out": ["My gold... my name... take it, then. TAKE IT.", "No... I had it... I had your NAME..."],
+		"die": ["No... no, no, NO!", "My face... my CROWN...", "I am the QUEEN... I am...", "You can't... not to ME..."]},
+	"changeling": {"sit": ["Was that card always yours?", "I left you something in its place."],
+		"lose": ["That wasn't the one I gave you.", "Clever. Too clever."], "win": ["It never was your card.", "Look closer next time."],
+		"out": ["Nothing left to swap. Take it all."]},
+}
+const CHARMS := {
+	"shadow": ["Shadow Ink", "Make a card a shadow: it counts minus its value."],
+	"even": ["Even Steven", "A card counts as 2, 4 or 6: you pick when it's dealt."],
+	"odd": ["Odd Todd", "A card counts as 3, 5 or 7: you pick when it's dealt."],
+	"gilt": ["Gilding", "Gild a card: it pays 2 gold in a winning hand."],
+	"mirror": ["Mirror Dew", "Add a copy of a card to your deck."],
+	"banish": ["Banishing Salt", "Cut a card out of your deck."],
+	"dye0": ["Spring Dye", "Turn a card to the Spring court."],
+	"dye1": ["Summer Dye", "Turn a card to the Summer court."],
+	"dye2": ["Autumn Dye", "Turn a card to the Autumn court."],
+	"dye3": ["Winter Dye", "Turn a card to the Winter court."],
+	"die": ["Die Dye", "Turn a card into a die card: when it's dealt it rolls two dice, and you pick one or both."],
+	"seal_red": ["Rainbow Seal", "Seal a spell: it can be cast twice a round."],
+	"seal_shadow": ["Shadow Seal", "Turn a spell or a patron dark. Dark ones take up no slot, so there's room for one more."],
+	"seal_glass": ["Glass Seal", "Seal a spell: cast it as often as you like, but each cast has a 1 in 4 chance to shatter it."],
+	"ace": ["Fairy Ring", "Turn a card into an Ace."],
+	"royal": ["Royal Jelly", "Turn a card into a Queen."],
+	# 10 Dec (Zachary picked these three of five): card effects like Balatro's Lucky and its kin
+	"clover": ["Four-Leaf Clover", "Make a card lucky: in a winning hand, 1 in 4 for +6 gold; in a losing one, 1 in 10 to make it a push."],
+	"silver": ["Silver Thread", "Thread a card with silver: lose with it in your hand and half your bet comes back."],
+	"bloom": ["Seed of Spring", "Plant a bloom: +1 gold in a winning hand, and it grows by 1 every time it does."],
+	"seal_gold": ["Gold Seal", "Seal a spell: each cast pays 2 gold."],
+}
+const PACKS := {
+	"charm": ["Charm pack", "Keep one of three charms: change a card in your deck, or seal a spell.", 4],
+	"patron": ["Patron pack", "Keep one of three patrons.", 6],
+	"spell": ["Spell pack", "Keep one of three spells.", 4],
+	"mega_charm": ["Mega charm pack", "Keep two of five charms.", 8],
+	"mega_patron": ["Mega patron pack", "Keep two of five patrons.", 10],
+	"mega_spell": ["Mega spell pack", "Keep two of five spells.", 8],
+}
+const SEAL_NAMES := {"red": "RAINBOW SEAL", "glass": "GLASS SEAL", "gold": "GOLD SEAL"}
+
+# Side bets (Zachary, 9 Dec: "what do u think about side bets" ... "i like that idea"). You buy a WAGER at the market
+# (two at most); from then on it's a button when you bet. One wager a game, at the price of the low bet; it pays that
+# price times its number, from the air and not from the dealer's stack. Each leans on something your deck can change.
+# id: [name, what has to happen, what it pays (times its cost), price at the market]
+const WAGERS := {
+	"pair": ["Pair", "Your first two cards share a rank.", 10, 5],
+	"court": ["Court Match", "Your first two cards share a court.", 3, 5],
+	"shadow": ["Shadow Bet", "Your hand ends with a shadow card in it.", 4, 4],
+	"bust": ["She Busts", "The dealer goes over.", 3, 5],
+	"royal": ["Two Crowns", "Your first two cards are both face cards.", 6, 5],
+	"long": ["Long Hand", "You end the game holding five or more cards.", 5, 4],
+}
+const MAX_WAGERS := 2
+
+var host
+var rng := RandomNumberGenerator.new()
+# Zachary's sheet edits, 9 Dec (the balance Sheet): the Kelpie's price is a dealer who plays freely; the Thorn Queen
+# raises the bet; the Winter King allows three actions; the Glamourer keeps the better of two hidden cards; the Hag
+# takes a patron each game and uses it; Die Dye; the Rainbow Seal (was Red); the Shadow Seal; mega packs.
+var seats := START_SEATS        # patron seats (a dark patron doesn't take one)
+var max_spells := START_SPELLS
+var dark: Array = []            # what a Shadow Seal has turned dark: "spell/<id>" or "patron/<id>"
+var actions := 3                # the Winter King: actions left this game
+var hag_took := ""              # the patron the Hag holds this game
+var glam_extra: Array = []      # the Glamourer's other hidden card
+var switch_pick := false        # Switch at the Glamourer's table: waiting for you to click which of her two cards to take
+var switch_take := -1           # the one you clicked: 0 the card she's using, 1 her other one
+var pack_left := 0              # how many more you may keep from the open pack
+# 9 Dec, later (Zachary): you see both of the Glamourer's cards; a die card is your pick ("a little dice animation
+# and you can click one or both then confrim"); wild cards were too strong, so Even Steven and Odd Todd replace them.
+const DICE_ROLL := 0.7          # seconds the dice tumble
+var dice_wait: Array = []       # the die card waiting for your pick (the game holds until you confirm)
+# Cards that need a pick but came on the deal: they wait until every card is out, so you choose knowing your other
+# card and the dealer's (Zachary, 9 Dec: "maybe we should wait for second card to decide what its worth").
+var pick_later: Array = []
+var dice_t := 0.0
+var dice_sel: Array = [false, false]
+var dice_landed := false
+var wagers: Array = []          # the wager ids you own
+var wager_on := ""              # the one picked for the next game (it stays picked)
+var wager_paid := 0             # what this game's wager cost; 0 once it's settled
+var dealer_bust := false
+var crow_used := false
+var scenes := {}                # dealer id -> Texture2D or null
+var art := {}                   # patron id -> Texture2D or null
+var art_big := {}               # patron id -> its 60 x 52 picture, for the tiles
+var sheet_tried := false
+var sheet: Texture2D            # art/arcade/cards.png: every card face (tools/dev/gloaming_card_art.py), or null
+var samples := {}               # charm id -> the card(s) its tile shows
+var tile_art := {}              # "spell_flip", "charm_gilt", "pack_charm", "wager_pair", "gold": art/arcade/tiles/<that>.png or null
+var deck: Array = []            # your deck: {"id", "rank", "suit", "neg", "star", "gilt"}
+var spells: Array = []          # the spell ids you know, in order
+var seals := {}                 # spell id -> "red" or "glass"
+var charges := {}               # spell id -> casts left this round
+var tied := ""                  # the spell the Weaver has tied up this round
+var patrons: Array = []
+var gold := START_GOLD
+var round_no := 1               # which dealer you're on
+var game_no := 1                # 1 to 5
+var rounds_done := 0
+var dealer := "sorrel"
+var dealer_stack := 0
+var dealers_met: Array = []
+var borrowed: Array = []        # tricks this dealer has borrowed from others (dealer 6 on)
+var crowned := false            # the tenth dealer: two borrowed tricks, a deeper purse
+var deck_id := "fair"           # the deck this run is played with (DECKS)
+var queen_full := 0             # the Queen's purse when she sat down
+var queen_phase := 0            # 0 the Gilded Queen ... 3 the Shadow Queen
+var queen_games := 0            # games played against her
+var crack_at := -10.0           # clock when her face last cracked
+var bar_ghost := 0.0            # the gold bar's white trail as it chips away
+# The Queen's boss animations (Zachary, 10 Dec: "she should have a lot of animations as the final boss"): she fades
+# in on a drift of petals, petals fall from her flower crown, she recoils and sheds coins as you take her gold, her
+# mask shatters into the Shadow Queen, smoke curls off her and her eyes burn, and when she's broke she cracks apart
+# and shatters. Then Sorrel, your first dealer, comes back to the empty chair.
+const SHIFT_SWAP := 0.9         # seconds from the last crack until the Shadow Queen shows
+const DIE_SHATTER := 1.9        # seconds into her death when she shatters
+const DIE_SORREL := 3.2         # ... when Sorrel fades in
+const DIE_TALK := 4.2           # ... when Sorrel speaks
+const DIE_END := 10.0           # ... when the win screen comes up on its own
+var enter_at := -10.0           # clock when the dealer began to fade in (the Queen; Sorrel after her)
+var enter_len := 1.0
+var shift_at := -10.0           # clock when the Gilded Queen began to turn
+var shift_done := true
+var die_at := -10.0
+var die_steps := 0
+var die_rays: Array = []        # the cracks that run all over her as she dies
+var queen_gone := false
+var dealer_left := false         # a beaten dealer fades away in her farewell and stays gone until the next sits down
+var recoil_at := -10.0
+var stack_seen := 0
+var qfx: Array = []             # petals, smoke, shards and spilled coins
+var flirt_line := ""
+var deck_sel := "fair"          # the one picked on the deck screen
+var phase := "bet"              # bet, deal, turn, dealer, result, reward, pick, pickspell, swap, sweep, pack, shop, over
+var pile: Array = []
+var house: Array = []
+var mine: Array = []
+var theirs: Array = []
+var hidden := true
+var stake := 0
+var doubled := false
+# Split (Zachary, 9 Dec, holding 7 and 7: "no split option?"): a pair becomes two hands, each for the bet. You play
+# the first, end your turn, play the second, end your turn; then the dealer plays once against both.
+# Splits (Zachary, 10 Dec: "splitting more than once, 3 max splits"): a pair can be split again, up to three times,
+# so four hands at most. They're played left to right against the one dealer hand.
+const MAX_SPLITS := 3
+var split_wait: Array = []      # hands waiting their turn (each an array of cards)
+var split_done: Array = []      # hands already played: {"cards", "stake", "doubled"}
+var split_stake := 0            # the bet each split hand starts on
+var warded := false
+var nudged := false
+var hushed := false             # Hush: she takes one more card at most this game
+var hush_at := 0                # (how many cards she had when you hushed her)
+var gold_round := false         # Goldleaf: face cards turn gold for the rest of the round
+# Charm slots (Zachary, 10 Dec: "like balatro maybe we need a charm slot to save those kinda things for when we need
+# them, so we can turn a card dark or into a dice in a pinch when it's in our hand"). A charm you win or pick goes into
+# a free slot; click it in the market or between games to use it on your deck as before, or during your turn, then a
+# card in your hand, to change that card on the spot (and for good). Seals work on a spell at any time.
+const CHARM_SLOTS := 2
+var lep_pot := 0                # the Leprechaun's pot: what it sells for
+var owl_snatched := false       # the Winter Owl has snatched a card this game
+var harp_stacks := 0            # the Harper: twenty-ones on the deal so far this run
+var bee_stacks := 0             # the Summer Bee: twenty-ones on the deal so far this run
+var moon_run := 0               # the Moon Hare: wins in a row
+var pool_at := -1               # the Reflecting Pool: the dealers beaten when it came to you
+var held: Array = []
+# The shoe (Zachary, 10 Dec: "in black jack they kinda make a big thing about stopping, doing a reshuffle and a cut";
+# "I don't want card counting to be too OP ... if you are really smart you could actually count the cards"). Your deck
+# is shuffled and cut when a dealer sits down, and what you play stays out until the next one (or until the cut card
+# comes up: under CUT_AT cards left, she reshuffles before the deal). The table shows how many cards are left and
+# how many special ones, never which.
+const CUT_AT := 12
+var shuffle_at := -10.0         # clock when she last shuffled and cut (the riffle on the table)
+var deck_view := false          # your whole deck laid out (click DECK in the side panel)
+var book_tab := 0               # the Grimoire's open page
+var fp_depth := 0               # free play: how many dealers past the Queen
+# Packs and rewards as a spectacle (Zachary, 10 Dec: "opening packs from rewards or store should be a spectacle like
+# balatro with sounds to match"): the pack shakes, glows and bursts; the cards fly out and turn over one by one.
+const PACK_BURST := 1.1          # the seal breaks (Z's After Dark pack, 12 Dec: the pack rises, then the wax splits)
+var pack_at := -10.0
+var pack_burst := true
+var offer_at := -10.0            # {"id": charm id, "dark": a shadow copy from the Fetch, which takes no slot}
+var armed := -1                 # the slot whose charm is waiting for you to pick a card in your hand
+var peeked := false
+var tithed := false
+var glimpsed := false
+var owl_used := false
+var puck_used := false
+var won_last := false
+var message := ""
+var queue: Array = []           # [seconds, action]
+var offers: Array = []
+var pick_kind := ""
+var pick_cards: Array = []
+var swap_new := ""              # the spell waiting to replace one of your five
+var resume_to := "advance"      # where a reward, charm or pack leads when it's done: "advance", "shop" or "enter_shop"
+var next_dealer := ""
+const MARKET_FIELDS := [
+	"deck", "deck_id", "_uid", "spells", "seals", "charges", "dark", "patrons", "seats", "max_spells",
+	"wagers", "wager_on", "held", "gold", "dealer", "round_no", "rounds_done", "dealers_met",
+	"beaten", "borrowed", "crowned", "game_no", "house_broken", "fp_depth", "queen_phase",
+	"queen_full", "dealer_stack", "hag_took", "tied", "pool_at", "lep_pot", "bee_stacks",
+	"harp_stacks", "moon_run", "games_won", "games_played", "peak_gold", "best_win",
+	"shop_items", "rerolls", "next_dealer"
+]
+var shop_items: Array = []
+var rerolls := 0                # rerolls bought in this market
+# Beating every dealer once wins the run (Zachary, 9 Dec: "a win screen when you deafeat all dealers then goes into
+# free play until you lose"). Free play carries straight on: the dealers come round again, at higher stakes.
+var house_broken := false
+var sell_what := ""             # "seat/<n>" or "spell/<id>": picked to sell, in the market
+var sweep_gold := 0
+var pack_kind := ""
+var pack_choices: Array = []
+var new_best := false
+var tip := ""
+var trick_faces := {}          # the dealers' pictures, for the power tiles
+var clock := 0.0
+var _uid := 0
+# Effects (9 Dec, Zachary: "some more art and effects for blackjack"). Nothing here changes a rule: cards slide out
+# of the shoe, her hidden card turns over, coins fly from her stack to your gold on a win, the gold counts up or
+# down, a spell throws sparks in its colour, and a loss flashes the felt red. All squares and diamonds: no circles.
+const SLIDE := 0.2              # seconds a card takes from the shoe
+const TURN_OVER := 0.26         # seconds her hidden card takes to turn
+var fx: Array = []              # {"kind": spark / coin / word, ...}
+var born := {}                  # card id -> clock when it was dealt
+var flip_at := -10.0            # clock when her hidden card was turned up
+var flash := 0.0
+var flash_col := Color.WHITE
+var cast_id := ""               # the spell just cast: its motif blooms over the table
+var cast_t := 0.0
+var gold_shown := float(START_GOLD)
+var stack_shown := 0.0
+# The dealer moves (9 Dec, Zachary: "the dealer should be more animated as well as card eeffects and busting winning
+# etc"). The scene comes in layers (tools/dev/gloaming_table_art.py): the hall, the wings, the figure, the table.
+# The figure breathes, dips a little as each card is dealt, blinks, smiles when you lose and frowns when you win;
+# the wings beat slowly. Your cards hop on a win, shake on a bust and sink on a loss, and a word stamps the result.
+var layers := {}                # dealer id -> {"back", "wings", "dealer", "table", "blink", "happy", "sad"} (or {} if not all there)
+var mood := ""                  # happy or sad, while mood_t runs
+var pose := ""                  # laugh, cover or shrug, while pose_t runs: the arms and face swapped (10 Dec)
+var pose_t := 0.0
+var pose_len := 1.0
+var pose_face := ""
+var habit_t := 6.0              # seconds to the dealer's next idle habit
+var sheet_clip := "idle"        # the clip an animated dealer (a pack sheet, art/arcade/dealers/<id>/) is playing
+var sheet_at := 0.0             # when it started (clock)
+var sheets := {}                # dealer id -> table.png sheet, or null
+var sheet_frame := 0            # which frame of its clip the sheet is on
+var unmask_tex: Texture2D = null
+var stages := {}                # setting id -> {"bg", "amb", "table"} (Z's table and background pack, 11 Dec), or {}
+var twitch_t := 0.0
+var mood_t := 0.0
+var dip_t := 0.0                # the figure leans in as a card leaves their hand
+var hand_fx := ""               # win, lose, bust or push: how your cards react
+var hand_fx_at := -10.0
+var stamp := ""                 # the word stamped under your hand
+var stamp_col := Color.WHITE
+var house_bust_at := -10.0
+# The run so far, for the end screen (Zachary: "an end screen when you lose of how many rounds you passed").
+var games_won := 0
+var games_played := 0
+var peak_gold := START_GOLD
+var best_win := 0
+var beaten: Array = []          # the dealers you outlasted, in order
+var said := ""                  # what the dealer is saying, in a bubble by their head
+var sounds_due: Array = []      # [seconds, sound, pitch, db]: sounds strung out over time (voices, patron chimes)
+var tick_gap := 0.0             # the gold counter's ticks: time to the next one allowed
+var tick_climb := 0             # ... and how many in this climb (each a little higher)
+var tick_last := START_GOLD
+# The payout, counted out like Balatro's score (10 Dec; Zachary: "like how balatro adds up the points and it kinda makes
+# a spectacle ... play some sound for every money scored and kinda be different with how many cards they play or how
+# much money scored ... get higher and higher with higher points scored"). Gold changes at once; the counter holds at
+# gold_hold while each card, the bet, each multiplier and each bonus is called out in turn, then climbs.
+var tally: Array = []           # steps still to come: {wait, do, ...}
+var tally_t := 0.0              # time to the next step
+var tally_n := 0                # steps sounded so far (each a note higher)
+var tally_sum := 0              # the running figure in the box by the stamp
+var tally_bump := -10.0         # when that figure last changed (it swells)
+var tally_done_at := -10.0
+var holding := false            # the counter waits at gold_hold while a tally runs
+var gold_hold := START_GOLD
+var climb_rate := 0.0           # gold a second while the counter climbs (or drains) after a tally
+var climb_from := 0.0
+var climb_amt := 1.0
+var climb_span := 0.6           # how far the ticks rise over the climb (more for bigger wins)
+var card_turn: Dictionary = {}  # card id -> when a charm turned it over in your hand
+var card_pop: Dictionary = {}   # card id -> when it was called out
+var seat_pop: Dictionary = {}   # patron id -> when it was called out
+var seat_pop_i: Dictionary = {} # seat -> when it was called out (an Echo Bell playing its copy)
+var heart_t := 0.0              # the dealer's turn: time to the next heartbeat
+var title_open := 0.0           # the title screen: seconds since it opened (a stand-in clock if there's no music)
+var title_skip := false         # clicked before the title landed: show it now
+# Z's opening (12 Dec, Glimmerjack_Opening_v3): its own scene, res://opening/opening.tscn, with its own score, played
+# unchanged over the cabinet while the title is up. The drawn title below is only the fallback if it's missing.
+var opening: Node = null
+var opening_seen := false        # (then the table theme, not the title's build again, on the deck screen and dealer 1)
+var title_cards: Array = []
+var title_card: Texture2D = null  # the Fae and the Fool, one double-ended card (tools/dev/glimmerjack_title_card.py)
+var title_art: Dictionary = {}  # painted title layers from the ChatGPT handoff (art/arcade/title/), null where not back yet
+var said_t := 0.0
+# Insurance (9 Dec, Zachary: "add insurence"): when the dealer shows an ace you may put up half your bet before
+# anything else happens. If their hidden card makes twenty-one it pays double (and you get it back); if not, it's lost.
+var insured := 0
+var held_note := ""             # the wager's line, kept while you decide
+var felt_at := Rect2(2, 2, 460, 300)       # where the table and the side panel were last drawn
+var side_at := Rect2(470, 0, 150, 300)
+
+
+func _init(h) -> void:
+	host = h
+	rng.randomize()
+	var saved = host.best.get("glimmerjack_market")
+	if saved is Dictionary and MARKET_FIELDS.all(func(field): return saved.has(field)):
+		saved = saved.duplicate(true)
+		for field in MARKET_FIELDS:
+			set(field, saved[field])
+		gold_shown = gold
+		gold_hold = gold
+		scenes[dealer] = _texture("res://art/arcade/gloaming_%s.png" % dealer)
+		phase = "shop"
+		return
+	_fresh_run()
+	phase = "title"                      # the title screen first, each time the cabinet is opened (10 Dec)
+	title_open = 0.0
+	sounds_due.clear()                   # (the first dealer says hello when you sit down, not over the title)
+	said_t = 0.0
+
+
+# The song the table wants (scripts/music_director.gd asks): the heavier version for the cold and dark dealers and
+# for free play, otherwise the two table themes turn about, a dealer each. The song changes with a short fade.
+func music() -> String:
+	# the title's music: four bars of build, a hit as the title lands, then the table theme, on through the first
+	# dealer (tools/dev/gloaming_title_music.py)
+	if phase == "title" and _opening_node() != null:
+		return ""                        # the opening plays its own score
+	if phase == "title" or (round_no == 1 and not house_broken and not opening_seen):
+		return "gloaming_table_title"
+	if house_broken or dealer in ["thorn_queen", "winter_king", "moth_queen", "spider", "coin_hag", "queen"]:
+		return "gloaming_table_boss"
+	return "gloaming_table_main" if round_no % 2 == 1 else "gloaming_table_main_2"
+
+
+func hint() -> String:
+	if _af_busy():
+		return "DEALER DEFEATED"
+	if phase == "shop":
+		return "ESC LEAVE AND RESUME HERE"
+	if phase == "title":
+		return "CLICK, SPACE OR ENTER TO PLAY   ESC LEAVE"
+	if phase == "decks":
+		return "1-5 PICK A DECK   ENTER PLAY   ESC LEAVE"
+	return "H HIT   S END TURN   D DOUBLE   P SPLIT   1-5 SPELLS   ESC LEAVE"
+
+
+func _fresh_run() -> void:
+	_tally_skip()
+	mvp_gold = {}
+	over_why = ""
+	_build_deck()
+	spells = ["flip", "peek"]
+	seals.clear()
+	dark.clear()
+	seats = START_SEATS
+	max_spells = START_SPELLS
+	patrons.clear()
+	if deck_id == "unseelie":
+		patrons.append("magpie")
+	if deck_id == "bones":
+		spells.append("redraw")
+	wagers.clear()
+	wager_on = ""
+	dealers_met.clear()
+	gold = START_GOLD - (4 if deck_id == "seelie" else 0)
+	round_no = 1
+	rounds_done = 0
+	new_best = false
+	house_broken = false
+	games_won = 0
+	held.clear()
+	armed = -1
+	fp_depth = 0
+	deck_view = false
+	pile.clear()
+	house.clear()
+	moon_run = 0
+	bee_stacks = 0
+	harp_stacks = 0
+	lep_pot = 0
+	pool_at = -1
+	games_played = 0
+	peak_gold = START_GOLD
+	best_win = 0
+	beaten.clear()
+	_begin_round()
+
+
+# The run's deck, by deck_id (DECKS).
+func _build_deck() -> void:
+	deck.clear()
+	for suit in 4:
+		for rank in range(1, 14):
+			if deck_id == "seelie" and rank in [2, 3]:
+				continue
+			var c := _card(rank, suit)
+			match deck_id:
+				"fair":
+					if suit == 2 and rank == 5: c["neg"] = true        # a shadow 5 of Autumn
+					elif suit == 1 and rank == 9: c["gilt"] = true     # a gilded 9 of Summer
+					elif suit == 0 and rank == 4: c["die"] = true      # a die card (the 4 of Spring)
+					elif suit == 3 and rank == 6: c["opts"] = [2, 4, 6]   # an Even Steven (the 6 of Winter)
+				"unseelie":
+					if suit >= 2 and rank >= 2 and rank <= 6: c["neg"] = true
+				"seelie":
+					if rank >= 11: c["gilt"] = true
+				"bones":
+					if suit <= 1 and rank >= 2 and rank <= 6: c["die"] = true
+				"hunt":
+					if rank == 1: c["star"] = true
+			deck.append(c)
+
+
+# How many runs have been won (each unlocks the next deck), and whether a deck is open yet.
+func _wins() -> int:
+	return int(host.best.get("cards_wins", 0))
+
+
+func _deck_open(id: String) -> bool:
+	return DECKS.keys().find(id) <= _wins()
+
+
+# Your name, at the final table: a wild card for whoever draws it.
+func _name_card() -> Dictionary:
+	var c := _card(1, 0, false, true)
+	c["name"] = true
+	return c
+
+
+func _card(rank: int, suit: int, neg: bool = false, star: bool = false, gilt: bool = false) -> Dictionary:
+	_uid += 1
+	return {"id": _uid, "rank": rank, "suit": suit, "neg": neg, "star": star, "gilt": gilt, "die": false}
+
+
+func has(p: String) -> bool:
+	return _n(p) > 0
+
+
+# How many of a patron are working for you: your own, and every Echo Bell copying it (the patron to a bell's right;
+# a bell beside a bell copies whatever that one copies). Effects that add up count each one.
+func _n(p: String) -> int:
+	var n: int = patrons.count(p) - (1 if p == hag_took and patrons.has(p) else 0)
+	for i in patrons.size():
+		if patrons[i] != "echo" or hag_took == "echo":
+			continue
+		var j := i + 1
+		while j < patrons.size() and patrons[j] == "echo":
+			j += 1
+		if j < patrons.size() and patrons[j] == p and p != "echo":
+			n += 1
+	return n
+
+
+# The patrons an Echo Bell can copy: those whose effect adds up with more of them (Zachary, 10 Dec: "the echo like in
+# Balatro should say if it's compatible or not"). The rest are a yes-or-no, so a second one does nothing.
+const ECHO_OK := ["magpie", "moth", "hare", "bee", "harper", "squirrel", "spider", "mouse", "dragonfly", "thorn", "wisp", "pixie", "redcap",
+	"hobgoblin", "bowerbird", "horn", "fetch"]
+
+
+# What the Echo Bell at seat i copies ("" if nothing: it's the last seat, or only bells to its right).
+func _echo_target(i: int) -> String:
+	var j := i + 1
+	while j < patrons.size() and patrons[j] == "echo":
+		j += 1
+	return str(patrons[j]) if j < patrons.size() else ""
+
+
+# The seats that work for patron p: its own, and every Echo Bell copying it (each shows its own part in the count).
+func _seats_for(p: String) -> Array:
+	var out: Array = []
+	for i in patrons.size():
+		if patrons[i] == p and p != hag_took:
+			out.append(i)
+		elif patrons[i] == "echo" and hag_took != "echo" and _echo_target(i) == p and p != "echo":
+			out.append(i)
+	return out
+
+
+func _rand(n: int) -> int:
+	return rng.randi_range(0, n - 1)
+
+
+func _some(from: Array, n: int) -> Array:
+	var pool: Array = from.duplicate()
+	var out: Array = []
+	while out.size() < n and not pool.is_empty():
+		var i := _rand(pool.size())
+		out.append(pool[i])
+		pool.remove_at(i)
+	return out
+
+
+func _texture(path: String) -> Texture2D:
+	return load(path) if ResourceLoader.exists(path) else null
+
+
+# ---------------------------------------------------------------- counting
+func _limit(h: Array = []) -> int:
+	return 21 + _n("moth") + (2 if has("kelpie") else 0)
+
+
+func _dealer_limit() -> int:
+	return (22 if _trick("moth_queen") or (dealer == "queen" and queen_phase >= 2) else 21) + (1 if hag_took == "moth" else 0)
+
+
+# Does the dealer take another card on t? Normally she draws to 17. Against the Kelpie she plays freely: she can
+# see your hand, and draws until she has it beaten.
+func _dealer_hits(t: int) -> bool:
+	if hushed and theirs.size() > hush_at:
+		return false                     # (Zachary, 10 Dec: Hush was too strong; she gets one more card if she wants it)
+	if has("kelpie"):
+		var target: int = mini(_to_beat(), _dealer_limit())
+		return t < target or (t == target and has("cat") and t < _dealer_limit())
+	return t < (18 if dealer == "queen" and queen_phase >= 1 else 17)
+
+
+func _roll(c: Dictionary) -> void:
+	if bool(c.get("die", false)):
+		c["d1"] = rng.randi_range(1, 6)
+		c["d2"] = rng.randi_range(1, 6)
+
+
+func _value(c: Dictionary) -> int:
+	var r: int = int(c["rank"])
+	var v: int = 1 if r == 1 else mini(r, 10)
+	if bool(c["neg"]):
+		return -v * (2 if has("banshee") else 1)
+	return v
+
+
+func total(hand: Array, lim: int = 21) -> int:
+	var sum := 0
+	var aces := 0
+	var stars := 0
+	var dice: Array = []
+	var flex: Array = []
+	for c in hand:
+		if bool(c["star"]):
+			stars += 1
+			continue
+		if bool(c.get("die", false)):
+			dice.append(c)
+			continue
+		if c.has("opts"):
+			flex.append(c)
+			continue
+		sum += _value(c)
+		if int(c["rank"]) == 1 and not bool(c["neg"]):
+			aces += 1
+	for c in dice:                  # a die card counts what you picked from its two dice (nothing until you have)
+		sum += (-1 if bool(c["neg"]) else 1) * int(c.get("pick", 0))
+	for c in flex:                  # Even Steven and Odd Todd count the number you picked (nothing until you have)
+		sum += (-1 if bool(c["neg"]) else 1) * int(c.get("pick", 0))
+	# Each wild spans 1..11. Each positive ace can promote by ten, including
+	# several aces when shadow cards have lowered the hand.
+	sum += stars
+	var room := maxi(0, lim - sum)
+	sum += 10 * mini(aces, room / 10)
+	sum += mini(10 * stars, maxi(0, lim - sum))
+	return sum
+
+
+# The best total you're standing on (after a split: the better of the two hands that isn't over).
+func _to_beat() -> int:
+	var best := 0
+	var hands: Array = [mine]
+	for h in split_done:
+		hands.append(h["cards"])
+	for h in hands:
+		var t := total(h, _limit(h))
+		if t <= _limit(h):
+			best = maxi(best, t)
+	return best
+
+
+func _my_total() -> int:
+	return total(mine, _limit())
+
+
+# ---------------------------------------------------------------- rounds and games
+func _uses(id: String) -> int:
+	if str(seals.get(id, "")) == "glass":
+		return 99
+	return 1 + (1 if str(seals.get(id, "")) == "red" else 0) + _n("spider")
+
+
+func _choose_dealer(number: int) -> String:
+	if rounds_done >= RUN_LEN and not house_broken:
+		return "queen"
+	var tier: int = clampi((number - 2) / 3, 0, 2)
+	var left: Array = []
+	for id in (DEALER_TIERS[tier] if not house_broken else _regulars()):
+		if not dealers_met.has(id):
+			left.append(id)
+	if left.is_empty():
+		for id in _regulars():
+			if not dealers_met.has(id):
+				left.append(id)
+	if left.is_empty():
+		dealers_met.clear()
+		left = _regulars()
+	return str(left[_rand(left.size())])
+
+
+func _begin_round() -> void:
+	gold_round = false
+	if house_broken:
+		fp_depth += 1
+	if has("fetch") and not held.is_empty():
+		var last := str(held[held.size() - 1]["id"])
+		for k in _n("fetch"):
+			held.append({"id": last, "dark": true})   # the Fetch: a shadow double
+		_chimes(["fetch"], 1.0)
+	borrowed.clear()
+	crowned = false
+	queen_games = 0
+	queen_phase = 0
+	if round_no == 1:
+		dealer = "sorrel"
+	elif rounds_done >= RUN_LEN and not house_broken:
+		dealer = "queen"                 # the final table
+		_af_encounter(10)
+	else:
+		dealer = next_dealer if next_dealer != "" else _choose_dealer(round_no)
+		dealers_met.append(dealer)
+		# later dealers borrow tricks: one from dealer 6, two for the tenth (Crowned) and in free play
+		var n := 0
+		if round_no >= 6:
+			n = 1
+		if round_no >= RUN_LEN or house_broken:
+			n = 2 + (fp_depth / 2 if house_broken else 0)   # free play: one more borrowed trick every second dealer
+			crowned = true
+		var pool: Array = []
+		for id in TRICK_SHORT:
+			if id != dealer and not (id == "winter_king" and not crowned):
+				pool.append(id)
+		borrowed = _some(pool, n)
+	if not scenes.has(dealer):
+		scenes[dealer] = _texture("res://art/arcade/gloaming_%s.png" % dealer)
+	dealer_stack = (QUEEN_PURSE if dealer == "queen" else (12 if crowned else 9)) * _bets()[0]
+	if deck_id == "hunt":
+		dealer_stack = int(dealer_stack * 1.5)
+	for k in _n("horn"):
+		dealer_stack = int(dealer_stack * 1.5)  # the Hunt Horn's price: every dealer's purse half again
+	queen_full = dealer_stack
+	bar_ghost = dealer_stack
+	stack_seen = dealer_stack
+	shift_done = true
+	queen_gone = false
+	dealer_left = false
+	enter_at = -10.0
+	if dealer == "queen":
+		enter_at = clock + 0.3           # she arrives on a gust of petals and gold light
+		enter_len = 2.0
+		flash = 0.5
+		flash_col = Color("#fff2c4")
+		for k in 60:
+			_petal(Vector2(felt_at.position.x + rng.randf_range(0, felt_at.size.x), felt_at.position.y - rng.randf_range(0, 40)), true)
+		sounds_due.append([0.3, "gt_sparkle", 0.8, -4.0])
+		sounds_due.append([0.9, "gt_sparkle", 1.2, -6.0])
+	game_no = 1
+	owl_used = false
+	crow_used = false
+	charges.clear()
+	for id in spells:
+		charges[id] = _uses(id)
+	tied = ""
+	if _trick("spider") and not spells.is_empty():
+		tied = str(spells[_rand(spells.size())])
+		_sheet_play("weaving")
+	if has("pixie"):
+		gold += 3 * _n("pixie")
+		_chimes(["pixie"], 1.2)
+	_saw("dealer/" + dealer)
+	for id in spells:
+		_saw("spell/" + str(id))
+	for id in patrons:
+		_saw("patron/" + str(id))
+	host.sfx("gt_arrive", 1.0, -2.0)    # a new dealer sits down: a rush, a harp, a gong (10 Dec)
+	_shuffle_shoe()                      # she shuffles and cuts a fresh shoe
+	_to_bet()
+	_talk("sit")
+
+
+func _name() -> String:
+	if dealer == "queen":
+		return "Queen Aurelith, the %s Queen" % ("Shadow" if _look_id() == "shadow_queen" else "Gilded")
+	return str(DEALERS[dealer][0]) + (", Crowned" if crowned else "")
+
+
+# The dealers a run is made of (not Sorrel, who always deals first, nor the Queen, who deals last).
+func _regulars() -> Array:
+	var out: Array = []
+	for id in DEALERS:
+		if not id in ["sorrel", "queen"]:
+			out.append(id)
+	return out
+
+
+func _shadow() -> bool:
+	return dealer == "queen" and queen_phase >= SHADOW_AT
+
+
+# Whose face, voice and manner are at the table: the Queen turns into the Shadow Queen.
+func _art_id() -> String:
+	return "shadow_queen" if _shadow() else dealer
+
+
+# What's drawn: the Shadow Queen only once the gold mask has finished breaking.
+func _look_id() -> String:
+	if _shadow() and clock - shift_at < SHIFT_SWAP:
+		return "queen"
+	return _art_id()
+
+
+# Does this dealer play this trick (their own, or one they've borrowed)?
+func _trick(id: String) -> bool:
+	return dealer == id or borrowed.has(id)
+
+
+# The three bets on offer this round: low, middle, high.
+func _bets() -> Array:
+	var u: int = round_no * (2 if _trick("piper") else 1)
+	if dealer == "queen":
+		u = (round_no + queen_games) * (2 if _trick("piper") else 1)   # the stakes rise every game at the final table
+	if house_broken and fp_depth > 0:
+		# free play: the stakes climb x1.6 every dealer, and her purse with them (it's counted in low bets), so the
+		# bets never fall behind her gold, and the high bet is four times the low (Zachary, 10 Dec: "betting needs
+		# to scale ... so you are forced to play big")
+		u = ceili(u * pow(1.6, fp_depth))
+		return [u, u * 2, u * 4]
+	return [u, u * 2, u * 3]
+
+
+var over_at := 0.0              # when the run's result screen came up
+var mvp_gold := {}              # patron id -> gold their multipliers and adds brought in this run (the results' MVP)
+var tally_prev_sum := -1
+var over_why := ""              # how the run ended, when it wasn't simply running out of gold
+
+
+func _to_bet() -> void:
+	mine.clear()
+	theirs.clear()
+	queue.clear()
+	glam_extra.clear()
+	split_wait = []
+	split_done = []
+	hag_took = ""
+	message = ""
+	phase = "bet"
+	# free play: if you can't cover her lowest bet, you're out (Zachary, 10 Dec: "if you can't cover the bet then
+	# it's another game over")
+	if house_broken and gold < int(_bets()[0]):
+		_lep_cash_in()
+	if house_broken and gold < int(_bets()[0]):
+		phase = "over"
+		over_at = clock
+		over_why = "You couldn't cover her lowest bet (%d)." % int(_bets()[0])
+		new_best = host.record(rounds_done)
+		host.sfx("gt_over")
+
+
+# Out of gold with the Leprechaun still seated (even one the Hag is holding): he sells himself for his pot before the
+# run can end (Zachary, 12 Dec: "i still had pot of gold so maybe that should auto sell if you cant cover").
+func _lep_cash_in() -> void:
+	var k := patrons.find("leprechaun")
+	if k < 0:
+		return
+	var pot := _sell_price("leprechaun")
+	_undark("patron/leprechaun")
+	patrons.remove_at(k)
+	if hag_took == "leprechaun":
+		hag_took = ""
+	lep_pot = 0
+	gold += pot
+	message = ("%s  " % message if message != "" else "") + "The Leprechaun cashes in his pot: +%d gold." % pot
+	_sparks(_mountain_at(), 18, host.GOLD)
+	host.sfx("gt_sell", 1.0, -2.0)
+
+
+func _bet(i: int) -> void:
+	if phase != "bet" or i < 0 or i > 2:
+		return
+	var fee := _selected_wager_fee()
+	var available := gold - fee
+	var b := int(_bets()[i])
+	if available <= 0 or (i > 0 and available < b):
+		return
+	wager_paid = fee
+	gold -= fee
+	actions = 3 - (1 if fee > 0 and _trick("winter_king") else 0)
+	stake = mini(b, available)
+	_coins(_mountain_at() + Vector2(0, -10), _hand_at() + Vector2(-64, 2), 2 + 2 * i, stake)   # chips pushed out to the bet
+	for k in 2 + 2 * i:                  # chips set down: a few for the low bet, a stack for the high one
+		sounds_due.append([0.05 * k, "gt_chip", 0.9 + 0.05 * k + rng.randf_range(-0.03, 0.03), -5.0 - (0.0 if k == 0 else 3.0)])
+	_deal()
+
+
+func _deal() -> void:
+	if pile.size() < CUT_AT or house.size() < CUT_AT:
+		_shuffle_shoe()
+		message = "The cut card: she reshuffles."
+	else:
+		host.sfx("gt_card", 0.9, -8.0)
+	hidden = true
+	born.clear()
+	flip_at = -10.0
+	hand_fx = ""
+	stamp = ""
+	house_bust_at = -10.0
+	insured = 0
+	doubled = false
+	split_wait = []
+	split_done = []
+	warded = false
+	nudged = false
+	hushed = false
+	armed = -1
+	peeked = false
+	tithed = false
+	glimpsed = false
+	puck_used = false
+	owl_snatched = false
+	won_last = false
+	dealer_bust = false
+	glam_extra.clear()
+	dice_wait.clear()
+	pick_later.clear()
+	message = ""
+	hag_took = ""
+	if _trick("coin_hag") and not patrons.is_empty():
+		hag_took = str(patrons[_rand(patrons.size())])
+		_sheet_play("coin_flip")
+		message = "The Hag takes your %s for this game." % PATRONS[hag_took][0]
+	phase = "deal"
+	queue = [[0.25, "p"], [0.25, "d"], [0.25, "p"], [0.25, "d"]]
+	if _trick("glamourer"):
+		queue.append([0.25, "g"])
+	if _trick("changeling"):
+		queue.append([0.4, "swap"])
+		_sheet_play("shift")
+	elif _trick("piper"):
+		_sheet_play("playing")              # her tune: every bet doubled
+	queue.append([0.2, "check"])
+
+
+# A fresh shoe: your whole deck shuffled and cut, and her own deck the same (your name goes in both at the final table).
+func _shuffle_shoe() -> void:
+	pile = deck.duplicate(true)
+	house.clear()
+	for suit in 4:
+		for rank in range(1, 14):
+			house.append(_card(rank, suit))
+	if dealer == "queen":
+		pile.append(_name_card())        # your name, in your deck and hers
+		house.append(_name_card())
+	pile.shuffle()
+	house.shuffle()
+	shuffle_at = clock
+	host.sfx("gt_shuffle", 0.95, -3.0)
+	sounds_due.append([0.45, "gt_shuffle", 1.1, -4.0])
+	sounds_due.append([0.95, "gt_flip", 0.8, -3.0])      # the cut
+
+
+# A change to a card in your deck reaches its copy waiting in the shoe (or takes it out, if it's gone from the deck).
+func _pile_sync(id: int) -> void:
+	for k in pile.size():
+		if int(pile[k]["id"]) == id:
+			var twin = _twin(pile[k])
+			if twin == null:
+				pile.remove_at(k)
+			else:
+				pile[k] = (twin as Dictionary).duplicate(true)
+			return
+
+
+func _draw_mine() -> void:
+	if pile.is_empty():
+		pile = deck.duplicate(true)
+		pile.shuffle()
+	_take(pile.pop_back())
+	host.sfx("gt_card", rng.randf_range(1.0, 1.15), -4.0)
+
+
+# A card comes into your hand. A die card rolls, and waits for you to pick one die or both.
+func _take(c: Dictionary) -> void:
+	mine.append(c)
+	if gold_round:
+		_gild_face(c)
+	dip_t = 0.14
+	born[int(c["id"])] = clock
+	if bool(c.get("die", false)) or c.has("opts"):
+		c.erase("pick")
+		if phase == "deal":
+			pick_later.append(c)         # on the deal: asked once all the cards are out
+		else:
+			_ask_pick(c)
+
+
+# Open the pick for a die card (it rolls first) or an Even Steven / Odd Todd.
+func _ask_pick(c: Dictionary) -> void:
+	dice_wait = [c]
+	if bool(c.get("die", false)):
+		_roll(c)
+		dice_t = 0.0
+		dice_sel = [false, false]
+		dice_landed = false
+	else:
+		dice_t = DICE_ROLL               # no tumble, just your pick of the three
+		dice_sel = [false, false, false]
+		dice_landed = true
+
+
+func _dice_confirm() -> void:
+	if dice_wait.is_empty() or dice_t < DICE_ROLL or not dice_sel.has(true):
+		return
+	var c: Dictionary = dice_wait[0]
+	if c.has("opts"):
+		c["pick"] = int(c["opts"][dice_sel.find(true)])
+	else:
+		c["pick"] = (int(c["d1"]) if bool(dice_sel[0]) else 0) + (int(c["d2"]) if bool(dice_sel[1]) else 0)
+	dice_wait.clear()
+	host.sfx("click")
+	_bust_check()
+
+
+# The dealer's turn (10 Dec; Zachary: "the dealers cards need more of the tension ... slow it down and make it
+# dramtic"). Before each card she draws a rising swell, longer the nearer she is to busting; the card lands with her
+# new total called out over her hand, each call a note higher; a heartbeat underneath quickens as her total climbs;
+# when she stands, a drumroll before the verdict.
+func _tension() -> void:
+	var t := total(theirs, _dealer_limit())
+	host.sfx("gt_tension", clampf(0.75 + 0.03 * (t - 8), 0.75, 1.25), -4.0)
+	dip_t = 0.3                          # she reaches for the shoe
+
+
+# How long she holds the card before it lands: longer from twelve up, where it could break her.
+func _suspense(t: int) -> float:
+	return 0.55 + 0.55 * clampf((t - 11) / 5.0, 0.0, 1.0)
+
+
+func _call_theirs() -> void:
+	if theirs.is_empty():
+		return
+	var dl := _dealer_limit()
+	var t := total(theirs, dl)
+	var n := theirs.size()
+	var mid := felt_at.get_center().x
+	var at := Vector2(_hand_x0(n, _dealer_span()) + (n - 1) * _card_step(n, _dealer_span()) + 15, felt_at.position.y + 132)
+	card_pop[int(theirs[n - 1]["id"])] = clock
+	var step: int = clampi(n - 2, 0, PENTA.size() - 1)
+	var note: float = minf(2.2, pow(2.0, float(PENTA[step]) / 12.0))
+	if t > dl:
+		_word(at, "BUST %d" % t, Color("#7fd6b4"))
+		_sparks(at + Vector2(0, 16), 22, Color("#7fd6b4"), 110.0)
+		host.sfx("gt_mult", 0.8, -2.0)
+	else:
+		_word(at, str(t), Color("#e0607a") if t >= 17 else host.IVORY)
+		_sparks(at + Vector2(0, 16), 6 + 2 * step, Color("#c9c2e8"), 50.0)
+		host.sfx("gt_score", note * 0.7, -3.0)
+
+
+func _draw_theirs() -> void:
+	var c: Dictionary = house.pop_back()
+	theirs.append(c)
+	dip_t = 0.14
+	born[int(c["id"])] = clock
+	host.sfx("gt_card", rng.randf_range(0.82, 0.95), -4.0)
+	if not (hidden and theirs.size() == 2):          # (her hidden card pricks when it's turned up)
+		_thorn(c)
+
+
+# The Thorn Queen: each face card she shows raises the bet by the low bet.
+func _thorn(c: Dictionary) -> void:
+	if _trick("thorn_queen") and int(c["rank"]) >= 11:
+		stake += int(_bets()[0])
+		message = "A thorn: the bet rises to %d." % stake
+		_sheet_play("bloom")
+		host.sfx("hurt", 1.3, -10.0)
+
+
+func _face_down(i: int) -> bool:
+	if not hidden:
+		return false
+	if i == 1:
+		if _shadow():
+			return true                  # the Shadow Queen's hidden card stays dark
+		return not (has("firefly") or glimpsed)
+	return i == 0 and has("wisp")
+
+
+func _run(action: String) -> void:
+	match action:
+		"p":
+			_draw_mine()
+		"d":
+			_draw_theirs()
+		"g":
+			glam_extra = [house.pop_back()]
+			born[int(glam_extra[0]["id"])] = clock
+			host.sfx("gt_card", 0.9, -4.0)
+		"swap":
+			pick_later.erase(mine[0])
+			mine[0] = house.pop_back()
+			born[int(mine[0]["id"])] = clock
+			_sparks(_hand_at() + Vector2(-17, 0), 10, Color("#c9c2e8"))
+			message = "The Changeling swaps your first card."
+			host.sfx("gt_flip", 0.8, -2.0)
+		"check":
+			if not pick_later.is_empty():
+				_ask_pick(pick_later.pop_front())            # the deal's picks first, one at a time, then back here
+				queue.push_front([0.1, "check"])
+				return
+			if not glam_extra.is_empty() and total([glam_extra[0], theirs[1]], _dealer_limit()) > total(theirs, _dealer_limit()):
+				var keep: Dictionary = glam_extra[0]         # the Glamourer uses whichever face-up card suits her
+				glam_extra[0] = theirs[0]
+				theirs[0] = keep
+			var note := _wager_deal()
+			if _can_insure():
+				held_note = note
+				phase = "insure"
+				message = "An ace is showing. Insurance costs %d: it pays double if the hidden card makes twenty-one." % _insure_cost()
+			else:
+				_naturals(note)
+		"reveal":
+			hidden = false
+			flip_at = clock
+			if theirs.size() > 1:
+				_thorn(theirs[1])
+			host.sfx("gt_flip", 1.0, -2.0)
+			queue.append([TURN_OVER, "callout"])
+		"callout":
+			_call_theirs()                   # her total, called out as the card turns face up
+			queue.append([0.65, "step"])
+		"draw":
+			_draw_theirs()
+			_call_theirs()
+			queue.append([0.6, "step"])
+		"step":
+			var dl := _dealer_limit()
+			var t := total(theirs, dl)
+			if t > dl:
+				if _trick("puck") and not puck_used:
+					puck_used = true
+					_break_card(theirs[theirs.size() - 1], _theirs_center(theirs.size() - 1))
+					theirs.pop_back()
+					_draw_theirs()
+					message = "Puck swaps his last card."
+					queue.append([0.6, "step"])
+				else:
+					queue.append([0.55, "end"])        # (her bust lands on the card: no drumroll)
+			elif _dealer_hits(t):
+				_tension()
+				queue.append([_suspense(t), "draw"])
+			elif nudged:
+				nudged = false
+				# 10 Dec (Zachary: "Nudge is super OP"): the card she's nudged into is a low one, Ace to 6, so it busts
+				# her less often (from 17: a third of the time, not two in three) and can even help her
+				for k in range(house.size() - 1, -1, -1):
+					if int(house[k]["rank"]) <= 6:
+						house.append(house.pop_at(k))
+						break
+				_tension()
+				message = "Nudge: one more card for the house."
+				queue.append([_suspense(t), "draw"])
+			elif _owl_snatch():
+				queue.append([0.9, "draw"])
+			else:
+				queue.append([0.3, "roll"])
+		"roll":
+			# a drumroll before the verdict
+			host.sfx("gt_roll", 1.0, -3.0)
+			queue.append([0.95, "end"])
+		"end":
+			_finish()
+
+
+# "the 7 of Autumn", for a line of text.
+func _card_name(c: Dictionary) -> String:
+	return "%s of %s" % [RANKS[int(c["rank"])], COURTS[int(c["suit"])]]
+
+
+# The Winter Owl (Zachary, 11 Dec): once a game, when the dealer stands on a hand that beats yours and a Winter card is
+# in it, the Owl snatches that card and she draws again; then, 1 in 2, the Owl flies off for good.
+func _owl_snatch() -> bool:
+	if not has("owl") or owl_snatched or hag_took == "owl" or str(_outcome()[0]) != "lose" or _my_total() > _limit():
+		return false
+	for k in range(theirs.size() - 1, 0, -1):            # (never her first card, the one face up from the start)
+		var c: Dictionary = theirs[k]
+		if int(c["suit"]) == 3 and not bool(c["star"]):
+			owl_snatched = true
+			theirs.remove_at(k)
+			_chimes(["owl"], 0.0)
+			_critter("owl", Vector2.ZERO, _house_at() + Vector2(-34 + 34 * k, 0))
+			fx[fx.size() - 1]["card"] = 3
+			_sparks(_house_at(), 18, Color("#bfe6ff"), 100.0)
+			if rng.randf() < 0.5:
+				patrons.erase("owl")
+				message = "The Owl snatches her %s ... and flies off with it." % _card_name(c)
+				host.sfx("gt_shatter", 1.2, -6.0)
+			else:
+				message = "The Owl snatches her %s. She draws again." % _card_name(c)
+			return true
+	return false
+
+
+# How the hand in `mine` comes out against the dealer: [win / lose / push, why, did you bust].
+func _outcome() -> Array:
+	var dl := _dealer_limit()
+	var me := _my_total()
+	var them := total(theirs, dl)
+	if me > _limit():
+		return ["lose", "Bust at %d." % me, true]
+	if me == -21:
+		return ["win", MINUS_21, false]              # the easter egg: it wins whatever the dealer holds
+	# the Toad (Zachary, 10 Dec: "toad is OP with a lot of negative cards ... auto win is too OP, even auto 21, so
+	# 20"): five cards that aren't shadows, without busting, and your hand counts as 20. Then it's played out as usual.
+	var toad := ""
+	if has("toad") and me < 20 and mine.filter(func(c): return not bool(c["neg"])).size() >= 5:
+		me = 20
+		toad = "Five cards: the Toad makes it 20.  "
+	if hag_took == "toad" and theirs.size() >= 5 and them <= dl and them < 20:
+		them = 20                                    # the Hag has your Toad: her five cards count as 20
+	if them > dl:
+		return ["win", toad + "%s busts with %d." % [_name(), them], false]
+	if me > them:
+		return ["win", toad + "%d beats %d." % [me, them], false]
+	if me < them:
+		return ["lose", toad + "%d loses to %d." % [me, them], false]
+	if has("cat"):
+		return ["win", toad + "%d all. The Cat takes ties." % me, false]
+	if hag_took == "cat":
+		return ["lose", toad + "%d all. The Hag has your Cat: ties are hers." % me, false]
+	return ["push", toad + "%d all: a push." % me, false]
+
+
+# Insurance is offered when an ace is face up on the dealer's side, you don't hold twenty-one yourself, and you can
+# cover it on top of your bet.
+func _insure_cost() -> int:
+	return ceili(stake / 2.0)
+
+
+func _can_insure() -> bool:
+	if theirs.is_empty() or _face_down(0) or _my_total() == 21 or gold < stake + _insure_cost():
+		return false
+	if int(theirs[0]["rank"]) == 1:
+		return true
+	return not glam_extra.is_empty() and int(glam_extra[0]["rank"]) == 1
+
+
+func _insure(yes: bool) -> void:
+	if phase != "insure":
+		return
+	if yes:
+		insured = _insure_cost()
+		gold -= insured
+		host.sfx("gt_op_insure", 1.0, -3.0)
+	_naturals(held_note)
+
+
+# Twenty-one on the deal, yours or the dealer's, settles the game at once; otherwise your turn starts.
+func _naturals(note: String) -> void:
+	var me21: bool = _my_total() == 21
+	var they21: bool = total(theirs, _dealer_limit()) == 21
+	if insured > 0:
+		if they21:
+			gold += insured * 3              # the insurance back, and double on top (paid before the bet is lost)
+			note = (note + "  " if note != "" else "") + "Insurance pays +%d." % (insured * 2)
+			_sparks(_hand_at() + Vector2(70, 0), 12, Color("#7fd6b4"), 90.0)
+		else:
+			note = (note + "  " if note != "" else "") + "No twenty-one: the insurance is lost (-%d)." % insured
+		insured = 0
+	if me21 or they21:
+		hidden = false
+		flip_at = clock
+		if me21 and they21:
+			_settle("win" if has("cat") else "push", "Both of you have twenty-one.")
+		elif me21:
+			_settle("win", "Twenty-one on the deal!", true)
+		else:
+			_settle("lose", "%s turns over twenty-one." % _name())
+	else:
+		phase = "turn"
+		if message.begins_with("An ace is showing"):
+			message = ""
+	if note != "":
+		message = note if phase == "turn" else message + "  " + note
+
+
+# Sorrel teaches the table on your first run (Zachary, 10 Dec: "the first run the dealer explains some of the rules
+# to you, maybe foreshadowing she likes you and the romance-ish after you defeat the Queen"). Each lesson is said once,
+# ever (best["cards_tip_<id>"]), and only at her table.
+const LESSONS := {
+	"sit": "First time? Sit close. Get nearer 21 than me, but go over and you lose. Pick a bet.",
+	"hit": "Hit for another card, or end your turn. Faces count 10. Aces, 1 or 11.",
+	"spells": "Your spells, on the side: each one works once per dealer. Don't tell anyone I told you.",
+	"shoe": "Cards you've seen stay out till the next dealer shuffles. Watch the count by the shoe. If you're clever.",
+	"won": "Well played! I'm not supposed to root for the guests. I am anyway.",
+	"lost": "Unlucky. If the Queen weren't watching, I'd slip that back to you.",
+	"purse": "Empty my purse before the fifth game and you're paid for every game skipped.",
+	"out": "Cleaned out! Meaner dealers come next, then the Queen. Win your name back... then come find me?",
+}
+const MARKET_LESSON := "Sorrel: patrons help on every hand, spells once per dealer, and packs hold charms to change your cards. Spend it. Gold's no good to the lost."
+
+
+func _teaching(id: String) -> bool:
+	return dealer == "sorrel" and not house_broken and not host.best.has("cards_tip_" + id)
+
+
+func _teach(id: String) -> bool:
+	if not _teaching(id):
+		return false
+	host.best["cards_tip_" + id] = 1
+	said = str(LESSONS[id])
+	said_t = 7.0
+	_voice(said, 0.9 if id == "sit" else 0.0)
+	return true
+
+
+# Lessons that wait for a quiet moment at the table (checked every frame).
+func _tutor() -> void:
+	if dealer != "sorrel" or said_t > 4.5 or not dice_wait.is_empty():
+		return
+	if phase == "turn":                  # (the first turn's lesson may cut in on her welcome once it's been read a while)
+		if not _teach("hit") and game_no >= 2 and not spells.is_empty():
+			_teach("spells")
+	elif phase == "bet" and said_t < 3.0 and game_no == 2:
+		_teach("purse")
+	elif phase == "bet" and said_t < 3.0 and game_no >= 3:
+		_teach("shoe")
+
+
+# The dealer says one of their lines for this moment (a bubble by their head, for a few seconds).
+func _talk(what: String) -> void:
+	if what == "sit" and _teach("sit"):
+		return
+	if what == "out" and _teach("out"):
+		return
+	var lines: Array = TALK.get(_art_id(), {}).get(what, [])
+	if lines.is_empty():
+		return
+	said = str(lines[_rand(lines.size())])
+	said_t = 4.0
+	_voice(said, 0.9 if what == "sit" else 0.0)
+
+
+# Each dealer's own voice (10 Dec; Zachary, later the same night: "each dealer should have a slightly different
+# voice"): their own six syllables (audio/gt_v_<dealer>_1..6.ogg, tools/dev/gloaming_sounds.py), and how quickly
+# they talk. Their laugh, gasp and "hmph" are gt_laugh_<dealer>, gt_gasp_<dealer> and gt_hmph_<dealer>.
+const SYLLABLE := {"sorrel": 0.075, "thorn_queen": 0.095, "winter_king": 0.125, "glamourer": 0.095, "puck": 0.06,
+	"moth_queen": 0.1, "piper": 0.08, "spider": 0.085, "coin_hag": 0.09, "changeling": 0.075, "queen": 0.085, "shadow_queen": 0.115}
+
+
+# A line said aloud: a syllable for every few letters, with a lilt, rising at a question and bright at a "!".
+func _voice(line: String, after: float = 0.0) -> void:
+	var n := clampi(line.length() / 5, 3, 11)
+	var gap: float = float(SYLLABLE.get(_art_id(), 0.08))
+	var asks := line.strip_edges().ends_with("?")
+	var cries := line.find("!") != -1
+	var db := -3.0 if dealer in ["moth_queen", "spider"] else -5.0
+	for k in n:
+		var lilt := 1.0 + 0.06 * sin(float(k) * 1.9) + rng.randf_range(-0.04, 0.04)
+		if asks and k >= n - 2:
+			lilt *= 1.12 + 0.08 * float(k - (n - 2))
+		elif k == n - 1:
+			lilt *= 0.92                 # a sentence falls at its end
+		if cries and k == 0:
+			lilt *= 1.1
+		var when := after + float(k) * gap * rng.randf_range(0.9, 1.25) + (0.06 if k > 0 and k % 4 == 0 else 0.0)
+		if dealer == "changeling":
+			lilt *= 1.35 if rng.randf() < 0.3 else 1.0     # her voice slips between two people
+		sounds_due.append([when, "gt_v_" + _art_id(), lilt, db + (1.5 if cries and k == 0 else 0.0)])
+
+
+func _finish() -> void:
+	var dl := _dealer_limit()
+	dealer_bust = total(theirs, dl) > dl
+	if split_done.is_empty():
+		var o: Array = _outcome()
+		_settle(str(o[0]), str(o[1]), false, bool(o[2]))
+		return
+	# split hands against the one dealer hand: each is paid on its own, and the line shows them all
+	phase = "result"
+	hidden = false
+	queue.clear()
+	dice_wait.clear()
+	var second := {"cards": mine, "stake": stake, "doubled": doubled}
+	var before := gold
+	var won := false
+	var words: Array = []
+	for h in split_done + [second]:
+		mine = h["cards"]
+		stake = int(h["stake"])
+		doubled = bool(h["doubled"])
+		var o: Array = _outcome()
+		_pay(str(o[0]), str(o[1]), false, bool(o[2]))
+		won = won or str(o[0]) == "win"
+		words.append({"win": "wins", "lose": "loses", "push": "pushes"}[str(o[0])])
+	won_last = won
+	if words.size() == 2:
+		message = "First hand %s, second %s.  %s%d gold" % [words[0], words[1], "+" if gold >= before else "", gold - before]
+	else:
+		message = "Hands: %s.  %s%d gold" % [", ".join(PackedStringArray(words)), "+" if gold >= before else "", gold - before]
+	if gold > before:
+		_react("win", "WIN", Color("#f0cc60"))
+	elif gold < before:
+		_react("lose", "LOSE", Color("#e0607a"))
+	else:
+		_react("push", "PUSH", Color("#d9f2e2"))
+	best_win = maxi(best_win, gold - before)
+	_settle_end()
+
+
+func _settle(how: String, why: String, natural: bool = false, bust: bool = false) -> void:
+	if how == "lose":
+		for c in mine:
+			if bool(c.get("clover", false)) and rng.randf() < 0.1:
+				how = "push"             # Four-Leaf luck: the loss slips away
+				why = "Four-leaf luck! It's a push."
+				_card_fx("clover", _hand_at() + Vector2(0, -10))
+				break
+	phase = "result"
+	hidden = false
+	queue.clear()
+	dice_wait.clear()
+	won_last = how == "win"
+	var before := gold
+	_pay(how, why, natural, bust)
+	if why == MINUS_21:
+		_react("win", "MINUS 21!", Color("#b995e8"))
+	elif natural:
+		_react("win", "TWENTY-ONE!", Color("#f0cc60"))
+	elif how == "win":
+		_react("win", "WIN", Color("#f0cc60"))
+	elif how == "push":
+		_react("push", "PUSH", Color("#d9f2e2"))
+	else:
+		_react("bust" if bust else "lose", "BUST" if bust else "LOSE", Color("#e0607a"))
+	best_win = maxi(best_win, gold - before)
+	_settle_end()
+
+
+# How each dealer takes a result (10 Dec; Zachary: "little laughing or giggling when you bust so stuff like some might
+# move their hand over their face, shrug their shoulders i just want the dealers to feel alive and each one a little
+# unique"). event: bust (you went over), lose, win, big (they bust, or you won on twenty-one or a double), push.
+# Each is [pose, face, sound]: pose laugh (a hand to the mouth), cover (a hand over the eyes) or shrug (palms up);
+# face laugh, gasp, happy or sad; sound laugh, gasp or hmph (their own: gt_<sound>_<dealer>). "" for none.
+# Animated dealers (11 Dec, Zachary's Sorrel pack: "i dont want them changed at all"): a sheet of 128 x 128 cells,
+# one row per clip, centred at x 233 (128 wide at 169, 21; 192 wide at 137, 21) in the 466-wide scene, drawn over the table. These replace the old layered
+# dealer (wings, face pieces, arms) whenever art/arcade/dealers/<id>/table.png exists.
+const FX := preload("res://art/arcade/enchant/enchant.gd")    # Z's enchanted frame, sidebar and seal finishes (12 Dec)
+const DealerTiming := preload("res://scripts/glimmer_dealer_timing.gd")   # each pack's clips (tools/dev/glimmer_dealer_timing.py)
+const SHEET_TRANSITIONS := ["crack", "chip", "unmask"]   # Aurelith's mask breaking: nothing interrupts these
+const SHEET_EVENT := {"bust": "laughing", "lose": "happy", "win": "sad", "big": "angry", "push": "fidget"}
+
+
+const REACT_DEFAULT := {
+	"bust": ["laugh", "laugh", "laugh"],
+	"lose": ["", "happy", ""],
+	"win": ["", "sad", "hmph"],
+	"big": ["cover", "gasp", "gasp"],
+	"push": ["shrug", "", "hmph"],
+}
+const REACT := {
+	"sorrel": {},
+	"thorn_queen": {"win": ["cover", "sad", "hmph"]},                                  # a little dramatic
+	"winter_king": {"big": ["shrug", "sad", "hmph"], "push": ["", "", "hmph"]},       # nothing much moves him
+	"glamourer": {"win": ["shrug", "happy", "hmph"]},                                 # all charm, even losing
+	"puck": {"lose": ["laugh", "laugh", "laugh"], "win": ["shrug", "laugh", "laugh"]},  # it's all a joke to him
+	"moth_queen": {"bust": ["laugh", "laugh", "laugh"], "big": ["cover", "sad", "gasp"]},
+	"piper": {"win": ["shrug", "", "hmph"]},
+	"spider": {"lose": ["", "happy", "laugh"]},
+	"coin_hag": {"lose": ["laugh", "laugh", "laugh"], "big": ["cover", "gasp", "gasp"]},  # cackles at every coin
+	"changeling": {"lose": ["laugh", "laugh", "laugh"], "win": ["", "laugh", "hmph"]},   # never quite the face you expect
+	"queen": {"bust": ["laugh", "laugh", "laugh"], "lose": ["", "happy", "laugh"], "win": ["", "happy", "hmph"]},   # all smiles, even losing
+	"shadow_queen": {"bust": ["laugh", "laugh", "laugh"], "win": ["cover", "sad", "hmph"], "big": ["cover", "gasp", "gasp"]},
+}
+# How each dealer sits (10 Dec): breaths a second (as a rate), how far they bob, how far they sway, a habit now and
+# then while you play, and how often (seconds).
+const MOTION := {
+	"sorrel": [1.7, 1.0, 0.0, "laugh", 13.0],
+	"thorn_queen": [1.1, 1.0, 0.0, "", 0.0],
+	"winter_king": [0.7, 1.0, 0.0, "", 0.0],
+	"glamourer": [1.3, 1.0, 1.0, "laugh", 15.0],
+	"puck": [2.6, 2.0, 2.0, "shrug", 8.0],
+	"moth_queen": [0.9, 2.0, 0.0, "", 0.0],        # floats: a slow rise and fall
+	"piper": [2.2, 1.0, 1.0, "shrug", 11.0],
+	"spider": [1.3, 1.0, 0.0, "twitch", 5.0],
+	"coin_hag": [1.5, 1.0, 1.0, "laugh", 12.0],
+	"changeling": [1.6, 1.0, 0.0, "glitch", 7.0],
+	"queen": [1.0, 1.0, 0.0, "laugh", 14.0],
+	"shadow_queen": [2.2, 1.0, 1.0, "twitch", 4.0],      # shaking with rage
+}
+
+
+func _reaction(event: String) -> void:
+	var clip := str(SHEET_EVENT.get(event, ""))
+	if event == "lose" and total(house) == 21:
+		clip = "victory"           # she beat you on twenty-one
+	if clip != "":
+		_sheet_play(clip)
+	var r: Array = REACT.get(_art_id(), {}).get(event, REACT_DEFAULT.get(event, ["", "", ""]))
+	_gesture(str(r[0]), str(r[1]), 1.6 if r[0] == "laugh" else 1.3)
+	if str(r[2]) != "":
+		sounds_due.append([0.3, "gt_%s_%s" % [str(r[2]), _art_id()], rng.randf_range(0.97, 1.03), -3.0])
+
+
+# A dealer's setting from the stage pack: background, ambient loop and table (466 x 195 at y 124), or {}.
+func _stage(id: String) -> Dictionary:
+	if not stages.has(id):
+		var bg: Texture2D = _texture("res://art/arcade/gloaming_%s_background.png" % id)
+		stages[id] = {} if bg == null else {"bg": bg, "amb": _texture("res://art/arcade/gloaming_%s_ambient.png" % id),
+			"table": _texture("res://art/arcade/gloaming_%s_table.png" % id)}
+	return stages[id]
+
+
+# Whose setting: Aurelith's palace until her unmask passes frame 35, then the darkened one.
+func _stage_now(look_id: String) -> Dictionary:
+	if dealer == "queen" and sheet_clip == "unmask" and not _sheet_over():
+		return _stage("queen" if sheet_frame < 35 else "shadow_queen")
+	return _stage(look_id)
+
+
+# Frame of the stage pack's unmask wave to show (0-15), or -1.
+func _unmask_frame() -> int:
+	if dealer == "queen" and sheet_clip == "unmask" and not _sheet_over() and sheet_frame >= 20 and sheet_frame < 36:
+		return sheet_frame - 20
+	return -1
+
+
+func _draw_stage_table(felt: Rect2, stage: Dictionary, old: Texture2D) -> void:
+	var tt: Texture2D = stage.get("table", old) if not stage.is_empty() else old
+	if tt == null:
+		return
+	if tt.get_height() < 300:
+		var k := felt.size.x / 466.0
+		host.canvas.draw_texture_rect(tt, Rect2(felt.position + Vector2(0, 124) * k, Vector2(466, 195) * k), false)
+	else:
+		host.canvas.draw_texture_rect(tt, felt, false)
+
+
+func _sheet_id(id: String) -> String:
+	return "queen" if id == "shadow_queen" else id          # Aurelith's one sheet holds both of her
+
+
+func _sheet(id: String) -> Texture2D:
+	var sid := _sheet_id(id)
+	if not sheets.has(sid):
+		sheets[sid] = _texture("res://art/arcade/dealers/%s/table.png" % sid) if DealerTiming.DEALERS.has(sid) else null
+	return sheets[sid]
+
+
+func _sheet_info() -> Dictionary:
+	return DealerTiming.DEALERS.get(_sheet_id(_art_id()), {})
+
+
+# Which form Aurelith is in: gilded, cracked (a quarter gone), fractured (half gone) or shadow.
+func _queen_form() -> String:
+	if _shadow():
+		return "shadow"
+	return ["gilded", "cracked", "fractured", "fractured"][clampi(queen_phase, 0, 3)]
+
+
+# A clip's name in this dealer's sheet: her own, or Aurelith's for the form she's in ("" if she hasn't one).
+func _clip_name(clip: String) -> String:
+	var clips: Dictionary = _sheet_info().get("clips", {})
+	if clips.has(clip):
+		return clip
+	if dealer == "queen" and clips.has(_queen_form() + "_" + clip):
+		return _queen_form() + "_" + clip
+	return ""
+
+
+func _sheet_play(clip: String) -> void:
+	if _clip_name(clip) == "":
+		return
+	if sheet_clip in SHEET_TRANSITIONS and not clip in SHEET_TRANSITIONS and not _sheet_over():
+		return                                           # (the mask is still breaking)
+	sheet_clip = clip
+	sheet_at = clock
+
+
+func _sheet_len(name: String) -> float:
+	var c: Array = _sheet_info().get("clips", {}).get(name, [0, true, [1.0]])
+	var n := 0.0
+	for t in c[2]:
+		n += float(t)
+	return n
+
+
+func _sheet_over() -> bool:
+	var name := _clip_name(sheet_clip)
+	return name == "" or clock - sheet_at >= _sheet_len(name)
+
+
+# The cell to draw now: a one-off clip plays once and goes back to idle (or talking, while she's speaking).
+func _sheet_cell() -> Vector2i:
+	var info := _sheet_info()
+	var name := _clip_name(sheet_clip)
+	if name == "":
+		sheet_clip = "idle"
+		sheet_at = clock
+		name = _clip_name("idle")
+		if name == "":
+			return Vector2i.ZERO
+	var c: Array = info["clips"][name]
+	var times: Array = c[2]
+	var length := _sheet_len(name)
+	var t := clock - sheet_at
+	if not bool(c[1]) and t >= length:
+		sheet_clip = "talking" if said_t > 0.0 else "idle"
+		sheet_at = clock
+		return _sheet_cell()
+	if bool(c[1]):
+		if sheet_clip == "talking" and said_t <= 0.0:
+			sheet_clip = "idle"
+			sheet_at = clock
+			return _sheet_cell()
+		if sheet_clip == "idle" and said_t > 0.0:
+			sheet_clip = "talking"
+			sheet_at = clock
+			return _sheet_cell()
+		t = fmod(t, length)
+	var i := 0
+	while i < times.size() - 1 and t >= float(times[i]):
+		t -= float(times[i])
+		i += 1
+	sheet_frame = i
+	var cols := int(info.get("cols", 16))
+	return Vector2i(i % cols, int(c[0]) + i / cols)
+
+
+func _gesture(p: String, face: String, sec: float) -> void:
+	pose = p
+	pose_face = face
+	pose_len = sec
+	pose_t = sec
+
+
+# Idle habits while you play: Puck and the Piper shrug, Sorrel and the Hag giggle to themselves, the Weaver twitches,
+# the Changeling's face slips.
+func _habits(delta: float) -> void:
+	if not phase in ["bet", "turn"] or pose_t > 0.0:
+		return
+	var m: Array = MOTION.get(_art_id(), [1.7, 1.0, 0.0, "", 0.0])
+	if str(m[3]) == "" or float(m[4]) <= 0.0:
+		return
+	habit_t -= delta
+	if habit_t > 0.0:
+		return
+	habit_t = float(m[4]) * rng.randf_range(0.7, 1.4)
+	if _sheet(_art_id()) != null:
+		_sheet_play("fidget")
+		return
+	match str(m[3]):
+		"twitch": twitch_t = 0.18
+		"glitch": _gesture("", ["laugh", "sad", "gasp"][_rand(3)], 0.22)
+		"laugh": _gesture("laugh", "laugh", 0.9)
+		_: _gesture(str(m[3]), "", 1.0)
+
+
+# How the table takes a result: your cards move, a word is stamped, and the dealer's face changes.
+func _react(how: String, word: String, col: Color) -> void:
+	hand_fx = how
+	hand_fx_at = clock
+	stamp = word
+	stamp_col = col
+	host.sfx("gt_stamp", 1.0, -4.0)
+	if word == "TWENTY-ONE!":
+		host.sfx("gt_twentyone")
+	elif word != "MINUS 21!":
+		host.sfx("gt_" + how)            # gt_win, gt_lose, gt_bust or gt_push
+	games_played += 1
+	if how == "win":
+		games_won += 1
+		mood = "sad"
+		mood_t = 2.2
+	elif how != "push":
+		mood = "happy"
+		mood_t = 2.2
+	var event := how
+	if how == "win" and (dealer_bust or word != "WIN" or doubled):
+		event = "big"
+	_reaction(event)
+	if dealer_bust:
+		house_bust_at = clock
+
+
+# Pay (or take) one hand's bet: the hand in `mine`, on `stake`.
+func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
+	if how == "win":
+		var base: int = stake
+		if natural:
+			base = ceili(stake * 1.5)
+			if has("harper"):
+				harp_stacks += _n("harper")  # the Harper grows (Zachary, 11 Dec sheet)
+		if why == MINUS_21:
+			base = stake * 3
+			flash = 0.3
+			flash_col = Color("#b995e8")
+			_sparks(_hand_at(), 40, Color("#b995e8"), 130.0)
+			_sparks(_hand_at(), 20, Color("#f0cc60"), 90.0)
+			host.best["minus21"] = int(host.best.get("minus21", 0)) + 1
+			host.sfx("gt_minus21")
+			said = "Minus twenty-one? In all my years..."
+			said_t = 5.0
+			_voice(said, 0.8)
+		# the count: every card, then the bet, each multiplier, each bonus, and the payout (10 Dec)
+		_tally_begin()
+		var spots := _card_spots()
+		var start := 0.75
+		if why.ends_with("The Cat takes ties."):
+			_tally_add({"wait": start, "do": "chime", "patron": "cat"})
+			start = 0.35
+		if why.begins_with("Five cards: the Toad") and how == "win":
+			_tally_add({"wait": start, "do": "chime", "patron": "toad"})
+			start = 0.35
+		# (10 Dec, Zachary: "the dealers cards need more of the tension then the player cards since we know our score":
+		# your cards aren't counted out again; the count starts at your bet)
+		_tally_add({"wait": start, "do": "add", "at": _hand_at() + Vector2(0, -40), "text": "BET %d" % stake, "sum": stake})
+		if why == MINUS_21:
+			_tally_add({"wait": 0.5, "do": "mult", "text": "x3", "sum": base, "patron": ""})
+		elif natural:
+			_tally_add({"wait": 0.5, "do": "mult", "text": "x1.5", "sum": base, "patron": ""})
+		# Zachary's balance sheet (11 Dec): the flat-gold patrons became multipliers, so they keep up late in the run
+		var sp := 0
+		var sh := 0
+		for c in mine:
+			if not bool(c["star"]):
+				if int(c["suit"]) == 0:
+					sp += 1
+				if bool(c["neg"]):
+					sh += 1
+		if has("hare") and sp > 0:
+			var hm2 := 1.0 + 0.5 * sp * _n("hare")
+			base = ceili(base * hm2)
+			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(snappedf(hm2, 0.1)), "sum": base, "patron": "hare"})
+		var su := 0
+		for c in mine:
+			if int(c["suit"]) == 1 and not bool(c["star"]):
+				su += 1
+		if has("bee") and su > 0:
+			bee_stacks += su * _n("bee")     # the Summer Bee: each Summer card in a win, for good
+		if has("bee") and bee_stacks > 0:
+			var bm := 1.0 + 0.1 * bee_stacks
+			base = ceili(base * bm)
+			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(snappedf(bm, 0.1)), "sum": base, "patron": "bee"})
+		if has("harper") and harp_stacks > 0:
+			var hp := 1.0 + 0.5 * harp_stacks
+			base = ceili(base * hp)
+			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(snappedf(hp, 0.1)), "sum": base, "patron": "harper"})
+		if has("dragonfly") and _my_total() == 21:
+			for k in _n("dragonfly"):
+				base *= 3
+				_tally_add({"wait": 0.5, "do": "mult", "text": "x3", "sum": base, "patron": "dragonfly", "seat": _seats_for("dragonfly")[mini(k, _seats_for("dragonfly").size() - 1)]})
+		if has("wisp"):
+			for k in _n("wisp"):
+				base *= 3
+				_tally_add({"wait": 0.5, "do": "mult", "text": "x3", "sum": base, "patron": "wisp", "seat": _seats_for("wisp")[mini(k, _seats_for("wisp").size() - 1)]})
+		if has("magpie") and sh > 0:
+			var mg: int = sh * _n("magpie") * maxi(1, int(_bets()[0]))
+			base += mg
+			_tally_add({"wait": 0.5, "do": "add", "text": "+%d" % mg, "sum": base, "patron": "magpie"})
+		var reds := _seats_for("redcap")
+		for k in (_n("redcap") if doubled else 0):
+			base = ceili(base * 1.5)
+			_tally_add({"wait": 0.5, "do": "mult", "text": "x1.5", "sum": base, "patron": "redcap", "seat": reds[mini(k, reds.size() - 1)]})
+		var thorns := _seats_for("thorn")
+		for k in _n("thorn"):
+			base *= 2
+			_tally_add({"wait": 0.5, "do": "mult", "text": "x2", "sum": base, "patron": "thorn", "seat": thorns[mini(k, thorns.size() - 1)]})
+		if has("horn") and rounds_done > 0:
+			var hm := 1.0 + 0.2 * rounds_done * _n("horn")      # the Hunt Horn: every dealer you've run down
+			base = ceili(base * hm)
+			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(snappedf(hm, 0.1)), "sum": base, "patron": "horn"})
+
+		if has("moonhare") and moon_run > 0:
+			var m := 1.0 + 0.5 * moon_run
+			base = ceili(base * m)
+			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(m), "sum": base, "patron": "moonhare"})
+		moon_run += 1
+		for c in mine:
+			if bool(c.get("name", false)):
+				base *= 3                # won with your own name in your hand
+				_tally_add({"wait": 0.6, "do": "mult", "text": "YOUR NAME x3", "sum": base, "patron": ""})
+				break
+		var bonus := 0
+		for k in mine.size():
+			var c: Dictionary = mine[k]
+			var got := 0
+			var who := ""
+			if bool(c["gilt"]):
+				got += 2
+			if int(c.get("bloom", 0)) > 0:   # a bloom pays, and grows
+				got += int(c["bloom"])
+				_grow_bloom(c)
+			if got > 0:
+				bonus += got
+				_tally_add({"wait": 0.32, "do": "add", "card": int(c["id"]), "at": spots[k], "text": "+%d" % got,
+					"sum": base + bonus, "patron": who, "fx": "bloom" if int(c.get("bloom", 0)) > 0 else ("gilt" if bool(c["gilt"]) else "")})
+		for k in mine.size():
+			var c: Dictionary = mine[k]
+			if bool(c.get("clover", false)) and rng.randf() < 0.25:     # Four-Leaf: 1 in 4 for +6
+				bonus += 6
+				_tally_add({"wait": 0.4, "do": "add", "card": int(c["id"]), "at": spots[k], "text": "LUCKY +6", "sum": base + bonus, "fx": "clover"})
+		if tithed:
+			bonus += 3
+			tithed = false               # (once: a split pays two hands)
+			_tally_add({"wait": 0.38, "do": "add", "at": _hand_at() + Vector2(0, -40), "text": "TITHE +3", "sum": base + bonus})
+		gold += base + bonus
+		if has("leprechaun"):
+			var dep: int = maxi(1, ceili((base + bonus) * 0.1))    # (no Echo: Zachary, 11 Dec)
+			lep_pot += dep
+			_tally_add({"wait": 0.4, "do": "chime", "patron": "leprechaun"})
+		var low: int = maxi(1, int(_bets()[0]))
+		var ratio := float(base + bonus) / low
+		var tier: int = 1 if ratio < 2.0 else (2 if ratio < 4.0 else (3 if ratio < 8.0 else 4))
+		_tally_add({"wait": 0.55, "do": "pay", "amount": base + bonus, "tier": tier, "natural": natural})
+		dealer_stack = maxi(0, dealer_stack - base)
+		message = "%s  +%d gold" % [why, base + bonus]
+	elif how == "lose":
+		moon_run = 0
+		var cost: int = stake
+		if bust:
+			cost *= int(pow(2, _n("thorn")))
+		if hag_took == "thorn":
+			cost *= 2
+		if _shadow():
+			cost *= 2
+		if has("mouse"):
+			cost = maxi(1, ceili(cost * pow(0.9, _n("mouse"))))
+			_chimes(["mouse"], 0.2)
+		if has("pixie"):
+			cost += _n("pixie")
+		var silvered := false
+		for c in mine:
+			if bool(c.get("silver", false)):
+				silvered = true
+		if silvered and cost > 1:
+			cost -= cost / 2             # Silver Thread: half your bet back
+			why += "  Silver saves half."
+			_card_fx("silver", _hand_at() + Vector2(0, -10))
+		if warded:
+			message = "%s  The ward holds: it costs nothing." % why
+			_sparks(_hand_at(), 14, Color("#7fd6b4"))
+			host.sfx("gt_ward", 1.1, -4.0)
+		elif has("brownie") and not owl_used:
+			owl_used = true
+			message = "%s  The Brownie tidies it away." % why
+			_sparks(_hand_at(), 14, Color("#7fd6b4"))
+			host.sfx("gt_pt_brownie", 1.0, -3.0)
+		else:
+			cost = mini(cost, gold)
+			_tally_begin()
+			gold -= cost
+			if dealer == "queen":
+				dealer_stack = mini(queen_full, dealer_stack + cost)     # back into her purse
+			_tally_add({"wait": 0.6, "do": "drain", "amount": cost})
+			message = "%s  -%d gold" % [why, cost]
+	else:
+		message = why
+
+
+# The end of a game, once its hand (or both hands) are paid: the wager, and whether you're out of gold.
+func _settle_end() -> void:
+	var end_note := _wager_end()
+	if end_note != "":
+		message += "  " + end_note
+	if dealer_stack <= 0:
+		_talk("out")
+	elif won_last and said_t < 4.5 and _teach("won"):
+		pass
+	elif not won_last and message.find("push") < 0 and _teach("lost"):
+		pass
+	elif won_last and said_t < 4.5 and (_my_total() == 21 or rng.randf() < 0.4):       # (not over the minus twenty-one line)
+		_talk("lose")
+	elif not won_last and message.find("push") < 0 and rng.randf() < 0.4:
+		_talk("win")
+	_queen_check()
+	if gold <= 0 and not won_last:
+		gold = maxi(gold, 0)
+		_lep_cash_in()
+	if gold <= 0 and not won_last:
+		gold = 0
+		phase = "over"
+		over_at = clock
+		new_best = host.record(rounds_done)
+		host.sfx("gt_over")
+
+
+# ---------------------------------------------------------------- the title screen (10 Dec)
+# Zachary: "a game start screen with that new music build up like balatro has a cool intro animation and title
+# screen", then "a bit more detailed and even a tiny bit longer using the music fade in like balatro ... more details
+# in background for magic vibe, some more dings timed with the cards ... a little more epic".
+# It runs to the music (audio/music/gloaming_table_title.ogg, six bars of build):
+#   bars 1-2   out of the dark: stars, a fae wood's edge, light through the trees; a sigil draws itself, a line
+#              and a chime on each beat
+#   bars 3-5   the cards fly in, one every two beats, each with a chime a note higher, and circle the sigil;
+#              the Fae-and-Fool card last, small, in the middle
+#   bar 6      everything quickens: a chime on every beat, then every half beat, the sigil blazing, the room shaking
+#   the hit    a gold flash; the cards fan out, the double card lands square and the name slams down
+# A click before the hit shows the title at once; a click after it starts the run.
+const TITLE_HIT := 18.03               # where the band comes in (tools/dev/gloaming_title_music.py WIND_UP)
+const TITLE_BEAT := 0.5606             # the wind-up's beat (107.0 bpm), measured from its onsets back from the hit
+const TITLE_ONE := 0.09                # its first beat: TITLE_ONE + 32 beats = TITLE_HIT
+# How hard the music hits on each beat of the wind-up (0-32; the onset strength, 1 = the strongest), so the way in
+# pulses with it (Zachary, 10 Dec: "it just needs effects timed with music")
+const TITLE_ACCENT := [0.33, 0.51, 0.34, 0.52, 0.35, 0.43, 0.4, 0.68, 0.24, 0.6, 0.35, 0.59, 0.33, 0.49, 0.55, 0.79,
+	0.52, 0.62, 0.67, 0.58, 0.52, 0.66, 0.8, 1.0, 0.73, 0.69, 0.59, 0.67, 0.54, 0.38, 0.62, 0.89, 0.94]
+const TITLE_WORD := "GLIMMERJACK"          # (10 Dec: the game's working name, Zachary's pick)
+const TITLE_SCALE := [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24]   # C minor pentatonic over C5 (gt_ding's note; the theme is in C minor)
+const TITLE_ARRIVE := TITLE_ONE + 16 * TITLE_BEAT       # the first card in (bar 5); one every two beats after
+const TITLE_LETTERS := TITLE_BEAT * 1.0                  # the name starts spelling itself a beat after the hit
+const TITLE_PORTAL := TITLE_ONE + 14.0 * TITLE_BEAT    # through the way in to the wood (_draw_portal)
+
+
+# What the title plays, on the music's beats: [seconds, sound, step up TITLE_SCALE (dings), db, an octave down?]
+func _title_dings() -> Array:
+	var out: Array = []
+	var at := func(b: float) -> float: return TITLE_ONE + b * TITLE_BEAT
+	for k in 8:                                          # the sigil, a line every two beats over the first four bars
+		out.append([at.call(2.0 * k), "gt_ding", k % 6, -17.0 + k * 0.5, true])
+	for i in 5:                                          # the cards fly in (the fifth: the double card)
+		out.append([at.call(16.0 + 2.0 * i) - 0.12, "gt_card", 0, -6.0, false])
+		out.append([at.call(16.0 + 2.0 * i), "gt_ding", 2 + i, -11.0, false])
+	out.append([at.call(24.0), "gt_flip", 0, -4.0, false])
+	for k in 2:                                          # the last bar: on the beat, then the half beat
+		out.append([at.call(28.0 + k), "gt_ding", 5 + k, -10.0, false])
+	for k in 4:
+		out.append([at.call(30.0 + k * 0.5), "gt_ding", 7 + k, -9.0, false])
+		out.append([at.call(30.0 + k * 0.5), "gt_card", 0, -12.0, false])
+	out.append([TITLE_HIT, "gt_shuffle", 0, -3.0, false])     # the fan opening as the band comes in
+	for i in TITLE_WORD.length():                        # the letters landing
+		out.append([TITLE_HIT + TITLE_LETTERS + i * TITLE_BEAT * 0.25, "gt_ding", i % 11, -15.0, false])
+	return out
+
+
+var title_heard := -1.0               # the music time the chimes have been played up to
+
+
+func _title_sounds() -> void:
+	var t := _title_time()
+	if t < title_heard - 1.0 or t - title_heard > 0.4:
+		title_heard = t                  # (a jump, a skip or the song going round: no burst of chimes)
+		return
+	for dg in _title_dings():
+		if float(dg[0]) > title_heard and float(dg[0]) <= t:
+			var pitch := 1.0
+			if str(dg[1]) == "gt_ding":
+				pitch = pow(2.0, float(TITLE_SCALE[mini(int(dg[2]), TITLE_SCALE.size() - 1)]) / 12.0) * (0.5 if bool(dg[4]) else 1.0)
+			else:
+				pitch = rng.randf_range(0.92, 1.08)
+			host.sfx(str(dg[1]), pitch, float(dg[3]))
+	title_heard = t
+
+
+func _title_time() -> float:
+	var t := title_open - 2.0
+	var d = host.main.music_director if host.main != null and "music_director" in host.main else null
+	if d != null and d.has_method("song_time"):
+		var at: float = d.song_time("gloaming_table_title")
+		if at >= 0.0:
+			t = at
+		elif title_open < 2.0:
+			t = 0.0                      # (the music is still fading in: wait for it)
+	if title_skip:
+		t = maxf(t, TITLE_HIT + 0.6)
+	return t
+
+
+func _opening_node() -> Node:
+	if opening != null and is_instance_valid(opening):
+		return opening
+	if not ResourceLoader.exists("res://opening/opening.tscn"):
+		return null
+	opening = (load("res://opening/opening.tscn") as PackedScene).instantiate()
+	opening.get_node("Music").bus = "Music"
+	host.add_child(opening)
+	# the cabinet's own keys and clicks drive it (_title_go). (Turned off after it joins the tree: Godot turns a
+	# script's _unhandled_input back on when it's ready, and then a click was seen twice, skipped and then restarted.)
+	opening.set_process_unhandled_input(false)
+	opening.play_requested.connect(func(): pass)
+	opening.leave_requested.connect(func(): pass)
+	opening_seen = true
+	return opening
+
+
+func _opening_close() -> void:
+	if opening != null and is_instance_valid(opening):
+		opening.queue_free()
+	opening = null
+
+
+func _title_go() -> void:
+	var op := _opening_node()
+	if op != null:
+		# as the scene does it: the first press jumps to the finished title, the next one plays
+		if float(op.time) < 20.75:
+			op.time = 20.75
+			op.get_node("Music").play(20.75)
+			op.paused = false
+			return
+		op.get_node("Music").stop()
+		_opening_close()
+		_to_decks()
+		return
+	if _title_time() < TITLE_HIT:
+		title_skip = true                # the first click shows the title
+		host.sfx("gt_sparkle", 1.0, -4.0)
+		return
+	_to_decks()
+
+
+# The deck screen: pick the deck for this run (the last one played is picked to start with).
+func _to_decks() -> void:
+	phase = "decks"
+	var last := str(host.best.get("cards_deck", "fair"))
+	deck_sel = last if DECKS.has(last) and _deck_open(last) else "fair"
+	host.sfx("gt_shuffle", 1.0, -6.0)
+
+
+func _deck_go() -> void:
+	deck_id = deck_sel
+	host.best["cards_deck"] = deck_id
+	_fresh_run()                         # (Sorrel sits down and says hello)
+	host.sfx("gt_shuffle", 1.0, -2.0)
+	_sparks(felt_at.get_center(), 30, Color("#f0cc60"), 120.0)
+
+
+func _deck_pick(i: int) -> void:
+	var ids: Array = DECKS.keys()
+	if i < 0 or i >= ids.size():
+		return
+	if not _deck_open(str(ids[i])):
+		host.sfx("deny")
+		return
+	if deck_sel == str(ids[i]):
+		_deck_go()                       # (a second click on the picked deck plays it)
+		return
+	deck_sel = str(ids[i])
+	host.sfx("gt_flip", 1.0, -6.0)
+
+
+func _draw_title(area: Rect2) -> void:
+	if _opening_node() != null:
+		return                           # (the opening scene draws over the whole cabinet)
+	var cv: CanvasItem = host.canvas
+	var t := _title_time()
+	var c := area.get_center() + Vector2(0, -4)
+	var hit_age := t - TITLE_HIT
+	var landed := hit_age >= 0.0
+	var build := clampf(t / TITLE_HIT, 0.0, 1.0)
+	var dawn := clampf(t / (TITLE_BEAT * 16.0), 0.0, 1.0)           # out of the dark over the first four bars
+	var last_bar := clampf((t - (TITLE_HIT - TITLE_BEAT * 4.0)) / (TITLE_BEAT * 4.0), 0.0, 1.0)
+	var beat_k := fposmod(t - TITLE_ONE, TITLE_BEAT) / TITLE_BEAT
+	var after := maxf(0.0, 1.0 - hit_age / 1.2) if landed else 0.0
+	if title_cards.is_empty():
+		# behind the double jack: 3, K, Q, 7, the fae numbers either side of the courts (Zachary, 10 Dec)
+		title_cards = [_card(3, 0), _card(13, 1), _card(12, 2), _card(7, 3)]
+	if title_card == null:
+		title_card = _texture("res://art/arcade/title_card.png")
+	if title_art.is_empty():
+		for part_ in ["sky", "hill", "trees_back", "trees_front", "logo"]:
+			title_art[part_] = _texture("res://art/arcade/title/%s.png" % part_)
+	# the camera: a slow push in towards the hollow hill's door over the wind-up (each layer by its own depth)
+	var zoom := 1.0 + 0.22 * pow(build, 1.5)
+	var hill_y := area.end.y - 62.0
+	var hx := area.position.x + area.size.x * 0.74
+	var door_at := Vector2(hx, hill_y - 12)
+	# the door: it opens wide on the hit
+	var door_open := 0.0
+	if landed:
+		door_open = maxf(door_open, 1.0 - 0.4 * clampf(hit_age / 1.5, 0.0, 1.0))
+	var shake := Vector2.ZERO
+	if not landed and last_bar > 0.0:
+		shake = Vector2(sin(t * 21.0), cos(t * 17.0)) * 1.2 * last_bar * last_bar
+	elif landed and hit_age < 0.35:
+		shake = Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * roundf(4.0 * (1.0 - hit_age / 0.35))
+	# the sky: night violet, a dusk glow low down that rises with the build
+	cv.draw_rect(area, Color("#08060f"))
+	if title_art["sky"] != null:
+		cv.draw_texture_rect(title_art["sky"], area, false, Color(1, 1, 1, 0.2 + 0.8 * dawn))
+	var glow := (0.15 + 0.55 * build) * dawn + 0.35 * after + (0.15 if landed else 0.0)
+	for k in 16:
+		var h := area.size.y / 16.0
+		var a := glow * pow(k / 15.0, 1.6) * 0.32
+		cv.draw_rect(Rect2(area.position.x, area.position.y + k * h, area.size.x, h + 1), Color(0.45, 0.2, 0.6, a))
+	# stars, twinkling in as it dawns
+	for i in 70:
+		var sx := fposmod(float(i) * 131.7, area.size.x)
+		var sy := fposmod(float(i) * 71.3, area.size.y * 0.7)
+		var tw := 0.4 + 0.6 * maxf(0.0, sin(t * (1.0 + float(i % 4) * 0.6) + i))
+		var on := clampf(dawn * 1.6 - float(i % 9) / 9.0, 0.0, 1.0)
+		var big := 1 if i % 11 != 0 else 2
+		cv.draw_rect(Rect2(area.position.x + sx, area.position.y + sy, big, big), Color(0.95, 0.9, 1.0, tw * on * 0.8))
+	# after the title lands: cards drifting up through the sky, swaying side to side and tumbling over as they go
+	# (face, back, face), the far ones small, slow and dim, the near ones bigger and quicker (Zachary, 10 Dec: "more
+	# movement animation of the title loop of some of the background cards")
+	if landed:
+		var come := clampf(hit_age / 1.5, 0.0, 1.0)
+		for i in 11:
+			var near := float((i * 7) % 4) / 3.0                         # 0 far .. 1 near
+			var size := lerpf(0.55, 1.1, near)
+			var fx0 := area.position.x + 24.0 + fposmod(float(i) * 59.0, area.size.x - 48.0) + sin(t * (0.35 + 0.1 * near) + i * 1.3) * (10.0 + 16.0 * near)
+			var fy0 := area.end.y + 30.0 - fposmod(hit_age * lerpf(8.0, 22.0, near) + float(i) * 53.0, area.size.y + 70.0)
+			if fy0 < area.position.y + 26.0:
+				continue
+			var tumble := cos(t * lerpf(0.5, 1.1, near) + i * 2.1)       # end over end: the card's width
+			var rot := sin(t * 0.3 + i) * 0.5 + t * 0.12 * (1.0 if i % 2 == 0 else -1.0)
+			cv.draw_set_transform(Vector2(fx0, fy0), rot, Vector2(size * maxf(0.08, absf(tumble)), size))
+			_draw_card(title_cards[i % title_cards.size()], Vector2(-15, -21), tumble < 0.0)
+			cv.draw_colored_polygon(host.cut_rect(Rect2(-16, -22, 32, 44), 3), Color(0.05, 0.03, 0.1, (0.75 - 0.35 * near) * come + (1.0 - come)))
+			cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# light through the trees: slanted shafts, swaying
+	for i in 5:
+		var x0 := area.position.x + 70.0 + i * 120.0 + sin(t * 0.5 + i) * 10.0
+		var wv := 26.0 + 10.0 * float(i % 3)
+		var a := (0.04 + 0.05 * build) * dawn * (0.7 + 0.3 * sin(t * 0.9 + i * 2.0)) + 0.06 * after
+		cv.draw_colored_polygon(PackedVector2Array([Vector2(x0, area.position.y), Vector2(x0 + wv, area.position.y),
+			Vector2(x0 + wv - 140, area.end.y), Vector2(x0 - 140, area.end.y)]), Color(0.85, 0.75, 1.0, a))
+	# the sigil: a square and a diamond (an eight-pointed star) and a diamond inside. (Zachary, 10 Dec: the two squares
+	# being drawn felt like waiting on them, "the most boring part".) Now it traces itself in one smooth sweep as you
+	# come through the way in, both shapes at once; light runs round its edges, quicker as the build goes; each card
+	# that comes out of the gate lights one of its runes; in the last bar it draws in on the gate, feeding it, and on
+	# the hit it is flung back out with the burst.
+	var sweep := clampf((t - (TITLE_PORTAL - TITLE_BEAT)) / (TITLE_BEAT * 3.0), 0.0, 1.0)
+	sweep = sweep * sweep * (3.0 - 2.0 * sweep)
+	var shrink := 1.0
+	if not landed:
+		var lb := last_bar * last_bar * (3.0 - 2.0 * last_bar)
+		shrink = 1.0 - 0.72 * lb
+	else:
+		var back := clampf(hit_age / 0.9, 0.0, 1.0)
+		shrink = lerpf(0.28, 1.0, 1.0 - pow(1.0 - back, 3.0))
+	var r := 96.0 * shrink
+	var sq := [c + Vector2(-r * 0.7, -r * 0.7), c + Vector2(r * 0.7, -r * 0.7), c + Vector2(r * 0.7, r * 0.7), c + Vector2(-r * 0.7, r * 0.7)]
+	var dm := [c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)]
+	var sig := (0.3 + 0.35 * build + 0.35 * last_bar) * (1.0 - 0.7 * float(landed)) + 0.3 * after
+	var shapes := [sq, [dm[0], dm[3], dm[2], dm[1]]]       # the diamond runs the other way round
+	for si in 2:
+		var pts: Array = shapes[si]
+		# traced in: each side in turn, the pen at its tip
+		for k in 4:
+			var part := clampf(sweep * 4.0 - k, 0.0, 1.0)
+			if part <= 0.0:
+				continue
+			var p0: Vector2 = pts[k] + shake
+			var p1: Vector2 = (pts[k] as Vector2).lerp(pts[(k + 1) % 4], part) + shake
+			cv.draw_line(p0, p1, Color(0.55, 0.35, 0.85, sig * 0.6), 3.0)
+			cv.draw_line(p0, p1, Color(0.95, 0.82, 0.45, sig), 1.0)
+			if part < 1.0:
+				cv.draw_rect(Rect2(p1 - Vector2(1.5, 1.5), Vector2(3, 3)), Color(1.0, 0.95, 0.8, 0.9))
+		# light running round the edges: two comets on each shape, a short trail behind each
+		if sweep >= 1.0:
+			var run := 0.10 * t + 0.9 * pow(build, 3.0) + 0.5 * last_bar
+			for q in 2:
+				for tr in 6:
+					var ph := fposmod(run * (1.0 if si == 0 else -1.0) * 1.0 + q * 0.5 - (tr * 0.012 if si == 0 else -tr * 0.012), 1.0) * 4.0
+					var side := int(ph) % 4
+					var at: Vector2 = (pts[side] as Vector2).lerp(pts[(side + 1) % 4], ph - floorf(ph)) + shake
+					var ca := (1.0 - tr / 6.0) * (0.5 + 0.5 * sig) * (1.0 - 0.6 * float(landed))
+					var sz := 2.0 if tr == 0 else 1.0
+					cv.draw_rect(Rect2(at - Vector2(sz, sz) / 2.0, Vector2(sz, sz)), Color(1.0, 0.92, 0.7, ca))
+	if sweep >= 1.0:
+		var ir := r * 0.38 * (1.0 + 0.04 * _swell(t))
+		cv.draw_polyline(PackedVector2Array([c + Vector2(0, -ir), c + Vector2(ir, 0), c + Vector2(0, ir), c + Vector2(-ir, 0), c + Vector2(0, -ir)]), Color(0.95, 0.82, 0.45, sig * 0.8), 1.0)
+	# the runes at the eight points: each lit by a card coming out of the gate (the last two in the last bar)
+	for k in 8:
+		var lit_at := TITLE_ARRIVE + k * TITLE_BEAT * 2.0
+		var lit := clampf((t - lit_at) / 0.4, 0.0, 1.0)
+		var on := sweep * (0.18 + 0.82 * lit)
+		if on <= 0.01:
+			continue
+		var at: Vector2 = (sq[k / 2] if k % 2 == 0 else dm[k / 2]) + shake
+		var fl := 0.75 + 0.25 * sin(t * 2.0 + k * 1.7)
+		if lit > 0.0 and lit < 1.0:
+			var gr_ := 6.0 + 8.0 * lit
+			cv.draw_polyline(PackedVector2Array([at + Vector2(0, -gr_), at + Vector2(gr_, 0), at + Vector2(0, gr_), at + Vector2(-gr_, 0), at + Vector2(0, -gr_)]), Color(1.0, 0.9, 0.6, (1.0 - lit) * 0.8), 1.0)
+		_rune(at, k, Color(0.95, 0.82, 0.45, minf(1.0, on * fl * (sig + 0.4 * lit))))
+	# the pulse: a diamond out from the middle on every beat once the cards are in (slower after the hit)
+	var pk := fposmod(t - TITLE_ONE, TITLE_BEAT * (4.0 if landed else 1.0)) / (TITLE_BEAT * (4.0 if landed else 1.0))
+	if t > TITLE_PORTAL:
+		var rad := 18.0 + pk * (110.0 + 140.0 * build)
+		var pa := (1.0 - pk) * (0.25 + 0.45 * build) * (0.5 if landed else 0.8)
+		var nb := int(floorf((t - TITLE_ONE) / TITLE_BEAT))
+		_frame(c, rad, Color("#b995e8") if nb % 2 == 0 else Color("#f0cc60"), pa, 1.0 + pk, nb)
+	# far off: the hollow hill, where the Fair Folk keep their casino, its door lit and windows glowing
+	_cam(door_at, 1.0 + (zoom - 1.0) * 0.5, shake * 0.5)
+	var hill_tex: Texture2D = title_art["hill"]
+	if hill_tex != null:
+		# painted: its door (bottom middle, a fifth of the way up) set where the drawn door stands
+		var hw_ := 300.0
+		var hh_ := hw_ * hill_tex.get_height() / hill_tex.get_width()
+		cv.draw_texture_rect(hill_tex, Rect2(hx - hw_ / 2.0, hill_y - 12.0 + 0.2 * hh_ - hh_, hw_, hh_), false, Color(1, 1, 1, 0.3 + 0.7 * dawn))
+	else:
+		_draw_hill(hx, hill_y)
+	var door := minf(1.0, (0.5 + 0.5 * build) * dawn + 0.4 * after + door_open)
+	var dw := 4.0 + 5.0 * door_open
+	var drawn_door := hill_tex == null          # the painted hill has its own door (Zachary, 11 Dec: the drawn one didn't match)
+	if drawn_door:
+		cv.draw_colored_polygon(PackedVector2Array([Vector2(hx - 4, hill_y - 18), Vector2(hx, hill_y - 24), Vector2(hx + 4, hill_y - 18),
+			Vector2(hx + 4, hill_y - 6), Vector2(hx - 4, hill_y - 6)]), Color("#2a1030"))
+		cv.draw_colored_polygon(PackedVector2Array([Vector2(hx - dw, hill_y - 18), Vector2(hx, hill_y - 18 - dw * 1.5), Vector2(hx + dw, hill_y - 18),
+			Vector2(hx + dw, hill_y - 6), Vector2(hx - dw, hill_y - 6)]).slice(0, 5) if door_open > 0.0 else PackedVector2Array([Vector2(hx - 4, hill_y - 18), Vector2(hx, hill_y - 24), Vector2(hx + 4, hill_y - 18),
+			Vector2(hx + 4, hill_y - 6), Vector2(hx - 4, hill_y - 6)]), Color(1.0, 0.78, 0.4, door))
+	if door_open > 0.0:
+		# light spilling out of the open door, up across the sky
+		cv.draw_colored_polygon(PackedVector2Array([Vector2(hx - dw, hill_y - 16), Vector2(hx + dw, hill_y - 16), Vector2(hx + 40, hill_y - 170), Vector2(hx - 70, hill_y - 170)]),
+			Color(1.0, 0.82, 0.5, 0.07 * door_open))
+	if drawn_door:
+		cv.draw_colored_polygon(PackedVector2Array([Vector2(hx - 10, hill_y - 6), Vector2(hx + 10, hill_y - 6), Vector2(hx + 22, hill_y + 4), Vector2(hx - 22, hill_y + 4)]), Color(1.0, 0.78, 0.4, door * 0.25))
+	for wnd in ([] if hill_tex != null else [Vector2(-34, -30), Vector2(26, -36), Vector2(52, -22)]):
+		var fl := 0.6 + 0.4 * sin(t * 2.3 + wnd.x)
+		cv.draw_rect(Rect2(hx + wnd.x, hill_y + wnd.y, 2, 3), Color(1.0, 0.85, 0.5, door * fl))
+	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# fae lanterns drifting over the wood: small diamonds of light, bobbing, each on its own string of glow
+	for i in 7:
+		var on := clampf(dawn * 1.5 - float(i) / 10.0, 0.0, 1.0)
+		var lx := area.position.x + fposmod(40.0 + i * 89.0 + t * (3.0 + i % 3), area.size.x)
+		var ly := area.end.y - 110.0 - float(i % 4) * 22.0 + sin(t * 0.8 + i * 1.9) * 5.0
+		var lc: Color = [Color(1.0, 0.75, 0.4), Color(0.75, 0.6, 1.0), Color(0.55, 1.0, 0.8)][i % 3]
+		var lg := (0.55 + 0.25 * sin(t * 2.0 + i)) * on
+		cv.draw_colored_polygon(PackedVector2Array([Vector2(lx, ly - 7), Vector2(lx + 5, ly), Vector2(lx, ly + 7), Vector2(lx - 5, ly)]), Color(lc, lg * 0.18))
+		cv.draw_colored_polygon(PackedVector2Array([Vector2(lx, ly - 3), Vector2(lx + 2, ly), Vector2(lx, ly + 3), Vector2(lx - 2, ly)]), Color(lc, lg))
+		cv.draw_line(Vector2(lx, ly + 3), Vector2(lx, ly + 7), Color(lc, lg * 0.4), 1.0)
+	# petals and leaves falling slowly, turning
+	for i in 14:
+		var on := clampf(dawn * 2.0 - float(i % 5) / 5.0, 0.0, 1.0)
+		var py_ := area.position.y + fposmod(float(i) * 47.0 + t * (9.0 + i % 4 * 3.0), area.size.y)
+		var px_ := area.position.x + fposmod(float(i) * 113.0 + sin(t * 0.9 + i) * 18.0 + t * 5.0, area.size.x)
+		var pcol: Color = Color("#f3b8d0") if i % 3 != 0 else Color("#e0b546")
+		var flip_ := sin(t * 3.0 + i) > 0.0
+		cv.draw_rect(Rect2(px_, py_, 2 if flip_ else 1, 1 if flip_ else 2), Color(pcol, 0.7 * on))
+	# the wood's edge: two rows of angular trees and toadstools, the far one paler
+	for row in 2:
+		_cam(door_at, 1.0 + (zoom - 1.0) * (0.8 if row == 0 else 1.4), shake)
+		var strip: Texture2D = title_art["trees_back" if row == 0 else "trees_front"]
+		if strip != null:
+			# painted: the strip laid along the bottom, repeated across
+			var sw_ := area.size.x
+			var sh_ := sw_ * strip.get_height() / strip.get_width()
+			var sx_ := area.position.x - 60.0
+			while sx_ < area.end.x + 60.0:
+				cv.draw_texture_rect(strip, Rect2(sx_, area.end.y + (10.0 if row == 0 else 26.0) - sh_, sw_, sh_), false)
+				sx_ += sw_
+			cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			continue
+		var col := Color("#1a1030") if row == 0 else Color("#0c0818")
+		var base := area.end.y - (34.0 if row == 0 else 14.0)
+		var x := area.position.x - 60.0
+		var i := 0
+		while x < area.end.x + 60.0:
+			var hgt := 30.0 + float((i * 37 + row * 11) % 5) * 9.0 - row * 6.0
+			var wdt := 18.0 + float((i * 13) % 3) * 6.0
+			if (i + row) % 4 == 3:
+				# a toadstool: a slanted cap on a stem (no curves)
+				cv.draw_rect(Rect2(x + wdt / 2.0 - 2, base - 12, 4, 13), col)
+				cv.draw_colored_polygon(PackedVector2Array([Vector2(x, base - 11), Vector2(x + 5, base - 17), Vector2(x + wdt - 5, base - 17), Vector2(x + wdt, base - 11)]), col)
+				if row == 0:
+					cv.draw_rect(Rect2(x + 6, base - 15, 1, 1), Color(0.9, 0.6, 1.0, 0.5 * dawn))
+			else:
+				cv.draw_colored_polygon(PackedVector2Array([Vector2(x, base), Vector2(x + wdt / 2.0, base - hgt), Vector2(x + wdt, base)]), col)
+				cv.draw_colored_polygon(PackedVector2Array([Vector2(x + 3, base - hgt * 0.45), Vector2(x + wdt / 2.0, base - hgt * 1.1), Vector2(x + wdt - 3, base - hgt * 0.45)]), col)
+			x += wdt - 2.0
+			i += 1
+		cv.draw_rect(Rect2(area.position.x - 40, base, area.size.x + 80, area.end.y - base + 40), col)
+		cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# mist through the trees, drifting in long bands
+	for i in 3:
+		var my := area.end.y - 52.0 + i * 13.0
+		var mx := fposmod(t * (6.0 + i * 3.0) + i * 140.0, 260.0) - 260.0
+		var ma := (0.05 + 0.03 * i) * dawn
+		var xx := area.position.x + mx
+		while xx < area.end.x:
+			cv.draw_colored_polygon(PackedVector2Array([Vector2(xx, my), Vector2(xx + 90, my - 4), Vector2(xx + 200, my), Vector2(xx + 110, my + 5)]), Color(0.8, 0.75, 0.95, ma))
+			xx += 260.0
+	# fireflies, drifting on their own paths with short trails
+	for i in 18:
+		var on := clampf(dawn * 2.0 - float(i % 6) / 6.0, 0.0, 1.0)
+		if on <= 0.0:
+			continue
+		for tr in 3:
+			var tt := t - tr * 0.08
+			var fx_ := area.position.x + fposmod(float(i) * 61.0 + sin(tt * (0.3 + i * 0.03) + i) * 60.0 + tt * 4.0, area.size.x)
+			var fy_ := area.end.y - 60.0 - fposmod(float(i) * 23.0, 140.0) + sin(tt * (0.7 + float(i % 3) * 0.2) + i * 2.0) * 14.0
+			var br := (0.5 + 0.5 * sin(t * 3.0 + i)) * on * (1.0 - tr * 0.35)
+			# in the last bar they gather round the sigil in a diamond, faster and tighter; on the hit they scatter
+			var ang_ := tt * (1.5 + 3.0 * last_bar) + float(i) * TAU / 18.0
+			var dv := Vector2(cos(ang_), sin(ang_))
+			dv /= absf(dv.x) + absf(dv.y)
+			var ring := c + dv * Vector2(110.0, 80.0) * (1.0 - 0.35 * last_bar)
+			var pull := last_bar * last_bar
+			if landed:
+				var out_ := clampf(hit_age / 1.4, 0.0, 1.0)
+				ring = c + dv * Vector2(110.0, 80.0) * (0.65 + 2.5 * out_)
+				pull = 1.0 - out_
+			var fp := Vector2(fx_, fy_).lerp(ring, pull)
+			cv.draw_rect(Rect2(fp.x, fp.y, 1 if tr > 0 else 2, 1 if tr > 0 else 2), Color(0.85, 1.0, 0.6, minf(1.0, br + pull * 0.4)))
+	if t >= TITLE_PORTAL:
+		_draw_gate(c + shake, t, hit_age, landed)       # (before then the way in draws it, over the dark)
+	# the cards: each flies in on its beat and circles the sigil, quicker as the build goes; on the hit, out to a fan
+	var n := title_cards.size()
+	var spin_all := 0.35 * t + 1.2 * TITLE_HIT * pow(build, 6.0)
+	for i in n:
+		var arrive := TITLE_ARRIVE + i * TITLE_BEAT * 2.0
+		if t < arrive:
+			continue
+		var pos: Vector2
+		var ang: float
+		if not landed:
+			var th := spin_all + float(i) * TAU / n
+			var dist := lerpf(150.0, 40.0, last_bar * last_bar)
+			var orbit := c + Vector2(cos(th) * 1.25, sin(th) * 0.55) * dist
+			var fly := clampf((t - arrive) / 0.45, 0.0, 1.0)
+			var fly_e := 1.0 - pow(1.0 - fly, 3.0)
+			pos = c.lerp(orbit, fly_e) + Vector2(0, -40.0 * sin(fly * PI))      # out of the gate, in an arc
+			ang = th * 0.5 + (1.0 - fly) * 6.0
+			if fly < 1.0 or t - arrive < 0.6:
+				var flash := maxf(0.0, 1.0 - (t - arrive - 0.45) / 0.3)
+				if fly >= 1.0 and flash > 0.0 and rng.randf() < 0.6:
+					_sparks(pos, 3, Color("#f0cc60"), 70.0)
+		else:
+			var e := 1.0 - pow(1.0 - clampf(hit_age / 0.45, 0.0, 1.0), 3.0)
+			# spread wide enough that all four show either side of the double jack
+			var off := float(i) - (n - 1) / 2.0
+			var fan := off * 0.3
+			var home := c + Vector2(signf(off) * (absf(off) * 44.0 + 40.0), -50.0 + absf(off) * 10.0 + 4.0 + sin(t * 1.6 + i) * 2.0)
+			pos = c.lerp(home, e)
+			ang = lerpf(0.0, fan, e) + sin(t * 1.3 + i * 0.7) * 0.03
+			# a wave along the fan every four beats: each card in turn hops up and tips out
+			var wave := fposmod(hit_age - 1.0 - float(i) * TITLE_BEAT * 0.5, TITLE_BEAT * 4.0) / (TITLE_BEAT * 0.9)
+			if hit_age > 1.0 and wave < 1.0:
+				var hop := sin(wave * PI)
+				pos += Vector2(sin(fan) * 6.0, -9.0) * hop
+				ang += fan * 0.4 * hop
+		var grow := 1.6
+		var turn := 1.0
+		if landed and hit_age > 3.0:
+			# every sixteen beats the fan turns over, card by card, and back again
+			var into := fposmod(hit_age - 3.0 - float(i) * TITLE_BEAT * 0.5, TITLE_BEAT * 16.0)
+			if into < TITLE_BEAT * 3.0:
+				turn = cos(clampf(into / (TITLE_BEAT * 3.0), 0.0, 1.0) * TAU)
+		if not landed:
+			grow = lerpf(0.15, 1.6, clampf((t - arrive) / 0.45, 0.0, 1.0))      # small in the gate, full size here
+		cv.draw_set_transform(pos + shake, ang, Vector2(grow * maxf(0.06, absf(turn)), grow))
+		_draw_card(title_cards[i], Vector2(-15, -21), (not landed and i % 2 == 1) or turn < 0.0)
+		cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# the Fae and the Fool: in last, small and spinning in the middle, growing; square on the hit; then every eight
+	# beats it turns end over end, so the Fool is up a while, then the Fae again (Zachary, 10 Dec: "a duel card like
+	# how they have a top and bottom on top a fae and on the bottom a fool")
+	var card_in := TITLE_ARRIVE + 4 * TITLE_BEAT * 2.0
+	if title_card != null and t > card_in:
+		var spin := 0.0
+		var k := clampf((t - card_in) / (TITLE_HIT - card_in), 0.0, 1.0)
+		var big := 0.3 + 1.2 * k * k
+		var at := c + Vector2(0, -52)
+		if not landed:
+			spin = pow(1.0 - k, 2.0) * TAU * 3.0
+			at = c.lerp(at, k)
+		else:
+			big = 1.5 + 0.4 * maxf(0.0, 1.0 - hit_age / 0.25)
+			var cycle := TITLE_BEAT * 8.0
+			var turns := floorf(maxf(0.0, hit_age - 2.0) / cycle)
+			var into := fposmod(maxf(0.0, hit_age - 2.0), cycle)
+			var turning := clampf((into - (cycle - 0.5)) / 0.5, 0.0, 1.0) if hit_age > 2.0 else 0.0
+			spin = PI * (turns + (1.0 - pow(1.0 - turning, 3.0)))
+			at.y += sin(t * 1.4) * 2.0
+		if landed:
+			at.y += sin(t * 0.7) * 2.0                                       # a slow sway on top of the bob
+			spin += sin(t * 0.9) * 0.04
+		cv.draw_set_transform(at + shake, spin, Vector2(big, big))
+		cv.draw_colored_polygon(host.cut_rect(Rect2(-27, -39, 56, 84), 4), Color(0, 0, 0, 0.45))
+		var halo := (0.25 + 0.15 * sin(t * 3.0)) if landed else 0.5 * last_bar
+		if halo > 0.0:
+			cv.draw_colored_polygon(host.cut_rect(Rect2(-31, -45, 62, 90), 6), Color(0.94, 0.8, 0.38, halo))
+		cv.draw_texture_rect(title_card, Rect2(-28, -42, 56, 84), false)
+		if landed:
+			# a shine across the face: it sweeps by every few seconds
+			var sx := -60.0 + 120.0 * fposmod((hit_age + 0.4) / 3.6, 1.0)
+			var band := PackedVector2Array()
+			for v in [Vector2(sx, -40), Vector2(sx + 9, -40), Vector2(sx - 15, 40), Vector2(sx - 24, 40)]:
+				band.append(Vector2(clampf(v.x, -26.0, 26.0), v.y))
+			if band[1].x - band[0].x > 0.5 or band[2].x - band[3].x > 0.5:
+				cv.draw_colored_polygon(band, Color(1.0, 0.98, 0.9, 0.22))
+		cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# the flash on the hit
+	if landed and hit_age < 0.5:
+		cv.draw_rect(area, Color(1.0, 0.9, 0.6, 0.7 * (1.0 - hit_age / 0.5)))
+	if landed and hit_age < 0.05:
+		for k in 8:
+			_sparks(c + Vector2(0, -20), 12, [Color("#f0cc60"), Color("#b995e8"), Color("#7fd6b4")][k % 3], 160.0)
+	if not landed:
+		_draw_fx()
+		if t < TITLE_PORTAL:
+			_draw_portal(area, c, t)
+		return
+	# the name: the letters drop in one at a time on the music's sixteenths, each landing with a bounce and a tick
+	# up the scale; then a ripple runs along it now and then
+	var w: float = host.width(TITLE_WORD, "strong")
+	var top := c.y + 40.0
+	var logo: Texture2D = title_art["logo"]
+	if logo != null:
+		# painted: the whole name drops in on the beat with a bounce (the letter chimes still play)
+		var lw := minf(280.0, 64.0 * logo.get_width() / logo.get_height())
+		var lh := lw * logo.get_height() / logo.get_width()
+		var dt := hit_age - TITLE_LETTERS
+		var fall := clampf((dt + 0.25) / 0.25, 0.0, 1.0)
+		var dy := -80.0 * (1.0 - fall) * (1.0 - fall) - (6.0 * sin(clampf(dt / 0.3, 0.0, 1.0) * PI) if dt > 0.0 else 0.0)
+		if dt > -0.25:
+			cv.draw_texture_rect(logo, Rect2(c.x - lw / 2.0 + shake.x, top - lh / 2.0 + dy + shake.y, lw, lh), false)
+		w = lw / 2.0
+	else:
+		cv.draw_set_transform(Vector2(c.x, top) + shake, 0.0, Vector2(2.0, 2.0))
+	var x := -w / 2.0
+	for i in (0 if logo != null else TITLE_WORD.length()):
+		var ch := TITLE_WORD.substr(i, 1)
+		var drop_t := hit_age - (TITLE_LETTERS + i * TITLE_BEAT * 0.25)
+		if drop_t < -0.18:
+			x += host.width(ch, "strong")
+			continue
+		var fall := clampf((drop_t + 0.18) / 0.18, 0.0, 1.0)
+		var bob := -roundf(24.0 * (1.0 - fall) * (1.0 - fall))
+		if fall >= 1.0 and drop_t < 0.2:
+			bob = -roundf(3.0 * sin(drop_t / 0.2 * PI))
+		elif hit_age > TITLE_LETTERS + TITLE_WORD.length() * TITLE_BEAT * 0.25 + 0.6 and sin(t * 2.4 - i * 0.5) > 0.8:
+			bob = -1.0                    # (whole pixels)
+		if fall >= 1.0 and drop_t < 0.04 and rng.randf() < 0.7:
+			_sparks(Vector2(c.x + (x + 3) * 2.0, top + 8), 3, Color("#f0cc60"), 50.0)
+		host.txt(Vector2(x + 1, -7 + bob + 1), ch, "strong", Color("#2a1c47"))
+		host.txt(Vector2(x, -7 + bob), ch, "strong", Color("#f0cc60").lerp(Color("#fff2c4"), 0.5 + 0.5 * sin(t * 2.0 - i * 0.6)))
+		x += host.width(ch, "strong")
+	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var spelled := TITLE_LETTERS + TITLE_WORD.length() * TITLE_BEAT * 0.25
+	if hit_age > spelled:
+		var fade := clampf((hit_age - spelled) / 0.6, 0.0, 1.0)
+		if logo == null:
+			_title_wings(Vector2(c.x, top) + shake, w + 8.0, t, fade)
+		# the subtitle in the name's own gold letters, letter-spaced, with a dark edge (no box)
+		var sub := "FAE CASINO"
+		var gap := 2.0
+		var sw: float = host.width(sub, "strong") + gap * (sub.length() - 1)
+		var sx := roundf(c.x - sw / 2.0)
+		for i in sub.length():
+			var ch := sub.substr(i, 1)
+			var p := Vector2(sx, top + 17)
+			for o in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1), Vector2(1, 1), Vector2(0, 2), Vector2(1, 2)]:
+				host.txt(p + o, ch, "strong", Color("#2a1c47", fade))
+			host.txt(p, ch, "strong", Color(Color("#d9a83e").lerp(Color("#fff2c4"), 0.35 + 0.35 * sin(t * 2.0 - i * 0.6)), fade))
+			sx += host.width(ch, "strong") + gap
+		var blink := 0.75 + 0.25 * sin(t * 4.0)
+		host.txt_c(c.x, top + 48, "Click to play", "label", Color(host.IVORY, fade * blink))
+		var best: int = int(host.best.get("cards", 0))
+		if best > 0:
+			host.txt_c(c.x, area.end.y - 12, "Best: %d dealer%s outlasted" % [best, "" if best == 1 else "s"], "label", Color("#c6badf", fade * 0.8))
+	_draw_fx()
+
+
+# Fae wings either side of the name (stand-in until the painted logo): faceted, straight and 45-degree
+# edges only, two panes a side that beat slowly.
+func _title_wings(c: Vector2, half: float, t: float, fade: float) -> void:
+	var cv: CanvasItem = host.canvas
+	var flap := 0.82 + 0.18 * sin(t * 2.2)
+	for side in [-1.0, 1.0]:
+		var root := c + Vector2(side * half, 2)
+		var up := PackedVector2Array([Vector2(0, 0), Vector2(10, -14), Vector2(26, -22), Vector2(40, -22), Vector2(36, -12), Vector2(22, -2)])
+		var low := PackedVector2Array([Vector2(0, 2), Vector2(18, 4), Vector2(28, 12), Vector2(24, 20), Vector2(12, 18)])
+		for pane in [[up, 1.0], [low, 0.92]]:
+			var pts := PackedVector2Array()
+			for q in pane[0]:
+				pts.append(root + Vector2(side * q.x * flap * pane[1], q.y))
+			cv.draw_colored_polygon(pts, Color(0.72, 0.58, 0.91, 0.32 * fade))
+			var edge := pts.duplicate()
+			edge.append(pts[0])
+			cv.draw_polyline(edge, Color(0.94, 0.8, 0.38, 0.85 * fade), 1.0)
+			# veins from the root to every other point
+			for k in range(2, pts.size(), 2):
+				cv.draw_line(pts[0], pts[k], Color(0.94, 0.8, 0.38, 0.35 * fade), 1.0)
+		# a glint running out along the top edge
+		var g := fmod(t * 0.5 + (0.5 if side > 0 else 0.0), 1.0)
+		var gp := root + Vector2(side * lerpf(10.0, 38.0, g) * flap, lerpf(-14.0, -22.0, minf(1.0, g * 1.6)))
+		cv.draw_rect(Rect2(gp - Vector2(1, 1), Vector2(2, 2)), Color(1, 0.95, 0.75, fade * (1.0 - g)))
+
+
+# The hollow hill, drawn (until a painted one comes back from the handoff).
+# A frame of the way in: a diamond with a suit at each point (the portal's, the gate's, the beat's).
+func _frame(c: Vector2, fr: float, col: Color, a: float, width: float, seed_: int) -> void:
+	if a <= 0.01:
+		return
+	var cv: CanvasItem = host.canvas
+	var pts := PackedVector2Array([c + Vector2(0, -fr), c + Vector2(fr, 0), c + Vector2(0, fr), c + Vector2(-fr, 0), c + Vector2(0, -fr)])
+	cv.draw_polyline(pts, Color(col, minf(1.0, a * 0.8)), width)
+	var k := 1.5 + fr * 0.045
+	for q in 4:
+		_suit((seed_ + q) % 4, pts[q], k, Color(col, minf(1.0, a * 0.9)))
+
+
+# The gate (after the way in): the way you came through, small now, standing in the middle of the wood. It glows with
+# the other world's light and beats with the music; each card comes out of it, opening it a moment; on the hit it
+# blows open, frames rushing out the way they did as you came in; after, it sits behind the title, breathing.
+func _draw_gate(c: Vector2, t: float, hit_age: float, landed: bool) -> void:
+	# (Zachary, 10 Dec: "maybe that purple prism in the middle is always there", so the screen is never empty: it is
+	# the first thing you see, in the dark, and the way in opens round it)
+	var cv: CanvasItem = host.canvas
+	var come := clampf((t - 0.2) / 1.6, 0.0, 1.0)
+	come = come * come * (3.0 - 2.0 * come)
+	var pulse := _swell(t) * 0.7
+	var open_ := 0.0
+	for i in 5:
+		var dt := t - (TITLE_ARRIVE + i * TITLE_BEAT * 2.0)
+		if dt > -0.4 and dt < 0.8:
+			var w := 1.0 - absf(dt - 0.1) / 0.7
+			open_ = maxf(open_, w * w * (3.0 - 2.0 * w))
+	var gr := (14.0 + 2.0 * pulse + 6.0 * open_) * come
+	if landed:
+		gr = lerpf(56.0, 22.0, clampf(hit_age / 1.2, 0.0, 1.0)) + 2.0 * sin(t * 1.6)
+		# the hit: the gate blows open, frames rushing out
+		if hit_age < 2.0:
+			for j in 5:
+				var z := hit_age / 2.0 + float(j) * 0.12
+				_frame(c, gr + pow(z, 1.6) * 520.0, Color("#f0cc60") if j % 2 == 0 else Color("#b995e8"), (1.0 - hit_age / 2.0) * 0.9, 2.0, j)
+	if gr < 1.0:
+		return
+	# the light of the other world inside, layered from violet out to a pale core
+	for k in 4:
+		var rr := gr * (1.0 - 0.22 * k)
+		var cols := [Color(0.3, 0.15, 0.5, 0.55), Color(0.5, 0.3, 0.8, 0.45), Color(0.8, 0.65, 1.0, 0.4), Color(1.0, 0.95, 0.85, 0.45)]
+		var col: Color = cols[k]
+		col.a *= come * (0.7 + 0.5 * pulse + 0.4 * open_)
+		cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -rr), c + Vector2(rr, 0), c + Vector2(0, rr), c + Vector2(-rr, 0)]), col)
+	_frame(c, gr + 2.0, Color("#f0cc60"), come * (0.6 + 0.4 * pulse), 1.0, 0)
+
+
+# The way in (Zachary, 10 Dec: "the beginning of the intro needs something to make us feel we are being pulled into
+# another world"): the dark, a spark, and a diamond opening in it with the wood beyond; frame after frame of fae
+# diamonds rush out past us on each chime, starlight streaks out of the middle, and the hole grows faster and faster
+# until we are through, into the wood, as the first card comes out of the hill.
+func _draw_portal(area: Rect2, c: Vector2, t: float) -> void:
+	# (Zachary, 10 Dec, on the first try: "makes me nauseous, very jarring, not smooth like Balatro's intro; whatever
+	# we do it's got to be smooth". So nothing here jumps: the hole opens on an eased curve, the frames glide out at
+	# one steady pace, and the music only swells the light, softly, never the size or speed.)
+	var cv: CanvasItem = host.canvas
+	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var u := clampf(t / TITLE_PORTAL, 0.0, 1.0)
+	var swell := _swell(t)
+	var fade_in := clampf(t / 2.0, 0.0, 1.0)
+	var reach := area.size.x / 2.0 + area.size.y / 2.0 + 30.0          # a diamond this big covers the screen
+	var e := u * u * (3.0 - 2.0 * u)                                    # eased in and out: no lurch at either end
+	var r := 1.5 + (reach - 1.5) * pow(e, 2.4)
+	var dark := Color("#050309")
+	var far := 4000.0
+	var tp := c + Vector2(0, -r); var rp := c + Vector2(r, 0); var bp := c + Vector2(0, r); var lp := c + Vector2(-r, 0)
+	cv.draw_colored_polygon(PackedVector2Array([c + Vector2(-far, -far), c + Vector2(far, -far), c + Vector2(far, 0), rp, tp, lp, c + Vector2(-far, 0)]), dark)
+	cv.draw_colored_polygon(PackedVector2Array([c + Vector2(-far, far), c + Vector2(far, far), c + Vector2(far, 0), rp, bp, lp, c + Vector2(-far, 0)]), dark)
+	# motes drifting out of the middle, slowly
+	for i in 28:
+		var ang := float(i) * 2.399 + float(i % 5) * 0.3
+		var dv := Vector2(cos(ang), sin(ang))
+		var d := fposmod(float(i) * 0.137 + t * 0.07 * (0.8 + 0.1 * float(i % 4)), 1.0)
+		var d0 := r + 6.0 + d * d * reach * 1.2
+		var d1 := d0 * (1.02 + 0.03 * d)
+		var a := sin(d * PI) * fade_in * (0.25 + 0.2 * swell)
+		var col := Color(0.85, 0.8, 1.0, a) if i % 3 != 0 else Color(0.95, 0.82, 0.45, a)
+		cv.draw_line(c + dv * d0, c + dv * d1, col, 1.0)
+	# frames of the way: diamonds with a suit at each point, gliding out from the hole at one steady pace
+	for j in 7:
+		var z := fposmod(float(j) / 7.0 + t * 0.06, 1.0)              # 0 at the hole .. 1 gone past us
+		var fr := r * 1.06 + 4.0 + (reach * 1.4) * z * z
+		var a := sin(z * PI) * fade_in * (0.3 + 0.3 * swell)
+		_frame(c, fr, Color("#b995e8") if j % 2 == 0 else Color("#f0cc60"), a, 1.0, j)
+	# the rim of the way in: a lit edge round the hole, swelling softly with the music
+	var rim := Color(1.0, 0.9, 0.62, (0.45 + 0.35 * swell) * fade_in)
+	cv.draw_polyline(PackedVector2Array([tp, rp, bp, lp, tp]), rim, 1.0)
+	var g := r + 3.0
+	cv.draw_polyline(PackedVector2Array([c + Vector2(0, -g), c + Vector2(g, 0), c + Vector2(0, g), c + Vector2(-g, 0), c + Vector2(0, -g)]), Color(0.72, 0.55, 1.0, (0.12 + 0.15 * swell) * fade_in), 3.0)
+	# the prism in the middle, there from the start: the way in opens round it
+	_draw_gate(c, t, t - TITLE_HIT, false)
+
+
+# The music's swell at time t, smooth: brightest on each beat (as hard as that beat hits), easing away between.
+func _swell(t: float) -> float:
+	var x := (t - TITLE_ONE) / TITLE_BEAT
+	if x < 0.0:
+		return 0.0
+	var b := clampi(int(floorf(x)), 0, TITLE_ACCENT.size() - 1)
+	var nb := mini(b + 1, TITLE_ACCENT.size() - 1)
+	var f := x - floorf(x)
+	var acc := lerpf(float(TITLE_ACCENT[b]), float(TITLE_ACCENT[nb]), f * f * (3.0 - 2.0 * f))
+	return acc * (0.6 + 0.4 * cos(f * TAU))
+
+
+func _draw_hill(hx: float, hill_y: float) -> void:
+	var cv: CanvasItem = host.canvas
+	cv.draw_colored_polygon(PackedVector2Array([Vector2(hx - 170, hill_y + 40), Vector2(hx - 90, hill_y - 50), Vector2(hx - 30, hill_y - 74),
+		Vector2(hx + 30, hill_y - 70), Vector2(hx + 100, hill_y - 40), Vector2(hx + 180, hill_y + 40)]), Color("#1d1234"))
+	cv.draw_colored_polygon(PackedVector2Array([Vector2(hx - 90, hill_y - 50), Vector2(hx - 30, hill_y - 74), Vector2(hx - 20, hill_y - 66), Vector2(hx - 76, hill_y - 44)]), Color("#2a1c48"))
+
+
+# Draw what follows as seen by the title's camera: pushed in by `s` about `pivot` (a layer's depth sets its push).
+func _cam(pivot: Vector2, s: float, shake: Vector2) -> void:
+	host.canvas.draw_set_transform(pivot * (1.0 - s) + shake, 0.0, Vector2(s, s))
+
+
+# The sigil's runes are Ogham, the old Irish tree letters (Zachary, 10 Dec: "specific fae symbols like runes",
+# pointing at an Ogham gallery). All straight strokes off a stem, read bottom to top, so they fit the no-circles
+# rule. Round the sigil, clockwise from the top left, they spell AOS SIDHE, the folk of the fairy mounds, one letter
+# lighting as each card comes out of the gate.
+#   [group, strokes]: "B" to the right of the stem, "H" to the left, "M" slanting across, "A" (vowels) notches across
+const OGHAM := {"A": ["A", 1], "O": ["A", 2], "U": ["A", 3], "E": ["A", 4], "I": ["A", 5],
+	"B": ["B", 1], "L": ["B", 2], "F": ["B", 3], "S": ["B", 4], "N": ["B", 5],
+	"H": ["H", 1], "D": ["H", 2], "T": ["H", 3], "C": ["H", 4], "Q": ["H", 5],
+	"M": ["M", 1], "G": ["M", 2], "NG": ["M", 3], "Z": ["M", 4], "R": ["M", 5]}
+const SIGIL_OGHAM := ["A", "O", "S", "S", "I", "D", "H", "E"]
+
+
+func _rune(at: Vector2, k: int, col: Color) -> void:
+	_ogham(at, str(SIGIL_OGHAM[k % SIGIL_OGHAM.size()]), col)
+
+
+# One Ogham letter on its own stem, centred on at.
+func _ogham(at: Vector2, letter: String, col: Color) -> void:
+	var cv: CanvasItem = host.canvas
+	var g: Array = OGHAM.get(letter, ["A", 1])
+	var n := int(g[1])
+	var half := maxi(4, n + 2)                           # the stem: a little past the strokes at each end
+	var x := roundf(at.x) + 0.5
+	var y := roundf(at.y) + 0.5
+	cv.draw_line(Vector2(x, y - half), Vector2(x, y + half), col, 1.0)
+	for k in n:
+		var sy := y + float(n - 1) - 2.0 * k             # from the bottom up, two pixels apart
+		match str(g[0]):
+			"B": cv.draw_line(Vector2(x, sy), Vector2(x + 3.0, sy), col, 1.0)
+			"H": cv.draw_line(Vector2(x - 3.0, sy), Vector2(x, sy), col, 1.0)
+			"M": cv.draw_line(Vector2(x - 2.0, sy + 2.0), Vector2(x + 2.0, sy - 2.0), col, 1.0)
+			_: cv.draw_line(Vector2(x - 1.0, sy), Vector2(x + 2.0, sy), col, 1.0)
+
+
+# ---------------------------------------------------------------- the count (10 Dec)
+const PENTA := [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31]   # each step a note higher, up a pentatonic scale
+
+
+func _tally_begin() -> void:
+	if holding:
+		return                           # (a split's second hand joins the first's count)
+	holding = true
+	gold_hold = gold
+	tally_prev_sum = -1
+	tally_n = 0
+	tally_sum = 0
+
+
+func _tally_add(st: Dictionary) -> void:
+	if st.has("sum"):
+		var who := str(st.get("patron", ""))
+		if who != "" and tally_prev_sum >= 0 and int(st["sum"]) > tally_prev_sum:
+			mvp_gold[who] = int(mvp_gold.get(who, 0)) + int(st["sum"]) - tally_prev_sum
+		tally_prev_sum = int(st["sum"])
+	if tally.is_empty():
+		tally_t = float(st["wait"])
+	tally.append(st)
+
+
+func _tally_tick(delta: float) -> void:
+	if tally.is_empty():
+		return
+	tally_t -= delta
+	while not tally.is_empty() and tally_t <= 0.0:
+		_tally_step(tally.pop_front())
+		if tally.is_empty():
+			holding = false
+			tally_done_at = clock
+		else:
+			tally_t += float(tally[0]["wait"])
+
+
+# Where each of your cards sits (its top middle), as the hand is drawn.
+func _card_spots() -> Array:
+	var out: Array = []
+	var px := _hand_x0(mine.size())
+	var pstep := _card_step(mine.size())
+	for i in mine.size():
+		out.append(Vector2(px + i * pstep + 15, felt_at.position.y + 208))
+	return out
+
+
+# Where a patron sits along the bottom of the felt (as _draw_seats lays them out).
+func _seat_rect(i: int) -> Rect2:
+	var felt := felt_at
+	var shown: int = patrons.size() + maxi(0, seats - _seats_used())
+	var step := minf(PATRON_W + 3.0, (felt.end.x - 7 - (felt.position.x + 228) - PATRON_W) / maxf(1.0, shown - 1.0))
+	var x0 := felt.end.x - 7 - PATRON_W - step * (shown - 1)
+	return Rect2(roundf(x0 + i * step), felt.end.y - PATRON_H - 6, PATRON_W, PATRON_H)
+
+
+# A card effect going off (Zachary, 10 Dec: "we need animations and sounds for card effects"): its own sound, and a
+# burst in its own colour and shape off the card.
+const CARD_FX := {"gilt": "#ffd75a", "clover": "#5fd06a", "bloom": "#ff8ac8", "silver": "#d8e4f8", "charm": "#7fd6b4"}
+
+
+func _card_fx(kind: String, at: Vector2) -> void:
+	var col := Color(str(CARD_FX.get(kind, "#ffffff")))
+	host.sfx("gt_fx_" + kind, rng.randf_range(0.97, 1.05), -3.0)
+	for k in 10:
+		fx.append({"kind": "spark", "p": at + Vector2(rng.randf_range(-8, 8), rng.randf_range(0, 12)),
+			"v": Vector2(rng.randf_range(-40, 40), -rng.randf_range(40, 110)), "life": rng.randf_range(0.5, 0.9), "col": col})
+	if kind in ["clover", "bloom"]:
+		for k in 4:                      # a few leaves or petals, bigger, drifting up
+			fx.append({"kind": "leaf", "p": at + Vector2(rng.randf_range(-6, 6), 8), "v": Vector2(rng.randf_range(-30, 30), -rng.randf_range(30, 60)),
+				"life": 1.0, "col": col, "ph": rng.randf_range(0, TAU)})
+
+
+func _tally_step(st: Dictionary) -> void:
+	var note: float = minf(2.2, pow(2.0, float(PENTA[mini(tally_n, PENTA.size() - 1)]) / 12.0))   # (up to just past an octave)
+	var gold_col := Color("#f0cc60")
+	var who: String = str(st.get("patron", ""))
+	var at: Vector2 = st.get("at", _hand_at() + Vector2(0, -40))
+	if who != "" and patrons.has(who):
+		# the seat that plays this step: a given one (each copy in turn), or the patron and every bell copying it
+		var seats: Array = [int(st["seat"])] if st.has("seat") else _seats_for(who)
+		if seats.is_empty():
+			seats = [patrons.find(who)]
+		for i in seats:
+			seat_pop_i[i] = clock
+			_sparks(_seat_rect(i).get_center(), 8, gold_col, 60.0)
+		host.sfx("gt_pt_" + who, 1.0 if patrons[seats[0]] != "echo" else 1.12, -4.0)
+		if SEASON_RUN.has(who):
+			_critter(who, _seat_rect(seats[0]).get_center(), _hand_at())
+		if not st.has("at"):
+			at = _seat_rect(seats[0]).position + Vector2(PATRON_W / 2.0, -10)
+	if st.has("card"):
+		card_pop[int(st["card"])] = clock
+	if str(st.get("fx", "")) != "":
+		_card_fx(str(st["fx"]), at)
+	match str(st["do"]):
+		"chime":
+			pass
+		"card":
+			tally_n += 1
+			_word(at + Vector2(0, -6), str(st["text"]), host.IVORY)
+			_sparks(at + Vector2(0, 10), 5, Color("#c9c2e8"), 40.0)
+			host.sfx("gt_score", note * 0.84, -6.0)
+		"add":
+			tally_n += 1
+			tally_sum = int(st["sum"])
+			tally_bump = clock
+			_word(at + Vector2(0, -6), str(st["text"]), gold_col)
+			_sparks(at + Vector2(0, 4), 8, gold_col, 60.0)
+			host.sfx("gt_score", note, -3.0)
+		"mult":
+			tally_n += 2
+			tally_sum = int(st["sum"])
+			tally_bump = clock
+			var red := Color("#ff6f8f")
+			_word(_hand_at() + Vector2(0, -44), str(st["text"]), red)
+			_sparks(_hand_at() + Vector2(0, -20), 18, red, 110.0)
+			flash = 0.14
+			flash_col = red
+			host.sfx("gt_mult", minf(note, 1.6), -2.0)
+		"pay":
+			var amt: int = int(st["amount"])
+			var tier: int = int(st["tier"])
+			tally_sum = amt
+			tally_bump = clock
+			gold_hold += amt
+			_climb(amt, [0.5, 0.75, 1.05, 1.4][tier - 1])
+			_word(_hand_at() + Vector2(0, -34), "+%d" % amt, gold_col)
+			_coins(felt_at.position + Vector2(107, 146), _mountain_at() + Vector2(0, -10), clampi(amt, 3, 4 + 4 * tier), amt)
+			_sparks(_hand_at(), 8 + 10 * tier, gold_col, 60.0 + 25.0 * tier)
+			if tier >= 3 or bool(st.get("natural", false)):
+				flash = 0.22 + 0.08 * (tier - 2)
+				flash_col = gold_col
+			host.sfx("gt_pay_%d" % tier, 1.0, -1.0)
+			host.sfx("gt_coins", 1.0, -4.0)
+			sounds_due.append([0.25, "gt_sparkle", rng.randf_range(0.95, 1.1), -9.0 + tier])
+		"drain":
+			var amt: int = int(st["amount"])
+			gold_hold -= amt
+			_climb(-amt, 0.0)
+			flash = 0.3
+			flash_col = Color("#e0607a")
+			_word(_hand_at() + Vector2(0, -34), "-%d" % amt, Color("#e0607a"))
+			_coins(_mountain_at() + Vector2(0, -10), felt_at.position + Vector2(107, 146), clampi(amt, 2, 8), amt)
+			host.sfx("gt_chip", 0.7, -6.0)
+
+
+# The counter's climb after a payout (or slide after a loss): slower for more gold, but never a crawl.
+func _climb(amt: int, span: float) -> void:
+	climb_from = gold_shown
+	climb_amt = float(gold_hold) - gold_shown
+	var dur := clampf(0.09 * absf(amt), 0.35, 1.8) if amt > 0 else clampf(0.07 * absf(amt), 0.4, 1.3)
+	climb_rate = maxf(4.0, absf(climb_amt) / dur)
+	climb_span = span
+
+
+# Hurry the count to its end (a click, Next, Space or Enter while it runs).
+func _tally_skip() -> void:
+	var paid := false
+	for st in tally:
+		match str(st["do"]):
+			"pay":
+				gold_hold += int(st["amount"])
+				tally_sum = int(st["amount"])
+				paid = true
+			"drain":
+				gold_hold -= int(st["amount"])
+	tally.clear()
+	holding = false
+	climb_rate = 0.0
+	gold_shown = float(gold)
+	tick_last = gold
+	tally_done_at = clock
+	if paid:
+		host.sfx("gt_coins", 1.0, -4.0)
+
+
+func _pop(c: Dictionary) -> Vector2:
+	var t := clock - float(card_pop.get(int(c["id"]), -10.0))
+	return Vector2(0, -roundf(7.0 * maxf(0.0, 1.0 - t / 0.3)))
+
+
+# ---------------------------------------------------------------- wagers
+func _selected_wager_fee() -> int:
+	return _wager_cost() if wagers.has(wager_on) and gold > _wager_cost() else 0
+
+
+func _wager_cost() -> int:
+	return int(_bets()[0]) * int(pow(2, _n("hobgoblin")))
+
+
+func _wager_pays(id: String) -> int:
+	return int(WAGERS[id][2]) * int(pow(2, _n("hobgoblin")))
+
+
+# Settle this game's wager: it hit or it didn't. Returns the line to show.
+func _wager_settle(hit: bool) -> String:
+	var paid := wager_paid
+	wager_paid = 0
+	var called := str(WAGERS[wager_on][0])
+	if hit:
+		var win: int = paid * _wager_pays(wager_on)
+		gold += win
+		_sparks(_hand_at() + Vector2(-70, 0), 14, Color("#7fd6b4"), 90.0)
+		_coins(_hand_at() + Vector2(-70, 0), side_at.position + Vector2(16, 24), clampi(win, 3, 10))
+		host.sfx("gt_coins", 1.2)
+		return "%s pays +%d." % [called, win]
+	if has("crow") and not crow_used:
+		crow_used = true
+		gold += paid
+		_chimes(["crow"], 0.1)
+		return "%s misses. The Crow brings it back." % called
+	return "%s misses." % called
+
+
+# The wagers on your first two cards, settled as soon as they're dealt.
+func _wager_deal() -> String:
+	if wager_paid <= 0 or not wager_on in ["pair", "court", "royal"] or mine.size() < 2:
+		return ""
+	var a: Dictionary = mine[0]
+	var b: Dictionary = mine[1]
+	if bool(a["star"]) or bool(b["star"]):
+		return _wager_settle(true)               # a wild card matches anything
+	if wager_on == "royal":
+		return _wager_settle(int(a["rank"]) >= 11 and int(b["rank"]) >= 11)
+	return _wager_settle(int(a["rank"]) == int(b["rank"]) if wager_on == "pair" else int(a["suit"]) == int(b["suit"]))
+
+
+# The wagers on how the game ends.
+func _wager_end() -> String:
+	if wager_paid <= 0:
+		return ""
+	if wager_on == "bust":
+		return _wager_settle(dealer_bust)
+	if wager_on == "long":
+		return _wager_settle(mine.size() >= 5)
+	for c in mine:
+		if bool(c["neg"]) and not bool(c["star"]):
+			return _wager_settle(true)
+	return _wager_settle(false)
+
+
+# "Next" after a game: a reward if you won it, then on with the round.
+func _after_game() -> void:
+	if phase != "result":
+		return
+	if holding:
+		_tally_skip()                    # the first press hurries the count; the next one moves on
+		return
+	# Finish the table exit before offering a reward, a sweep pack or the market.
+	# Aurelith has her own change of form and ending.
+	if (dealer != "queen" or house_broken) and (dealer_stack <= 0 or game_no >= GAMES):
+		_af_farewell(dealer)
+		return
+	_continue_result()
+
+
+func _continue_result() -> void:
+	if won_last:
+		_offer_rewards()
+	else:
+		_advance()
+
+
+func _advance() -> void:
+	if dealer == "queen" and not house_broken:
+		if dealer_stack <= 0:
+			_queen_falls()
+			return
+		queen_games += 1
+		game_no += 1
+		if queen_games % 3 == 0:
+			for id in spells:            # no rounds here: your spells come back every three games
+				charges[id] = _uses(id)
+			message = "Your spells come back to you."
+		_to_bet()
+		return
+	if dealer_stack <= 0 and game_no < GAMES:
+		# she's out of gold early: gold for every game skipped and a free pack, and the next dealer sits down
+		sweep_gold = 4 * int(_bets()[0]) * (GAMES - game_no)
+		gold += sweep_gold
+		resume_to = "enter_shop"
+		phase = "sweep"
+		host.sfx("gt_house", 1.12)
+	elif dealer_stack <= 0 or game_no >= GAMES:
+		_enter_shop()
+	else:
+		game_no += 1
+		_to_bet()
+
+
+func _resume() -> void:
+	if pack_left > 0 and not pack_choices.is_empty():
+		phase = "pack"               # a mega pack: keep another
+		return
+	pack_left = 0
+	match resume_to:
+		"shop": phase = "shop"
+		"turn":
+			phase = "turn"
+			_bust_check()
+		"bet": phase = "bet"
+		"enter_shop": _enter_shop()
+		_: _advance()
+
+
+# ---------------------------------------------------------------- your turn
+# Going over doesn't end your turn (9 Dec, Zachary: "even if you bust you need to end turn cause of all the speels
+# and whatnot you could do to fix it"): it only says so. You end the turn yourself, and ending it while over loses.
+func _bust_check() -> void:
+	if phase != "turn":
+		return
+	if _my_total() > _limit():
+		message = "Over at %d. Fix it with a spell, or end your turn." % _my_total()
+	elif message.begins_with("Over at"):
+		message = ""
+
+
+func _hit() -> void:
+	if phase != "turn":
+		return
+	if doubled or _my_total() > _limit():
+		return                           # no more cards after a double, or while you're over
+	if not _act():
+		return
+	host.sfx("gt_op_hit", rng.randf_range(0.95, 1.05), -4.0)
+	_draw_mine()
+	peeked = false
+	_bust_check()
+
+
+# The Winter King allows three actions a game: a wager, a hit, a spell and a double each count as one.
+func _act() -> bool:
+	if not _trick("winter_king"):
+		return true
+	if actions <= 0:
+		host.sfx("deny")
+		return false
+	actions -= 1
+	return true
+
+
+# End your turn: the dealer turns her card and plays. If you're over, you lose here.
+func _stand() -> void:
+	if phase != "turn":
+		return
+	host.sfx("gt_op_stand", 1.0, -3.0)
+	# the Autumn Fox (Zachary, 11 Dec): end your turn over, and he snatches an Autumn card from the hand (the one that
+	# leaves you best off) to save it; then, 1 in 4, he's gone
+	if has("fox") and mine.size() > 2 and _my_total() > _limit():
+		var pick := -1
+		var best_t := -999
+		for k in mine.size():
+			var c: Dictionary = mine[k]
+			if int(c["suit"]) != 2 or bool(c["star"]):
+				continue
+			var rest: Array = mine.duplicate()
+			rest.remove_at(k)
+			var t := total(rest, _limit(rest))
+			if t <= _limit(rest) and t > best_t:
+				best_t = t
+				pick = k
+		if pick >= 0:
+			var gone: Dictionary = mine[pick]
+			mine.remove_at(pick)
+			_chimes(["fox"], 0.0)
+			seat_pop["fox"] = clock
+			var origin := _seat_rect(patrons.find("fox")).position + Vector2(PATRON_W / 2.0, 17)
+			_critter("fox", origin, _hand_at() + Vector2(-34 + 34 * pick, 0))
+			fx[fx.size() - 1]["card"] = 2
+			_sparks(_hand_at(), 16, Color("#e07a3a"), 90.0)
+			if rng.randf() < 0.25:
+				patrons.erase("fox")
+				message = "The Fox snatches your %s (%d) ... and runs off with it for good." % [_card_name(gone), _my_total()]
+				host.sfx("gt_shatter", 1.2, -6.0)
+			else:
+				message = "The Fox snatches your %s: %d." % [_card_name(gone), _my_total()]
+	if not split_wait.is_empty():
+		# this hand is done (over or not): put it aside and play the next
+		split_done.append({"cards": mine, "stake": stake, "doubled": doubled})
+		mine = split_wait.pop_front()
+		stake = split_stake
+		doubled = false
+		peeked = false
+		message = "Now your second hand." if split_done.size() == 1 and split_wait.is_empty() else "Now hand %d of %d." % [split_done.size() + 1, split_done.size() + 1 + split_wait.size()]
+		_draw_mine()
+		_bust_check()
+		return
+	if _my_total() == -21 and split_done.is_empty():
+		hidden = false                   # minus twenty-one: the dealer doesn't get to play
+		flip_at = clock
+		_finish()
+		return
+	if _my_total() > _limit():
+		if split_done.is_empty():
+			_settle("lose", "Bust at %d." % _my_total(), false, true)
+			return
+		var all_over := true
+		for h in split_done:
+			if total(h["cards"], _limit(h["cards"])) <= _limit(h["cards"]):
+				all_over = false
+		if all_over:
+			_finish()                    # every hand over: nothing for the dealer to play
+			return
+	phase = "dealer"
+	queue.append([0.6, "reveal"])         # a breath before her card turns
+
+
+# The Redcap's fee for doubling: a tenth of the bet, at least 1 (each copy).
+func _redcap_fee() -> int:
+	return maxi(1, ceili(stake * 0.1)) * _n("redcap") if has("redcap") else 0
+
+
+func _can_double() -> bool:
+	return phase == "turn" and _my_total() <= _limit() and (mine.size() == 2 or has("wren")) and not doubled and (not _trick("winter_king") or actions > 0) \
+		and gold >= stake * 2 + _other_stake() + _redcap_fee()
+
+
+# What the other hands of a split have riding on them.
+func _other_stake() -> int:
+	var n: int = split_stake * split_wait.size()
+	for h in split_done:
+		n += int(h["stake"])
+	return n
+
+
+# A split needs your first two cards to be a pair (the same value: two 7s, any two of 10 / J / Q / K, or a picked
+# number that matches), and the gold to cover one more bet. Up to three splits a game.
+func _can_split() -> bool:
+	if phase != "turn" or mine.size() != 2 or doubled or split_wait.size() + split_done.size() >= MAX_SPLITS:
+		return false
+	var a := _pair_value(mine[0])
+	return a > 0 and a == _pair_value(mine[1]) and gold >= stake * 2 + _other_stake() and (not _trick("winter_king") or actions > 0)
+
+
+# What a card counts as when looking for a pair to split: its rank, or for a die card, an Even Steven or an Odd Todd
+# the number you picked (a 6 and an Even Steven set to 6 are a pair: Zachary, 9 Dec). 0: it can't pair.
+func _pair_value(c: Dictionary) -> int:
+	if bool(c["star"]):
+		return 0
+	if bool(c.get("die", false)) or c.has("opts"):
+		var picked := int(c.get("pick", 0))
+		return picked if picked >= 2 and picked <= 10 else 0
+	return mini(int(c["rank"]), 10)      # any two tens pair: a 10, knave, queen or king with any other (Zachary, 9 Dec)
+
+
+func _split() -> void:
+	if not _can_split():
+		return
+	_act()
+	split_stake = stake
+	split_wait.push_front([mine.pop_back()])
+	peeked = false
+	var hands := split_wait.size() + split_done.size() + 1
+	message = ("Split: two hands, %d on each. This is the first." % stake) if hands == 2 else "Split again: %d hands, %d on each." % [hands, stake]
+	host.sfx("gt_op_split", 1.0, -2.0)
+	_draw_mine()
+	_bust_check()
+
+
+func _double() -> void:
+	if not _can_double():
+		return
+	_act()
+	if has("redcap"):
+		gold -= _redcap_fee()
+	stake *= 2
+	doubled = true
+	host.sfx("gt_op_double", 1.0, -2.0)
+	_sparks(_hand_at() + Vector2(-60, 0), 8, Color("#f0cc60"))
+	_draw_mine()
+	_bust_check()                        # (a double no longer ends your turn: you may still cast, then end it)
+
+
+func _can_cast(id: String) -> bool:
+	return phase == "turn" and id != tied and int(charges.get(id, 0)) > 0 and not mine.is_empty() and (not _trick("winter_king") or actions > 0)
+
+
+func _cast(id: String) -> void:
+	if not _can_cast(id):
+		return
+	match id:
+		"flip":
+			var c: Dictionary = mine[mine.size() - 1]
+			c["neg"] = not bool(c["neg"])
+		"redraw":
+			_break_card(mine[mine.size() - 1], _mine_center(mine.size() - 1))
+			mine.pop_back()
+			_draw_mine()
+		"peek":
+			if pile.is_empty() or peeked:
+				return
+			peeked = true
+		"echo":
+			var last: Dictionary = mine[mine.size() - 1]
+			var e: Dictionary = _card(int(last["rank"]), int(last["suit"]), bool(last["neg"]), bool(last["star"]), bool(last["gilt"]))
+			e["die"] = bool(last.get("die", false))
+			if last.has("opts"):
+				e["opts"] = last["opts"]
+			_take(e)
+		"nudge":
+			if nudged:
+				return
+			nudged = true
+		"ward":
+			if warded:
+				return
+			warded = true
+		"trim":
+			if mine.size() < 2:
+				return
+			_break_card(mine[mine.size() - 1], _mine_center(mine.size() - 1))
+			mine.pop_back()
+		"tithe":
+			if tithed:
+				return
+			tithed = true
+		"glimpse":
+			if glimpsed or theirs.size() < 2:
+				return
+			glimpsed = true
+		"swap":
+			if theirs.is_empty():
+				return
+			if not glam_extra.is_empty() and switch_take < 0:
+				# (Zachary, 11 Dec: at the Glamourer's table you choose which of her two face-up cards to take)
+				switch_pick = true
+				message = "Switch: click which of her two cards to take."
+				host.sfx("gt_flip", 1.2, -6.0)
+				return
+			var mine_last: Dictionary = mine[mine.size() - 1]
+			if switch_take == 1:
+				mine[mine.size() - 1] = glam_extra[0]
+				glam_extra[0] = mine_last
+				card_pop[int(glam_extra[0]["id"])] = clock
+			else:
+				mine[mine.size() - 1] = theirs[0]
+				theirs[0] = mine_last
+			switch_take = -1
+			switch_pick = false
+			card_pop[int(mine[mine.size() - 1]["id"])] = clock
+			card_pop[int(theirs[0]["id"])] = clock
+		"hush":
+			if hushed:
+				return
+			hushed = true
+			hush_at = theirs.size()
+		"goldleaf":
+			if gold_round:
+				return
+			gold_round = true            # (Zachary, 10 Dec: "goldleaf all facecards played this round turn gold")
+			for g in mine:
+				_gild_face(g)
+	_act()
+	host.sfx("gt_sp_" + id, 1.0, -2.0)     # each spell its own sound (10 Dec)
+	cast_id = id
+	cast_t = 0.6
+	_sparks(_house_at() if id in ["nudge", "glimpse", "hush"] else _hand_at(), 16, Color(str(SPELLS[id][2])), 90.0)
+	if str(seals.get(id, "")) == "gold":
+		gold += 2                        # the Gold Seal pays for every cast
+		_coins(_hand_at(), side_at.position + Vector2(16, 24), 2)
+		host.sfx("gt_coins", 1.3, -6.0)
+	if str(seals.get(id, "")) == "glass":
+		if rng.randf() < 0.25:
+			_forget(id)
+			message = "The glass seal shatters: %s is gone." % SPELLS[id][0]
+			host.sfx("gt_shatter")
+	else:
+		charges[id] = int(charges[id]) - 1
+	_bust_check()
+
+
+func _forget(id: String) -> void:
+	_undark("spell/" + id)
+	spells.erase(id)
+	seals.erase(id)
+	charges.erase(id)
+	if tied == id:
+		tied = ""
+
+
+# ---------------------------------------------------------------- rewards, charms, spells and packs
+func _unknown_spells() -> Array:
+	var out: Array = []
+	for id in SPELLS:
+		if not spells.has(id):
+			out.append(id)
+	return out
+
+
+func _offer_rewards() -> void:
+	resume_to = "advance"
+	offers.clear()
+	var pool: Array = _unknown_spells()
+	if not pool.is_empty():
+		offers.append("spell/" + str(pool[_rand(pool.size())]))
+	offers.append("charm/" + str(CHARMS.keys()[_rand(CHARMS.size())]))
+	offers.append("gold")
+	phase = "reward"
+	offer_at = clock
+	for k in offers.size():
+		sounds_due.append([0.15 + 0.13 * k, "gt_flip", 1.0 + 0.07 * k, -5.0])
+
+
+func _reward_gold() -> int:
+	return 2 + int(_bets()[0])
+
+
+# [what kind, its name, what it does] for a reward, a pack's choice or a shop item.
+func _describe(o: String) -> Array:
+	if o.begins_with("spell/"):
+		var id := o.substr(6)
+		var seal := str(seals.get(id, ""))
+		var kind := "DARK SPELL" if dark.has("spell/" + id) else "SPELL"
+		return [str(SEAL_NAMES.get(seal, kind)), str(SPELLS[id][0]), str(SPELLS[id][1])]
+	if o.begins_with("charm/"):
+		var id := o.substr(6)
+		return ["CHARM", str(CHARMS[id][0]), str(CHARMS[id][1])]
+	if o.begins_with("patron/"):
+		var id := o.substr(7)
+		return ["BARGAIN" if bool(PATRONS[id][3]) else "PATRON", str(PATRONS[id][0]), str(PATRONS[id][1])]
+	if o.begins_with("pack/"):
+		var id := o.substr(5)
+		return ["PACK", str(PACKS[id][0]), str(PACKS[id][1])]
+	if o.begins_with("wager/"):
+		var id := o.substr(6)
+		return ["WAGER", str(WAGERS[id][0]), "A side bet. %s Pays %d times its cost." % [WAGERS[id][1], int(WAGERS[id][2])]]
+	return ["FAIRY GOLD", "A purse", "Take %d gold." % _reward_gold()]
+
+
+func _take_reward(i: int) -> void:
+	if phase != "reward" or i < 0 or i >= offers.size():
+		return
+	var o: String = offers[i]
+	host.sfx("gt_buy")
+	if o.begins_with("spell/"):
+		_gain_spell(o.substr(6))
+	elif o.begins_with("charm/"):
+		_get_charm(o.substr(6))
+	else:
+		gold += _reward_gold()
+		_resume()
+
+
+# A new spell: straight in if you know fewer than five, otherwise you choose one to replace (or keep yours).
+func _gain_spell(id: String) -> void:
+	if _spells_used() < max_spells:
+		spells.append(id)
+		charges[id] = _uses(id)
+		_resume()
+	else:
+		swap_new = id
+		phase = "swap"
+
+
+func _swap(i: int) -> void:
+	if phase != "swap" or i < 0 or i >= spells.size():
+		return
+	_forget(str(spells[i]))
+	spells.append(swap_new)
+	charges[swap_new] = _uses(swap_new)
+	host.sfx("gt_buy")
+	_resume()
+
+
+# A charm is used at once: on one of five cards from your deck, or (a seal) on one of your spells.
+func _charm_slots() -> int:
+	return CHARM_SLOTS + _n("bowerbird")
+
+
+func _held_used() -> int:
+	var n := 0
+	for h in held:
+		if not bool(h["dark"]):
+			n += 1
+	return n
+
+
+# A charm you've won or picked: into a free slot, or used now if they're all full.
+func _get_charm(id: String) -> void:
+	if _held_used() < _charm_slots():
+		held.append({"id": id, "dark": false})
+		host.sfx("gt_glamour", 1.25, -6.0)
+		_resume()
+	else:
+		_use_charm(id)
+
+
+# Paying for a charm as you use it (the Fetch's price): false if you can't.
+func _spend_held(i: int) -> bool:
+	if has("fetch"):
+		if gold < 2:
+			message = "The Fetch wants 2 gold for every charm."
+			host.sfx("deny")
+			return false
+		gold -= 2
+	held.remove_at(i)
+	armed = -1
+	return true
+
+
+func _held_press(i: int) -> void:
+	if i < 0 or i >= held.size():
+		return
+	var id := str(held[i]["id"])
+	if phase == "turn":
+		if id.begins_with("seal_"):
+			if (id == "seal_shadow" and spells.is_empty() and patrons.is_empty()) or (id != "seal_shadow" and spells.is_empty()):
+				return
+			if not _spend_held(i):
+				return
+			resume_to = "turn"
+			_use_charm(id)
+			return
+		armed = -1 if armed == i else i  # then pick a card in your hand
+		message = "" if armed < 0 else "%s: pick a card in your hand." % CHARMS[id][0]
+		host.sfx("gt_flip", 1.2, -6.0)
+		return
+	if phase in ["shop", "bet"]:
+		var back := phase
+		if not _spend_held(i):
+			return
+		resume_to = back
+		_use_charm(id)
+
+
+# The armed charm, on a card in your hand: it changes here and now, and in your deck for good.
+func _held_on_card(k: int) -> void:
+	if phase != "turn" or armed < 0 or armed >= held.size() or k < 0 or k >= mine.size():
+		return
+	var id := str(held[armed]["id"])
+	var c: Dictionary = mine[k]
+	if bool(c["star"]) or (id == "banish" and mine.size() < 2):
+		host.sfx("deny")
+		return
+	if not _spend_held(armed):
+		return
+	var twin = _twin(c)
+	match id:
+		"shadow":
+			c["neg"] = true
+			if twin != null: twin["neg"] = true
+		"gilt":
+			c["gilt"] = true
+			if twin != null: twin["gilt"] = true
+		"even", "odd", "die":
+			for d in ([c, twin] if twin != null else [c]):
+				if id == "die":
+					d["die"] = true
+					d.erase("opts")
+				else:
+					d["opts"] = [2, 4, 6] if id == "even" else [3, 5, 7]
+					d["die"] = false
+			c.erase("pick")
+			_ask_pick(c)             # it rolls (or offers its three) right there in your hand
+		"mirror":
+			var copy: Dictionary = _card(int(c["rank"]), int(c["suit"]), bool(c["neg"]), false, bool(c["gilt"]))
+			for key in ["clover", "silver", "bloom", "die", "opts"]:
+				if c.has(key): copy[key] = c[key]
+			deck.append(copy)
+			message = "A copy of it goes into your deck."
+		"banish":
+			_break_card(mine[k], _mine_center(k))
+			mine.remove_at(k)
+			if twin != null:
+				deck.erase(twin)
+			message = "Cut from your hand and your deck."
+		"dye0", "dye1", "dye2", "dye3":
+			c["suit"] = id.substr(3).to_int()
+			if twin != null: twin["suit"] = c["suit"]
+		_:
+			_enchant(id, c)
+			if twin != null: _enchant(id, twin)
+	card_pop[int(c["id"])] = clock
+	card_turn[int(c["id"])] = clock
+	host.sfx("gt_glamour", 0.8 if id in ["shadow", "banish"] else 1.0, -3.0)
+	_card_fx("charm", _hand_at() + Vector2(0, -10))
+	if message.ends_with("pick a card in your hand."):
+		message = ""
+	_bust_check()
+
+
+# The same card in your deck (cards in play are copies of the deck's).
+func _twin(c: Dictionary) -> Variant:
+	for d in deck:
+		if int(d["id"]) == int(c["id"]):
+			return d
+	return null
+
+
+func _enchant(kind: String, c: Dictionary) -> void:
+	match kind:
+		"ace": c["rank"] = 1
+		"royal": c["rank"] = 12               # (Zachary: Royal Jelly makes Queens, "cause that's how queens are made")
+		"clover": c["clover"] = true
+		"silver": c["silver"] = true
+		"bloom": c["bloom"] = maxi(1, int(c.get("bloom", 0)))
+
+
+func _gild_face(c: Dictionary) -> void:
+	if int(c["rank"]) < 11 or bool(c["star"]) or bool(c["gilt"]):
+		return
+	c["gilt"] = true
+	var twin = _twin(c)
+	if twin != null:
+		twin["gilt"] = true
+	card_pop[int(c["id"])] = clock
+	_sparks(_hand_at(), 8, Color("#ffd75a"), 60.0)
+
+
+func _grow_bloom(c: Dictionary) -> void:
+	c["bloom"] = int(c["bloom"]) + 1
+	var twin = _twin(c)
+	if twin != null:
+		twin["bloom"] = c["bloom"]
+
+
+# Your charm slots, under the spells: each charm's little picture; a shadow copy edged in purple.
+func _draw_held(r: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	host.txt(Vector2(r.position.x, r.position.y), "CHARMS %d/%d%s" % [_held_used(), _charm_slots(), "  2 GOLD EACH" if has("fetch") else ""], "micro", host.MUTED)
+	# 30-wide boxes side by side while four fit; past that they overlap like the spells, the hovered one lifted on top
+	# (Zachary, 12 Dec: "same with charms ... create 2 more boxes then start overlapping")
+	var n := maxi(held.size(), _charm_slots())
+	var step := minf(33.0, (r.size.x - 30.0) / maxf(1.0, n - 1.0))
+	var h0: int = host.hits.size()
+	var top := -1
+	for i in n:
+		if i < held.size() and host.hover == "held/%d" % i:
+			top = i
+			continue
+		_held_box(i, Rect2(roundf(r.position.x + i * step), r.position.y + 11, 30, 30))
+	if top >= 0:
+		_held_box(top, Rect2(roundf(r.position.x + top * step), r.position.y + 11 - (2 if step < 33.0 else 0), 30, 30))
+	_hits_on_top(h0)
+
+
+func _held_box(i: int, t: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	cv.draw_rect(t, host.EDGE)
+	cv.draw_rect(t.grow(-1), Color("#150f24"))
+	if i >= held.size():
+		return
+	var h: Dictionary = held[i]
+	var id := str(h["id"])
+	var bid := "held/%d" % i
+	host.hits.append([bid, t, true])
+	var usable: bool = phase in ["shop", "bet", "turn"]
+	if armed == i:
+		cv.draw_rect(t.grow(1), Color("#7fd6b4"), false, 1.0)
+	elif host.hover == bid:
+		cv.draw_rect(t.grow(-1), host.PANEL_HOVER)
+	# its picture: the middle of its tile, halved (art/arcade/charm_icons/, tools/dev/glimmer_charm_icons.py)
+	if not tile_art.has("icon_" + id):
+		tile_art["icon_" + id] = _texture("res://art/arcade/charm_icons/%s.png" % id)
+	if tile_art["icon_" + id] != null:
+		cv.draw_texture(tile_art["icon_" + id], t.position + Vector2(1, 1))
+	else:
+		_charm_art(id, t.grow(-2))
+	if bool(h["dark"]):
+		cv.draw_rect(t.grow(-1), Color("#8f6fd0"), false, 1.0)
+		cv.draw_rect(t.grow(-1), Color(0.2, 0.05, 0.3, 0.25))
+	if not usable:
+		cv.draw_rect(t.grow(-1), Color(0.04, 0.03, 0.09, 0.45))
+	if host.hover == bid:
+		cv.draw_rect(t, Color("#7fd6b4", 0.8), false, 1.0)
+		tip = "%s%s: %s %s" % ["Shadow " if bool(h["dark"]) else "", CHARMS[id][0], CHARMS[id][1],
+			"Click it, then a card in your hand." if phase == "turn" and not id.begins_with("seal_") else "Click to use it now. Drag it to the bin to throw it away."]
+
+func _use_charm(id: String) -> void:
+	pick_kind = id
+	if id == "seal_shadow":
+		if spells.is_empty() and patrons.is_empty():
+			_resume()
+		else:
+			phase = "pickdark"
+		return
+	if id.begins_with("seal_"):
+		if spells.is_empty():
+			_resume()
+		else:
+			phase = "pickspell"
+		return
+	var pool: Array = []
+	for c in deck:
+		var ok := true
+		match id:
+			"shadow": ok = not bool(c["neg"]) and not bool(c["star"])
+			"wild": ok = not bool(c["star"])
+			"gilt": ok = not bool(c["gilt"])
+			"die", "even", "odd": ok = not bool(c["star"]) and not bool(c.get("die", false)) and not c.has("opts")
+			"banish": ok = deck.size() > 20
+			"dye0", "dye1", "dye2", "dye3": ok = int(c["suit"]) != id.substr(3).to_int() and not bool(c["star"])
+			"ace": ok = int(c["rank"]) != 1 and not bool(c["star"])
+			"royal": ok = int(c["rank"]) != 12 and not bool(c["star"])
+			"clover": ok = not bool(c.get("clover", false)) and not bool(c["star"])
+			"silver": ok = not bool(c.get("silver", false)) and not bool(c["star"])
+			"bloom": ok = int(c.get("bloom", 0)) == 0 and not bool(c["star"])
+		if ok:
+			pool.append(c)
+	pick_cards = _some(pool, 5)
+	if pick_cards.is_empty():
+		_resume()
+	else:
+		phase = "pick"
+
+
+func _pick(i: int) -> void:
+	if phase != "pick" or i < 0 or i >= pick_cards.size():
+		return
+	var c: Dictionary = pick_cards[i]          # (the deck's own card, not a copy)
+	match pick_kind:
+		"shadow": c["neg"] = true
+		"wild": c["star"] = true
+		"gilt": c["gilt"] = true
+		"die": c["die"] = true
+		"even": c["opts"] = [2, 4, 6]
+		"odd": c["opts"] = [3, 5, 7]
+		"ace", "royal", "clover", "silver", "bloom": _enchant(pick_kind, c)
+		"mirror":
+			var twin: Dictionary = _card(int(c["rank"]), int(c["suit"]), bool(c["neg"]), bool(c["star"]), bool(c["gilt"]))
+			twin["die"] = bool(c.get("die", false))
+			if c.has("opts"):
+				twin["opts"] = c["opts"]
+			deck.append(twin)
+		"banish":
+			for k in deck.size():
+				if int(deck[k]["id"]) == int(c["id"]):
+					deck.remove_at(k)
+					break
+		_: c["suit"] = pick_kind.substr(3).to_int()
+	host.sfx("gt_glamour", 0.8 if pick_kind == "shadow" or pick_kind == "banish" else 1.0, -3.0)
+	_pile_sync(int(c["id"]))
+	_resume()
+
+
+func _seal(i: int) -> void:
+	if phase != "pickspell" or i < 0 or i >= spells.size():
+		return
+	var id: String = spells[i]
+	var spent: int = _uses(id) - int(charges.get(id, 0)) if str(seals.get(id, "")) != "glass" else 0
+	seals[id] = {"seal_red": "red", "seal_glass": "glass", "seal_gold": "gold"}.get(pick_kind, "glass")
+	charges[id] = maxi(0, _uses(id) - spent)
+	host.sfx("gt_glamour", 1.15, -3.0)
+	_resume()
+
+
+# A Shadow Seal (reworked 10 Dec; Zachary: the old trade "works backwards ... switch it to a dark spell or patron is a
+# negative slot count"): like a Negative joker, a dark spell or patron simply takes up no slot. Nothing to undo when it
+# goes: it was never counted.
+func _darken(what: String) -> void:
+	if phase != "pickdark" or dark.has(what):
+		return
+	dark.append(what)
+	host.sfx("gt_dark", 1.0, -3.0)
+	_resume()
+
+
+func _undark(what: String) -> void:
+	dark.erase(what)
+
+
+# The slots in use: everything that isn't dark.
+func _spells_used() -> int:
+	var n := 0
+	for id in spells:
+		if not dark.has("spell/" + str(id)):
+			n += 1
+	return n
+
+
+func _seats_used() -> int:
+	var n := 0
+	for id in patrons:
+		if not dark.has("patron/" + str(id)):
+			n += 1
+	return n
+
+
+# ---------------------------------------------------------------- the Moonlit Market
+func save_market() -> void:
+	if phase == "shop":
+		var snapshot := {}
+		for field in MARKET_FIELDS:
+			snapshot[field] = get(field)
+		host.best["glimmerjack_market"] = snapshot.duplicate(true)
+
+
+func _enter_shop() -> void:
+	rounds_done += 1
+	beaten.append(_name())
+	if has("leprechaun"):
+		lep_pot = ceili(lep_pot * 1.1)         # the pot earns its interest
+		_chimes(["leprechaun"], 0.9)
+	if has("squirrel"):
+		gold += mini(100, int(gold / 5.0)) * _n("squirrel")
+		_chimes(["squirrel"], 0.6)
+	rerolls = 0
+	sell_what = ""
+	mine.clear()
+	theirs.clear()
+	message = ""
+	_stock()
+	next_dealer = _choose_dealer(round_no + 1)
+	phase = "shop"
+	save_market()
+	host.sfx("gt_shop")
+	if rounds_done >= RUN_LEN and not house_broken:
+		message = "Queen Aurelith is waiting. Spend well."
+
+
+# A reroll costs more with each dealer you've passed, and more again each time you reroll in the same market
+# (Zachary, 9 Dec: "the shop re rolls need to be scaled to be a little more per re roll i thought it was too easy").
+# Dealer 1: 3, 5, 7...  Dealer 5: 7, 13, 19...
+func _reroll_price() -> int:
+	if has("jay") and rerolls == 0:
+		return 0
+	var price: int = 2 + round_no + rerolls * (1 + round_no)
+	return ceili(price / 2.0) if has("weasel") else price
+
+
+# What a patron sells for: the flat price, or the Leprechaun's pot.
+# The run-long multiplier a growing patron is at: the Harper (x0.5 a natural) and the Summer Bee (x0.1 a Summer card).
+func _grow_mult_txt(id: String) -> String:
+	var m := 1.0 + (0.5 * harp_stacks if id == "harper" else 0.1 * bee_stacks)
+	return "x" + (str(int(m)) if is_equal_approx(m, roundf(m)) else ("%.1f" % m))
+
+
+func _sell_price(id: String) -> int:
+	return maxi(SELL_PATRON, lep_pot) if id == "leprechaun" else SELL_PATRON
+
+
+func _seat_patron(id: String) -> void:
+	patrons.append(id)
+	if id == "pool":
+		pool_at = rounds_done
+
+
+func _pool_ready() -> bool:
+	return pool_at >= 0 and rounds_done > pool_at
+
+
+# The Reflecting Pool, sold or thrown away once it's ready: one of your other patrons, at random, doubled.
+func _pool_reflects() -> void:
+	var ready := _pool_ready()
+	pool_at = -1
+	if not ready:
+		return
+	var pool: Array = []
+	for p in patrons:
+		if p != "pool":
+			pool.append(p)
+	if pool.is_empty():
+		return
+	var twin := str(pool[_rand(pool.size())])
+	patrons.append(twin)
+	seat_pop[twin] = clock
+	message = "The pool reflects your %s: now there are two." % PATRONS[twin][0]
+	host.sfx("gt_pt_pool", 1.0, -2.0)
+	_chimes([twin], 0.6)
+
+
+func _unowned() -> Array:
+	var out: Array = []
+	for id in PATRONS:
+		if not patrons.has(id):
+			if id == "pool" and rng.randf() > 0.2:
+				continue                 # the Reflecting Pool is rare: offered one time in five
+			out.append(id)
+	return out
+
+
+func _stock() -> void:
+	shop_items.clear()
+	for id in _some(_unowned(), 2):
+		shop_items.append({"kind": "patron", "id": id, "price": int(PATRONS[id][2]), "sold": false})
+	for k in 2:
+		var id: String = str(["charm", "patron", "spell"][_rand(3)])
+		if rng.randf() < 0.25:
+			id = "mega_" + id            # a mega pack: keep two of five
+		shop_items.append({"kind": "pack", "id": id, "price": int(PACKS[id][2]), "sold": false})
+	# the last stall sells a wager about half the time, while you can still own another
+	var new_wagers: Array = []
+	for id in WAGERS:
+		if not wagers.has(id):
+			new_wagers.append(id)
+	# (always, until you own your first: Zachary, 9 Dec, two dealers in: "i dont see side bets")
+	if wagers.size() < MAX_WAGERS and not new_wagers.is_empty() and (wagers.is_empty() or rng.randf() < 0.5):
+		var w: String = str(new_wagers[_rand(new_wagers.size())])
+		shop_items[shop_items.size() - 1] = {"kind": "wager", "id": w, "price": int(WAGERS[w][3]), "sold": false}
+
+
+func _can_buy(item: Dictionary) -> bool:
+	if bool(item["sold"]) or gold < int(item["price"]):
+		return false
+	if str(item["kind"]) == "wager":
+		return wagers.size() < MAX_WAGERS and not wagers.has(str(item["id"]))
+	# (never a second of a patron you own: one bought from a pack could still be on a stall)
+	return str(item["kind"]) != "patron" or (_seats_used() < seats and not patrons.has(str(item["id"])))
+
+
+func _buy(i: int) -> void:
+	if phase != "shop" or i < 0 or i >= shop_items.size() or not _can_buy(shop_items[i]):
+		return
+	var item: Dictionary = shop_items[i]
+	gold -= int(item["price"])
+	item["sold"] = true
+	host.sfx("gt_buy")
+	if str(item["kind"]) == "patron":
+		_seat_patron(str(item["id"]))
+		_chimes([str(item["id"])], 0.18)          # it says hello
+	elif str(item["kind"]) == "wager":
+		wagers.append(str(item["id"]))
+		if wager_on == "":
+			wager_on = str(item["id"])
+	else:
+		resume_to = "shop"
+		_open_pack(str(item["id"]))
+
+
+func _open_pack(id: String) -> void:
+	pack_kind = id
+	var mega: bool = id.begins_with("mega_")
+	var n: int = 5 if mega else 3
+	pack_left = 2 if mega else 1
+	pack_choices.clear()
+	match id.trim_prefix("mega_"):
+		"charm":
+			for c in _some(CHARMS.keys(), n):
+				pack_choices.append("charm/" + str(c))
+		"patron":
+			for p in _some(_unowned(), n):
+				pack_choices.append("patron/" + str(p))
+		_:
+			for s in _some(_unknown_spells(), n):
+				pack_choices.append("spell/" + str(s))
+	phase = "pack"
+	host.sfx("gt_pack")
+	pack_at = clock
+	pack_burst = false
+	sounds_due.append([0.15, "gt_pack_shake", 1.0, -5.0])
+	sounds_due.append([PACK_BURST, "gt_pack_burst", 1.0, -2.0])
+	sounds_due.append([PACK_BURST, "gt_af_wax", 1.0, -2.0])
+	sounds_due.append([PACK_BURST + 0.2, "gt_af_fan", 1.0, -4.0])
+	for k in pack_choices.size():
+		var o: String = pack_choices[k]
+		sounds_due.append([PACK_BURST + 0.1 + 0.13 * k, "gt_flip", 1.0 + 0.07 * k, -4.0])
+		if _rare(o):
+			sounds_due.append([PACK_BURST + 0.3 + 0.13 * k, "gt_sparkle", 1.15, -4.0])
+
+
+func _pack_pick(i: int) -> void:
+	if phase != "pack" or i < 0 or i >= pack_choices.size():
+		return
+	var o: String = pack_choices[i]
+	if o.begins_with("patron/") and (_seats_used() >= seats or patrons.has(o.substr(7))):
+		return
+	pack_choices.remove_at(i)
+	pack_left -= 1
+	if o.begins_with("patron/"):
+		_seat_patron(o.substr(7))
+		host.sfx("gt_buy")
+		_resume()
+	elif o.begins_with("spell/"):
+		host.sfx("gt_buy")
+		_gain_spell(o.substr(6))
+	else:
+		host.sfx("gt_buy")
+		_get_charm(o.substr(6))
+
+
+func _reroll() -> void:
+	if phase != "shop" or gold < _reroll_price():
+		return
+	gold -= _reroll_price()
+	rerolls += 1
+	_stock()
+	host.sfx("gt_reroll", 1.0 + 0.04 * mini(rerolls, 6), -3.0)
+
+
+func _sell() -> void:
+	if phase != "shop":
+		return
+	if sell_what.begins_with("seat/"):
+		var k := sell_what.substr(5).to_int()
+		if k < patrons.size():
+			_undark("patron/" + str(patrons[k]))
+			var gone := str(patrons[k])
+			patrons.remove_at(k)
+			gold += _sell_price(gone)
+			if gone == "leprechaun":
+				lep_pot = 0                  # (one pot: a second Leprechaun starts a new one)
+			if gone == "pool":
+				_pool_reflects()
+	elif sell_what.begins_with("spell/") and spells.has(sell_what.substr(6)):
+		_forget(sell_what.substr(6))
+		gold += SELL_SPELL
+	sell_what = ""
+	host.sfx("gt_sell", 1.0, -2.0)
+
+
+# Her purse falls past a quarter: her face cracks (or, in shadow, she rages), and she plays harder (QUEEN_POWERS),
+# borrowing tricks she keeps. Her gilded purse emptied, she sheds her skin and comes back with a new one (_queen_shed).
+func _queen_check() -> void:
+	if dealer != "queen" or house_broken or queen_full <= 0:
+		return
+	if dealer_stack <= 0:
+		if not _shadow():
+			_queen_shed()
+		return
+	var f := float(dealer_stack) / float(queen_full)
+	var q := 0 if f > 0.75 else (1 if f > 0.5 else (2 if f > 0.25 else 3))
+	var want := q + (SHADOW_AT if _shadow() else 0)
+	if want <= queen_phase:
+		return
+	var was := queen_phase
+	queen_phase = want
+	_queen_powers(was)
+	crack_at = clock
+	var face := _queen_face()
+	if not _shadow():
+		flash = 0.25
+		flash_col = Color("#f0cc60")
+		_sparks(face, 30, Color("#f0cc60"), 90.0)
+		host.sfx("gt_crack", [1.0, 1.0, 0.85, 0.75][queen_phase], -2.0)
+		_gesture("cover", "gasp", 1.4)
+		_talk("crack%d" % queen_phase)
+		if queen_phase <= 2:
+			_sheet_play(["", "crack", "chip"][queen_phase])   # the gold seams, then a cheek and an eye fall away
+		message = "She cracks!  %s" % QUEEN_POWERS[queen_phase]
+	else:
+		flash = 0.35
+		flash_col = Color("#6a2aa8")
+		_sparks(face, 40, Color("#d070ff"), 120.0)
+		for k in 16:
+			_smoke(face + Vector2(rng.randf_range(-40, 40), rng.randf_range(-10, 60)), 30.0)
+		host.sfx("gt_crack", 0.6, -2.0)
+		sounds_due.append([0.3, "gt_laugh_shadow_queen", 0.85, -2.0])
+		_talk("rage%d" % queen_phase)
+		_sheet_play("angry")
+		message = "Her shadow deepens!  %s" % QUEEN_POWERS[queen_phase]
+
+
+# Every power from the last step up to this one: the tricks she borrows (she keeps them all).
+func _queen_powers(was: int) -> void:
+	for k in range(was + 1, queen_phase + 1):
+		if QUEEN_TRICKS.has(k) and not borrowed.has(QUEEN_TRICKS[k]):
+			borrowed.append(QUEEN_TRICKS[k])
+
+
+# The Gilded Queen's purse is empty: her mask shakes, sheds gold and bursts, and the Shadow Queen sits down with a
+# new purse (the bar fills again, red). What's left over from the blow that broke her doesn't carry over.
+func _queen_shed() -> void:
+	var was := queen_phase
+	queen_phase = SHADOW_AT
+	_queen_powers(was)
+	crack_at = clock
+	shift_at = clock                     # the mask shakes and sheds gold, then bursts (_queen_tick)
+	shift_done = false
+	sheet_clip = "unmask"                # the mask shatters and shadow spreads through her wings (5.4 s)
+	sheet_at = clock
+	af_kind = "encounter"                # then her name card, once the shadow has her
+	af_k = 11
+	af_at = clock + 5.4
+	sounds_due.append([5.4, "gt_af_rare", 0.8, -2.0])
+	var face := _queen_face()
+	_sparks(face, 30, Color("#f0cc60"), 110.0)
+	host.sfx("gt_crack", 0.7, 0.0)
+	sounds_due.append([0.45, "gt_crack", 0.6, -2.0])
+	sounds_due.append([SHIFT_SWAP + 0.3, "gt_laugh_shadow_queen", 0.9, -1.0])
+	_talk("crack3")
+	queen_full = QUEEN_PURSE * int(_bets()[0])
+	dealer_stack = queen_full
+	stack_shown = 0.0                    # (the bar refills before your eyes)
+	bar_ghost = 0.0
+	message = "Her mask falls! The Shadow Queen, with a new purse. Double losses, dark card."
+
+
+# You bankrupt her: she cracks all over, shatters, and is gone. Sorrel comes back to the table (_queen_tick), then
+# _queen_beaten() shows the win.
+func _queen_falls() -> void:
+	if not _shadow() or not shift_done:            # (broke in one blow: the mask is off at once)
+		queen_phase = maxi(queen_phase, SHADOW_AT)
+		shift_at = clock - SHIFT_SWAP
+		shift_done = true
+	phase = "dying"
+	die_at = clock
+	die_steps = 0
+	mine.clear()
+	theirs.clear()
+	split_wait.clear()
+	split_done.clear()
+	message = ""
+	stamp = ""
+	die_rays.clear()
+	for k in 11:
+		var ray: Array = [Vector2(rng.randf_range(-4, 4), rng.randf_range(-4, 4))]
+		var ang := TAU * k / 11.0 + rng.randf_range(-0.2, 0.2)
+		for q in 5:
+			ang += rng.randf_range(-0.5, 0.5)
+			ray.append(Vector2(ray[-1]) + Vector2.RIGHT.rotated(ang) * rng.randf_range(5, 11))
+		die_rays.append(ray)
+	_talk("die")
+	_gesture("cover", "gasp", DIE_SHATTER)
+	host.sfx("gt_crack", 0.8, 0.0)
+	_record_queen_win()
+
+
+func _record_queen_win() -> void:
+	rounds_done += 1
+	beaten.append("Queen Aurelith")
+	house_broken = true
+	new_best = host.record(rounds_done)
+	host.best["cards_wins"] = _wins() + 1          # each win opens the next deck
+	host.best["cards_won_" + deck_id] = 1
+	flirt_line = ""
+
+
+func _queen_beaten() -> void:
+	if phase != "dying":
+		return
+	phase = "won"
+	over_at = clock
+	host.sfx("gt_house")
+
+
+# Her death, step by step: cracks run all over her, she shatters, Sorrel fades into the empty chair and has a word.
+func _dying_tick() -> void:
+	var t := clock - die_at
+	var face := _queen_face()
+	if die_steps == 0 and t >= 0.7:
+		die_steps = 1
+		host.sfx("gt_crack", 0.7, -1.0)
+		_sparks(face, 20, Color("#fff0c0"), 80.0)
+	if die_steps == 1 and t >= 1.3:
+		die_steps = 2
+		host.sfx("gt_crack", 0.55, 0.0)
+		host.sfx("gt_gasp_shadow_queen", 0.85, -1.0)
+		_sparks(face, 30, Color("#e070ff"), 110.0)
+	if die_steps == 2 and t >= DIE_SHATTER:
+		die_steps = 3
+		queen_gone = true
+		flash = 0.9
+		flash_col = Color("#fff6e8")
+		host.sfx("gt_crack", 0.4, 2.0)
+		host.sfx("gt_house", 0.7, -2.0)
+		var cols := [Color("#5a3a82"), Color("#3e2662"), Color("#5a2a9a"), Color("#d070ff"), Color("#ffd75a"), Color("#8fd0ff")]
+		var kx := felt_at.size.x / 466.0
+		for k in 90:
+			var at := felt_at.position + Vector2((233.0 + rng.randf_range(-60, 60)) * kx, rng.randf_range(24, 150))
+			qfx.append({"kind": "shard", "p": at, "v": (at - face).normalized() * rng.randf_range(60, 200) + Vector2(0, -60),
+				"life": rng.randf_range(1.0, 1.8), "col": cols[rng.randi_range(0, cols.size() - 1)], "rot": rng.randf_range(0, TAU),
+				"spin": rng.randf_range(-9, 9), "size": rng.randf_range(2.0, 5.0)})
+		for k in 30:
+			_smoke(face + Vector2(rng.randf_range(-40, 40), rng.randf_range(-10, 70)), 40.0)
+		_sparks(face, 60, Color("#ffd75a"), 180.0)
+		said_t = 0.0
+		dealer = "sorrel"                # (the felt changes under the flash; she's not in her chair yet)
+		borrowed.clear()
+		crowned = false
+		enter_at = die_at + DIE_SORREL
+		enter_len = 1.0
+	if die_steps == 3 and t >= DIE_SORREL:
+		die_steps = 4
+		queen_gone = false
+		host.sfx("gt_arrive", 1.1, -4.0)
+		for k in 24:
+			_sparks(face + Vector2(rng.randf_range(-30, 30), rng.randf_range(-10, 60)), 1, Color("#a7f0e0"), 30.0)
+	if die_steps == 4 and t >= DIE_TALK:
+		die_steps = 5
+		var first := int(host.best.get("cards_flirted", 0)) == 0
+		host.best["cards_flirted"] = 1
+		_talk("flirt_first" if first else "flirt")
+		flirt_line = said
+		said_t = DIE_END - DIE_TALK
+		_gesture("", "happy", 2.5)
+	if t >= DIE_END:
+		_queen_beaten()
+
+
+func _petal(at: Vector2, gust: bool = false) -> void:
+	var cols := [Color("#ffb8dc"), Color("#fff2c4"), Color("#ffd0f0"), Color("#f0f8ff"), Color("#a8f090")]
+	qfx.append({"kind": "petal", "p": at, "v": Vector2(rng.randf_range(20, 70) if gust else rng.randf_range(-6, 6), rng.randf_range(12, 26)),
+		"life": rng.randf_range(2.5, 4.5), "col": cols[rng.randi_range(0, cols.size() - 1)], "ph": rng.randf_range(0, TAU)})
+
+
+func _smoke(at: Vector2, rise: float = 18.0) -> void:
+	qfx.append({"kind": "smoke", "p": at, "v": Vector2(rng.randf_range(-6, 6), -rng.randf_range(rise * 0.5, rise)),
+		"life": rng.randf_range(1.2, 2.2), "max": 2.2, "col": Color("#7a3ab0") if rng.randf() < 0.6 else Color("#2a1040"), "ph": rng.randf_range(0, TAU)})
+
+
+# Each frame for the Queen: her coins spill when you take her gold, the mask bursts, petals or smoke, her death.
+func _queen_tick(delta: float) -> void:
+	var face := _queen_face()
+	var kx := felt_at.size.x / 466.0
+	if dealer == "queen" and phase != "dying":
+		if dealer_stack < stack_seen:
+			recoil_at = clock            # she flinches, and gold spills from her
+			var n := clampi((stack_seen - dealer_stack) * 3 / maxi(1, int(_bets()[0])), 8, 36)
+			for k in n:
+				qfx.append({"kind": "coin", "p": face + Vector2(rng.randf_range(-18, 18), rng.randf_range(10, 40)),
+					"v": Vector2(rng.randf_range(-90, 90), -rng.randf_range(60, 150)), "life": rng.randf_range(1.0, 1.5), "ph": rng.randf_range(0, TAU)})
+		stack_seen = dealer_stack
+		if not shift_done and clock - shift_at >= SHIFT_SWAP:
+			shift_done = true            # the gold mask bursts: a purple flash, smoke, and there she is
+			flash = 0.8
+			flash_col = Color("#6a2aa8")
+			twitch_t = 0.8
+			_sparks(face, 50, Color("#f0cc60"), 160.0)
+			_sparks(face, 40, Color("#d070ff"), 130.0)
+			for k in 40:
+				_smoke(face + Vector2(rng.randf_range(-50, 50), rng.randf_range(-20, 80)), 30.0)
+			host.sfx("gt_crack", 0.5, 1.0)
+			sounds_due.append([0.2, "gt_house", 0.6, -3.0])     # the new name lands
+	if not queen_gone and dealer == "queen":
+		if _look_id() == "queen":
+			if rng.randf() < delta * (3.5 - mini(queen_phase, 3)):       # petals off the flower crown, fewer as she cracks
+				_petal(felt_at.position + Vector2((233.0 + rng.randf_range(-16, 16)) * kx, rng.randf_range(24, 34)))
+		elif rng.randf() < delta * 9.0:                         # smoke curling off her
+			var side := -1.0 if rng.randf() < 0.5 else 1.0
+			_smoke(felt_at.position + Vector2((233.0 + side * rng.randf_range(14, 60)) * kx, rng.randf_range(60, 150)))
+	if phase == "dying":
+		if not queen_gone and rng.randf() < delta * 30.0:
+			_smoke(face + Vector2(rng.randf_range(-40, 40), rng.randf_range(0, 90)), 26.0)
+		_dying_tick()
+	for f in qfx.duplicate():
+		f["life"] = float(f["life"]) - delta
+		var v: Vector2 = f["v"]
+		match str(f["kind"]):
+			"petal":
+				v.x = move_toward(v.x, 10.0 * sin(clock * 2.0 + float(f["ph"])), 30.0 * delta)
+			"smoke":
+				v *= pow(0.6, delta)
+			"shard":
+				v += Vector2(0, 260) * delta
+				f["rot"] = float(f["rot"]) + float(f["spin"]) * delta
+			"coin":
+				v += Vector2(0, 320) * delta
+		f["v"] = v
+		f["p"] = Vector2(f["p"]) + v * delta
+		if float(f["life"]) <= 0.0 or Vector2(f["p"]).y > felt_at.end.y + 10:
+			qfx.erase(f)
+
+
+func _draw_qfx(smoke: bool) -> void:
+	var cv: CanvasItem = host.canvas
+	for f in qfx:
+		var kind := str(f["kind"])
+		if (kind == "smoke") != smoke:
+			continue
+		var p: Vector2 = f["p"]
+		var life := float(f["life"])
+		match kind:
+			"petal":                     # a fleck that flutters: wide, then edge-on, then wide
+				var a := clampf(life, 0.0, 1.0)
+				var w := 3.0 if sin(clock * 6.0 + float(f["ph"])) > 0.0 else 1.0
+				cv.draw_rect(Rect2(p.round() - Vector2(w / 2.0, 1), Vector2(w, 2)), Color(f["col"], a))
+			"smoke":                     # swelling as it rises and thins (cut squares, no circles)
+				var k := 1.0 - life / float(f["max"])
+				var r := 3.0 + 9.0 * k
+				var a := 0.28 * clampf(life, 0.0, 1.0) * minf(1.0, k * 6.0)
+				cv.draw_colored_polygon(host.cut_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), r * 0.4), Color(f["col"], a))
+			"shard":
+				var a := clampf(life * 1.5, 0.0, 1.0)
+				var sz := float(f["size"])
+				var pts := PackedVector2Array()
+				for q in 3:
+					pts.append(p + Vector2.RIGHT.rotated(float(f["rot"]) + q * 2.3) * sz * (1.0 if q != 1 else 0.6))
+				cv.draw_colored_polygon(pts, Color(f["col"], a))
+			"coin":                      # a coin spinning: its width comes and goes
+				var a := clampf(life * 2.0, 0.0, 1.0)
+				var w := maxf(1.0, roundf(3.0 * absf(sin(clock * 12.0 + float(f["ph"])))))
+				cv.draw_rect(Rect2(p.round() - Vector2(w / 2.0, 1.5), Vector2(w, 3)), Color("#f0cc60", a))
+				cv.draw_rect(Rect2(p.round() - Vector2(w / 2.0, 1.5), Vector2(w, 1)), Color("#fff2c4", a))
+
+
+# Her name across the table, like a boss's title card (Zachary, 10 Dec: "Queen Aurelith - The Gilded Queen, then when
+# she sheds her skin, a dramatic transformation of the name: Queen Aurelith - The Shadow Queen"). When she sits down
+# it fades in, gold; as her mask shakes, the gold title shakes with it, cracks and falls away, and THE SHADOW QUEEN
+# slams down in its place.
+func _draw_queen_names() -> void:
+	var cv: CanvasItem = host.canvas
+	var mid := felt_at.get_center().x
+	var y := felt_at.position.y + 92
+	var t := -1.0
+	var shift := false
+	if _shadow() and clock - shift_at < SHIFT_SWAP + 3.0:
+		t = clock - shift_at
+		shift = true
+	elif queen_phase == 0 and clock - enter_at < 3.8:
+		t = clock - enter_at - 0.4
+	if t < 0.0:
+		return
+	var end := (SHIFT_SWAP + 3.0) if shift else 3.4
+	var open := clampf(t / 0.35, 0.0, 1.0)
+	var fade := clampf((end - t) / 0.5, 0.0, 1.0)
+	open = open * open * (3.0 - 2.0 * open)
+	var bw := 300.0 * open
+	cv.draw_rect(Rect2(mid - bw / 2.0, y, bw, 52), Color(0.03, 0.02, 0.07, 0.78 * fade))
+	var dark := shift and t >= SHIFT_SWAP
+	var edge := Color("#d070ff") if dark else Color("#f0cc60")
+	cv.draw_rect(Rect2(mid - bw / 2.0, y, bw, 1), Color(edge, fade))
+	cv.draw_rect(Rect2(mid - bw / 2.0, y + 51, bw, 1), Color(edge, fade))
+	if open < 1.0:
+		return
+	var a := fade * clampf((t - 0.35) / 0.3, 0.0, 1.0) if not shift else fade
+	var jit := Vector2.ZERO
+	if shift and t < SHIFT_SWAP:
+		jit = Vector2(rng.randi_range(-1, 1), rng.randi_range(-1, 1)) * roundf(1.0 + 2.0 * t / SHIFT_SWAP)
+	_draw_queen_title(Vector2(mid, y + 3), t, shift, a, jit)
+	var sub_y := y + 34
+	if not dark:
+		var sub := "THE GILDED QUEEN"
+		var sw: float = host.width(sub, "label")
+		host.txt(Vector2(mid - sw / 2.0, sub_y) + jit, sub, "label", Color("#f0cc60", a))
+		if shift and t > SHIFT_SWAP * 0.5:           # a crack runs through her gold title
+			var k := clampf((t - SHIFT_SWAP * 0.5) / (SHIFT_SWAP * 0.4), 0.0, 1.0)
+			var x0 := mid - sw / 2.0 - 4
+			cv.draw_line(Vector2(x0, sub_y + 7) + jit, Vector2(x0 + (sw + 8) * k, sub_y + 3 + 2.0 * sin(k * 9.0)) + jit, Color("#fff6e0", a), 1.0)
+	else:
+		var since := t - SHIFT_SWAP
+		# the gold letters fall away ...
+		var drop := 60.0 * since * since
+		if since < 0.7:
+			var sub := "THE GILDED QUEEN"
+			var sw: float = host.width(sub, "label")
+			var half := sw / 2.0
+			host.txt(Vector2(mid - half - 10.0 * since, sub_y + drop), sub.substr(0, 8), "label", Color("#f0cc60", 1.0 - since / 0.7))
+			host.txt(Vector2(mid - half + host.width(sub.substr(0, 8), "label") + 10.0 * since, sub_y + drop * 1.3), sub.substr(8), "label", Color("#f0cc60", 1.0 - since / 0.7))
+		# ... and the new title slams down, big, then settles
+		var land := clampf((since - 0.15) / 0.18, 0.0, 1.0)
+		if since >= 0.15:
+			var sub := "THE SHADOW QUEEN"
+			var size := 2.4 - 1.4 * land
+			var sw: float = host.width(sub, "strong")
+			var shake := Vector2(rng.randi_range(-2, 2), rng.randi_range(-1, 1)) if since < 0.55 else Vector2.ZERO
+			cv.draw_set_transform(Vector2(mid, sub_y + 5) + shake, 0.0, Vector2(size, size))
+			host.txt(Vector2(-sw / 2.0 + 1, -5), sub, "strong", Color(0, 0, 0, fade * land))
+			host.txt(Vector2(-sw / 2.0, -6), sub, "strong", Color(Color("#ff5a8a").lerp(Color("#d070ff"), 0.5 + 0.5 * sin(clock * 4.0)), fade * land))
+			cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _hash01(n: float) -> float:
+	return fposmod(sin(n * 12.9898) * 43758.5453, 1.0)
+
+
+# QUEEN AURELITH in big letters, one letter at a time (Zachary, 10 Dec: "cracking the letters like her face"). She
+# arrives: the gold letters drop in one by one and a shine runs along them. She turns: cracks of light run through
+# the gold, flakes fall off, then the gold letters burst apart and spin away while purple ones fly in out of the
+# smoke and lock into place.
+func _draw_queen_title(at: Vector2, t: float, shift: bool, a: float, jit: Vector2) -> void:
+	var cv: CanvasItem = host.canvas
+	var top := "QUEEN AURELITH"
+	var sc := 2.0
+	var w: float = host.width(top, "strong") * sc
+	var hh := 11.0 * sc                          # (the strong font is about 11 high)
+	var x0 := at.x - w / 2.0
+	var since := t - SHIFT_SWAP if shift else -1.0
+	for i in top.length():
+		var ch := top.substr(i, 1)
+		if ch == " ":
+			continue
+		var cw: float = host.width(ch, "strong") * sc
+		var home := Vector2(x0 + host.width(top.substr(0, i), "strong") * sc + cw / 2.0, at.y + hh / 2.0)
+		var r1 := _hash01(i + 1.0)
+		var r2 := _hash01(i + 31.0)
+		var r3 := _hash01(i + 77.0)
+		if not shift:
+			# dropping in one by one, then a glint running along
+			var k := clampf((t - 0.3 - 0.06 * i) / 0.3, 0.0, 1.0)
+			if k <= 0.0:
+				continue
+			var e := 1.0 - (1.0 - k) * (1.0 - k)
+			var glint := maxf(0.0, 1.0 - absf((t - 1.4) * 260.0 - (home.x - x0)) / 30.0)
+			var col := Color("#ffe08a").lerp(Color.WHITE, glint)
+			_title_letter(ch, home + Vector2(0, -14.0 * (1.0 - e)), 0.0, sc, Color(col, a * k))
+			continue
+		if since < 0.0:
+			# shaking, each letter on its own, worse as the mask goes
+			var q := t / SHIFT_SWAP
+			var wob := Vector2(rng.randi_range(-1, 1), rng.randi_range(-1, 1)) * roundf(q * 2.0)
+			_title_letter(ch, home + jit + wob, (r1 - 0.5) * 0.12 * q, sc, Color("#ffe08a", a))
+			continue
+		# the gold letter bursts away ...
+		if since < 0.9:
+			var v := Vector2((r1 - 0.5) * 260.0 + (home.x - at.x) * 1.2, -60.0 - 120.0 * r2)
+			var p := home + v * since + Vector2(0, 300.0 * since * since)
+			_title_letter(ch, p, (r3 - 0.5) * 14.0 * since, sc, Color("#f0cc60", a * (1.0 - since / 0.9)))
+		# ... and the shadow letter flies in from the smoke and locks in place
+		var k := clampf((since - 0.2 - 0.03 * i) / 0.45, 0.0, 1.0)
+		if k > 0.0:
+			var e := k * k * (3.0 - 2.0 * k)
+			var from := home + Vector2((r2 - 0.5) * 220.0, (r1 - 0.5) * 120.0)
+			var lock := maxf(0.0, 1.0 - (since - 0.65 - 0.03 * i) / 0.25) if k >= 1.0 else 0.0
+			var col := Color("#e8c8ff").lerp(Color("#d070ff"), 0.4 + 0.4 * sin(clock * 3.0 + i * 0.6)).lerp(Color.WHITE, lock)
+			_title_letter(ch, from.lerp(home, e), (r3 - 0.5) * 3.0 * (1.0 - e), sc, Color(col, a * e))
+	# cracks of light running through the gold as she shakes, and flakes falling off
+	if shift and since < 0.0:
+		var q := clampf(t / (SHIFT_SWAP * 0.85), 0.0, 1.0)
+		for n in 6:
+			var cx := x0 + w * (0.08 + 0.84 * _hash01(n + 5.0))
+			var pts := PackedVector2Array([Vector2(cx, at.y - 1)])
+			var steps := 4
+			for st in steps:
+				var py := at.y - 1 + (hh + 2) * (st + 1) / float(steps)
+				pts.append(Vector2(cx + (_hash01(n * 7.0 + st) - 0.5) * 12.0, py))
+			var shown := int(ceilf(q * steps))
+			for st in shown:
+				var pa: Vector2 = pts[st] + jit
+				var pb: Vector2 = pts[st + 1] + jit
+				cv.draw_line(pa, pb, Color(1.0, 0.95, 0.7, 0.35 * a), 3.0)
+				cv.draw_line(pa, pb, Color("#2a1408", a), 1.0)
+				cv.draw_line(pa + Vector2(1, 0), pb + Vector2(1, 0), Color("#fff6e0", a), 1.0)
+		if rng.randf() < 0.5:
+			_sparks(Vector2(x0 + rng.randf_range(0, w), at.y + hh), 1, Color("#f0cc60"), 30.0)
+
+
+func _title_letter(ch: String, centre: Vector2, rot: float, sc: float, col: Color) -> void:
+	var cv: CanvasItem = host.canvas
+	var cw: float = host.width(ch, "strong")
+	cv.draw_set_transform(centre + Vector2(1, 1).rotated(rot) * sc * 0.5, rot, Vector2(sc, sc))
+	host.txt(Vector2(-cw / 2.0, -5.5), ch, "strong", Color(0, 0, 0, col.a * 0.6))
+	cv.draw_set_transform(centre, rot, Vector2(sc, sc))
+	host.txt(Vector2(-cw / 2.0, -5.5), ch, "strong", col)
+	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# The cracks that run all over her as she dies, white-gold light pouring out of them.
+func _draw_death_cracks(felt: Rect2, off: Vector2) -> void:
+	var cv: CanvasItem = host.canvas
+	var k := clampf((clock - die_at) / (DIE_SHATTER - 0.1), 0.0, 1.0)
+	var kx := felt.size.x / 466.0
+	var o := felt.position + Vector2(233.0 * kx, 56.0) + off
+	for ray in die_rays:
+		var segs: int = ray.size() - 1
+		var shown := k * segs
+		for q in segs:
+			if q >= shown:
+				break
+			var a: Vector2 = o + Vector2(ray[q])
+			var b: Vector2 = o + Vector2(ray[q]).lerp(Vector2(ray[q + 1]), minf(1.0, shown - q))
+			cv.draw_line(a, b, Color(1.0, 0.85, 0.5, 0.25 + 0.3 * k), 3.0)
+			cv.draw_line(a, b, Color("#fff6e0"), 1.0)
+
+
+# Where her face is on the table (the picture's 233, 50).
+func _queen_face() -> Vector2:
+	return felt_at.position + Vector2(233.0 * felt_at.size.x / 466.0, 50.0)
+
+
+func _leave_shop() -> void:
+	if dealer == "sorrel":
+		host.best["cards_tip_market_done"] = 1
+	if phase != "shop":
+		return
+	host.best.erase("glimmerjack_market")
+	round_no += 1
+	_begin_round()
+	next_dealer = ""
+
+
+# ---------------------------------------------------------------- each frame and input
+# ---------------------------------------------------------------- effects
+# Patrons paying in: each its own sound, one after another, every one a little higher, like jokers going off (10 Dec).
+func _chimes(ids: Array, after: float) -> void:
+	for k in ids.size():
+		sounds_due.append([after + 0.22 * k, "gt_pt_" + str(ids[k]), pow(1.06, k), -3.0])
+
+
+# What the music should be doing (scripts/music_director.gd turns its layers up and down with this, 10 Dec):
+# "market" in the market and on the reward and pack screens, "tense" when the stakes are high (from the sixth
+# dealer, in free play, or with your gold down to two bets), "over" on the end screen, else "table".
+func music_mood() -> String:
+	match phase:
+		"over":
+			return "over"
+		"shop", "pack", "reward", "pick", "pickspell", "pickdark", "swap", "sweep", "won":
+			return "market"
+	if house_broken or round_no >= 6 or gold <= 2 * int(_bets()[0]):
+		return "tense"
+	return "table"
+
+
+# How far apart the cards of a hand sit: 34 apart while eight fit, then closer, overlapping like a fanned hand, so a
+# long hand never runs off the felt (Zachary, 12 Dec). `_hand_x0` is the first card's left edge.
+const HAND_SPAN := 268.0
+
+
+func _card_step(n: int, span: float = HAND_SPAN) -> float:
+	return minf(34.0, (span - 30.0) / maxf(1.0, n - 1.0))
+
+
+func _hand_x0(n: int, span: float = HAND_SPAN) -> float:
+	return felt_at.get_center().x - ((n - 1) * _card_step(n, span) + 30.0) / 2.0
+
+
+# The dealer's row stops short of the shoe and its count (Zachary, 12 Dec: "make the dealer border the shoe numbers
+# and then they stack up before they hit that border").
+func _dealer_span() -> float:
+	return minf(HAND_SPAN, 2.0 * (_shoe_at().x - 34.0 - 4.0 - 24.0 - felt_at.get_center().x))   # (room for her total between)
+
+
+func _hand_at() -> Vector2:
+	return Vector2(felt_at.get_center().x, felt_at.position.y + 229)
+
+
+func _house_at() -> Vector2:
+	return Vector2(felt_at.get_center().x, felt_at.position.y + 159)
+
+
+# Your chips on the felt, bottom left: where winnings land and bets come from.
+func _mountain_at() -> Vector2:
+	return felt_at.position + Vector2(54, 256)
+
+
+func _shoe_at() -> Vector2:
+	return felt_at.position + Vector2(382, 145)      # the front-facing shoe (Z's pack: centred at 394, 174 on screen)
+
+
+func _sparks(at: Vector2, n: int, col: Color, speed: float = 70.0) -> void:
+	for k in n:
+		fx.append({"kind": "spark", "p": at + Vector2(rng.randf_range(-12, 12), rng.randf_range(-8, 8)),
+			"v": Vector2.RIGHT.rotated(rng.randf_range(0, TAU)) * rng.randf_range(0.3, 1.0) * speed, "life": rng.randf_range(0.35, 0.8), "col": col})
+
+
+# The season patrons run out onto the felt when they go off (Zachary, 11 Dec: "they should have fun animations when
+# they trigger"): the Hare hops to your hand and away, the Bee loops round it, the Fox dashes in for the card and
+# off with it, the Owl swoops down on the dealer's card and carries it off. Each leaves its season behind it:
+# petals, pollen, falling leaves, snow.
+const SEASON_RUN := {"hare": ["hop", 1.5, ["#ff9ac8", "#9fe07a", "#fff2c4"]], "bee": ["loop", 1.6, ["#ffd75a", "#fff2c4", "#f0a050"]],
+	"fox": ["dash", 1.3, ["#e07a3a", "#c0403a", "#f0a050"]], "owl": ["swoop", 1.6, ["#ffffff", "#d8e4f8", "#bfe6ff"]]}
+
+
+func _critter(id: String, from: Vector2, to: Vector2) -> void:
+	var run: Array = SEASON_RUN[id]
+	fx.append({"kind": "critter", "id": id, "a": from, "b": to, "t": 0.0, "dur": float(run[1]), "life": float(run[1]), "path": str(run[0])})
+
+
+# Where a critter is at time k (0 to 1), and which way it faces.
+func _critter_at(f: Dictionary, k: float) -> Array:
+	var a: Vector2 = f["a"]
+	var b: Vector2 = f["b"]
+	var away := Vector2(felt_at.position.x - 30 if b.x < a.x else felt_at.end.x + 30, b.y - 30)
+	match str(f["path"]):
+		"hop":
+			# hops to the hand in three bounds, then three more off the far side
+			var leg := k * 2.0
+			var from_: Vector2 = a if leg < 1.0 else b
+			var dest: Vector2 = b if leg < 1.0 else Vector2(away.x, b.y + 10)
+			var u := fmod(leg, 1.0)
+			var bounce := -absf(sin(u * PI * 3.0)) * 18.0
+			return [from_.lerp(dest, u) + Vector2(0, bounce), dest.x > from_.x]
+		"loop":
+			# flies to the hand, two figure-eights round it, then up and away
+			if k < 0.25:
+				var u := k / 0.25
+				return [a.lerp(b + Vector2(0, -20), u * u * (3.0 - 2.0 * u)) + Vector2(0, -sin(u * PI) * 20.0), b.x > a.x]
+			if k < 0.8:
+				var u := (k - 0.25) / 0.55 * TAU * 2.0
+				return [b + Vector2(0, -20) + Vector2(sin(u) * 40.0, sin(u * 2.0) * 12.0), cos(u) > 0.0]
+			var u2 := (k - 0.8) / 0.2
+			return [(b + Vector2(0, -20)).lerp(Vector2(b.x + 60, felt_at.position.y - 20), u2 * u2), true]
+		"dash":
+			# a low dash in, a stop at the card, and off the other way with it
+			if k < 0.4:
+				var u := clampf((k - 0.10) / 0.30, 0.0, 1.0)
+				return [a.lerp(b, 1.0 - pow(1.0 - u, 3.0)), b.x > a.x]
+			if k < 0.55:
+				return [b + Vector2(0, -absf(sin((k - 0.4) / 0.15 * PI)) * 6.0), b.x > a.x]
+			var u := (k - 0.55) / 0.45
+			var off := Vector2(felt_at.position.x - 40, b.y + 6)
+			return [b.lerp(off, u * u), false]
+		_:
+			# the swoop: down from the top of the felt onto the card, and up and away
+			var top := Vector2(felt_at.end.x - 60, felt_at.position.y - 10)
+			if k < 0.45:
+				var u := k / 0.45
+				return [top.lerp(b, u * u * (3.0 - 2.0 * u)) + Vector2(0, -sin(u * PI) * 10.0), b.x > top.x]
+			if k < 0.6:
+				return [b + Vector2(0, -2), false]
+			var u := (k - 0.6) / 0.4
+			return [b.lerp(Vector2(felt_at.position.x + 40, felt_at.position.y - 30), u * u), false]
+
+
+func _critter_trail(f: Dictionary) -> void:
+	var k := clampf(float(f["t"]) / float(f["dur"]), 0.0, 1.0)
+	var p: Vector2 = _critter_at(f, k)[0]
+	var cols: Array = SEASON_RUN[str(f["id"])][2]
+	var col := Color(str(cols[rng.randi_range(0, cols.size() - 1)]))
+	match str(f["id"]):
+		"bee":
+			fx.append({"kind": "spark", "p": p + Vector2(rng.randf_range(-3, 3), 2), "v": Vector2(rng.randf_range(-8, 8), rng.randf_range(-12, 4)), "life": 0.6, "col": col})
+		"owl":
+			fx.append({"kind": "leaf", "p": p + Vector2(rng.randf_range(-10, 10), 0), "v": Vector2(rng.randf_range(-6, 6), 18), "life": 1.0, "col": col, "ph": rng.randf() * TAU})
+		_:
+			fx.append({"kind": "leaf", "p": p + Vector2(rng.randf_range(-6, 6), 4), "v": Vector2(rng.randf_range(-14, 14), rng.randf_range(10, 26)), "life": 0.9, "col": col, "ph": rng.randf() * TAU})
+
+
+# The season critters' animated strips (Z's pack, 11 Dec): art/arcade/seasonal/<id>.png, twelve 48 x 48 frames facing right.
+# id: [frames a second, the point a carried card hangs from in each frame (fox jaw, owl talons), or []]
+const SEASON_FRAMES := {
+	"hare": [18, []],
+	"bee": [25, []],
+	"fox": [24, [Vector2(41, 29), Vector2(42, 27), Vector2(43, 26), Vector2(44, 26), Vector2(44, 27), Vector2(44, 28), Vector2(43, 30), Vector2(42, 31), Vector2(41, 31), Vector2(40, 31), Vector2(40, 30), Vector2(40, 30)]],
+	"owl": [16, [Vector2(41, 36), Vector2(41, 37), Vector2(40, 38), Vector2(39, 40), Vector2(38, 40), Vector2(37, 39), Vector2(37, 37), Vector2(37, 35), Vector2(38, 34), Vector2(39, 34), Vector2(40, 34), Vector2(41, 35)]],
+}
+
+
+func _draw_critter(f: Dictionary) -> void:
+	var id := str(f["id"])
+	if not art.has(id):
+		art[id] = _texture("res://art/arcade/patrons/%s.png" % id)
+	if not art.has("run_" + id):
+		art["run_" + id] = _texture("res://art/arcade/critters/%s.png" % id)   # (from the art handoff's batch K)
+	var run_pic: Texture2D = art["run_" + id]
+	if not art.has("strip_" + id):
+		art["strip_" + id] = _texture("res://art/arcade/seasonal/%s.png" % id)
+	var strip: Texture2D = art["strip_" + id]
+	var k := clampf(float(f["t"]) / float(f["dur"]), 0.0, 1.0)
+	var at: Array = _critter_at(f, k)
+	var p: Vector2 = Vector2(at[0]).round()
+	var right: bool = at[1]
+	var cv: CanvasItem = host.canvas
+	var fade := clampf(minf(k, 1.0 - k) * 10.0, 0.0, 1.0)
+	var wob := sin(float(f["t"]) * 18.0) * 0.12 if str(f["path"]) in ["loop", "swoop"] and strip == null else 0.0
+	var sf: Array = SEASON_FRAMES.get(id, [12, []])
+	var frame := int(float(f["t"]) * float(sf[0])) % 12
+	cv.draw_colored_polygon(PackedVector2Array([p + Vector2(-9, 13), p + Vector2(9, 13), p + Vector2(6, 15), p + Vector2(-6, 15)]), Color(0, 0, 0, 0.25 * fade))
+	cv.draw_set_transform(p, wob, Vector2(1.0 if right else -1.0, 1.0))
+	if strip != null:
+		cv.draw_texture_rect_region(strip, Rect2(-24, -24, 48, 48), Rect2(frame * 48, 0, 48, 48), Color(1, 1, 1, fade))
+	elif run_pic != null:
+		cv.draw_texture_rect(run_pic, Rect2(-run_pic.get_width() / 2.0, -run_pic.get_height() / 2.0, run_pic.get_width(), run_pic.get_height()), false, Color(1, 1, 1, fade))
+	elif art[id] != null:
+		cv.draw_texture_rect(art[id], Rect2(-12, -11, 24, 21), false, Color(1, 1, 1, fade))
+	else:
+		_suit(0, Vector2.ZERO, 8.0, Color(1, 1, 1, fade))
+	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# the snatched card, carried off by the Fox or the Owl
+	if id in ["fox", "owl"] and f.has("card") and k > (0.55 if id == "fox" else 0.6):
+		var hold := p + Vector2(-6, 6)
+		var pts: Array = sf[1]
+		if strip != null and not pts.is_empty():
+			var c: Vector2 = Vector2(pts[frame]) - Vector2(24, 24)      # the jaw or the talons, this frame
+			hold = p + Vector2(c.x * (1.0 if right else -1.0) - 6.0, c.y - 1.0)
+		cv.draw_colored_polygon(host.cut_rect(Rect2(hold, Vector2(12, 16)), 2), Color(0.96, 0.93, 0.85, fade))
+		_suit(int(f["card"]), hold + Vector2(6, 8), 3.5, Color(COURT_INK[int(f["card"])], fade))
+
+
+# ---------------------------------------------------------------- After Dark (Z's pack, 12 Dec): farewells, entrances,
+# and little events behind the dealer. Motes: art/arcade/flourish/motes.png, 16 x 16 pairs, one pair per dealer in
+# AF_CAST order, then leaves (12), birds (13) and shards (14).
+const AF_CAST := ["sorrel", "winter_king", "glamourer", "puck", "moth_queen", "piper", "spider", "coin_hag", "changeling", "thorn_queen", "queen", "shadow_queen"]
+const AF_TONES := ["#ffc2df", "#a1e7ff", "#ff8fd0", "#f0a050", "#ffdfa7", "#f0cc60", "#b995e8", "#d8aa3f", "#7fd6b4", "#ff7280", "#f0cc60", "#cb84ff"]
+var af_at := -10.0              # when the last farewell or entrance began
+var af_k := 0
+var af_kind := ""               # "farewell" or "encounter"
+var af_name := ""
+
+
+const AF_EXIT_SECONDS := 2.0
+
+
+func _af_farewell(who: String) -> void:
+	phase = "farewell"
+	af_k = maxi(0, AF_CAST.find(who))
+	af_name = _name().to_upper()
+	af_kind = "farewell"
+	af_at = clock
+	dealer_left = true                   # as in the pack's preview: she turns sad, then fades out in her colour
+	mood = "sad"
+	mood_t = 2.2
+	_sheet_play("sad")
+	host.sfx("gt_af_farewell", 1.0, -2.0)
+
+
+func _af_encounter(k: int) -> void:
+	af_k = k
+	af_kind = "encounter"
+	af_at = clock
+	host.sfx("gt_af_rare", 1.0, -2.0)
+
+
+func _af_busy() -> bool:
+	return phase == "farewell"
+
+
+func _af_mote(k: int, p: Vector2, t: float, size: float = 1.0, a: float = 1.0, ang: float = 0.0) -> void:
+	var tex := _pack_part("motes")
+	if tex == null or a <= 0.01:
+		return
+	var n := k * 2 + posmod(int(t * 7.0), 2)
+	var cv: CanvasItem = host.canvas
+	cv.draw_set_transform(p.round(), ang, Vector2(size, size))
+	cv.draw_texture_rect_region(tex, Rect2(-8, -8, 16, 16), Rect2(16 * (n % 6), 16 * (n / 6), 16, 16), Color(1, 1, 1, clampf(a, 0.0, 1.0)))
+	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _af_spark(p: Vector2, size: float, col: Color, a: float) -> void:
+	if a <= 0.01 or size < 0.5:
+		return
+	var cv: CanvasItem = host.canvas
+	var r := roundf(size)
+	cv.draw_rect(Rect2(p.x - r, p.y, r * 2 + 1, 1), Color(col, a * 0.7))
+	cv.draw_rect(Rect2(p.x, p.y - r, 1, r * 2 + 1), Color(col, a * 0.7))
+	cv.draw_rect(Rect2(p.x, p.y, 1, 1), Color(Color.WHITE, a))
+
+
+func _af_frame(r: Rect2, tone: Color) -> void:
+	var cv: CanvasItem = host.canvas
+	cv.draw_rect(r.grow(2), Color("#080611"))
+	cv.draw_rect(r, tone)
+	cv.draw_rect(r.grow(-1), Color("#1c1630"))
+	cv.draw_rect(r.grow(-3), Color("#3a2a58"))
+	cv.draw_rect(r.grow(-4), Color("#0d0a18"))
+	for corner in [r.position, Vector2(r.end.x - 1, r.position.y), Vector2(r.position.x, r.end.y - 1), r.end - Vector2(1, 1)]:
+		var g: Vector2 = corner + Vector2(4 if corner.x < r.get_center().x else -4, 4 if corner.y < r.get_center().y else -4)
+		cv.draw_colored_polygon(PackedVector2Array([g + Vector2(0, -3), g + Vector2(3, 0), g + Vector2(0, 3), g + Vector2(-3, 0)]), tone)
+
+
+# A dealer beaten: their colour floods the table, their motes scatter their own way, and the name card says so.
+# Draw only while the table owns the farewell. Menus open after it finishes.
+func _draw_af_farewell(felt: Rect2) -> void:
+	var t := clock - af_at
+	if not _af_busy() or af_kind != "farewell" or t >= AF_EXIT_SECONDS:
+		return
+	var cv: CanvasItem = host.canvas
+	var k := af_k
+	var col := Color(str(AF_TONES[k]))
+	var f := clampf((t - 0.32) / 1.06, 0.0, 1.0)
+	var cover := clampf((AF_EXIT_SECONDS - t) / 0.55, 0.0, 1.0)
+	var c := Vector2(felt.get_center().x, felt.position.y + 90)
+	var lt := sin(f * PI) * 0.95
+	cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -97), c + Vector2(140, 0), c + Vector2(0, 97), c + Vector2(-140, 0)]), Color(col, 0.22 * lt))
+	for i in 44:
+		var a := (t - 0.17 - fmod(i * 0.271, 0.57)) / 0.98
+		if a <= 0.0 or a >= 1.0:
+			continue
+		var side := 1.0 if i % 2 else -1.0
+		var p := c + Vector2(sin(i * 22.71) * 66.0, cos(i * 14.67) * 43.0)
+		var ang := a * PI * side
+		var r := sin(a * PI)
+		match k:
+			0: p += Vector2(84 * a + 17 * sin(i + 5 * a), -89 * a)
+			1: p += Vector2(22 * sin(i + 4 * a), 118 * a * a - 35 * a)
+			2: p = c + Vector2.from_angle(i + 4 * a) * Vector2(135, 72) * a
+			3: p += Vector2(side * (40 + 65 * sin(i)) * a, 178 * a * a - 132 * a)
+			4: p = p.lerp(Vector2(c.x, c.y - 56), a) + Vector2(32 * sin(9 * a + i), 18 * cos(7 * a + i)) * r
+			5:
+				p += Vector2(125 * a, 19 * sin(i + 6 * a) - 56 * a)
+				ang = sin(a * 6 + i) * 0.32
+			6: p = p.lerp(Vector2(c.x + side * 184, felt.position.y + 18 + (i * 51) % 176), a)
+			7: p += Vector2(47 * sin(i * 71) * a, 182 * a * a - 86 * a)
+			8: p += Vector2(side * 136 * a, 16 * sin(a * PI * 3 + i))
+			9: p += Vector2(side * 85 * a, 87 * a * a - 103 * a + 9 * sin(13 * a + i))
+			10: p += Vector2(sin(i * 5) * 89 * a, 195 * a * a - 113 * a)
+			11: p = c + Vector2.from_angle(i + 5 * a) * Vector2(120, 80) * (1 - a)
+		if not felt.grow(-2).has_point(p):
+			continue
+		if i % 3:
+			_af_mote(k, p, float(i) if k == 8 else t + i, 0.45 + (0.4 + (i % 3) * 0.12) * r, r * cover, ang)
+		else:
+			_af_spark(p, 3.0 * r, col, r * cover)
+	var tag := af_name + "   /   DEFEATED"
+	if k == 10:
+		tag = "THE GILDED MASK BREAKS"
+	var box := Rect2(c.x - 134, felt.position.y + 226, 268, 36)
+	if cover > 0.05:
+		_af_frame(box, Color(col, cover))
+		host.txt_c(c.x, box.position.y + 12, tag, "label", Color(host.IVORY, cover))
+
+
+# Aurelith takes her seat (k 10), or the Shadow Queen steps out of her (k 11): her name, framed, over the table.
+func _draw_af_encounter(felt: Rect2) -> void:
+	var t := clock - af_at
+	if af_kind != "encounter" or t >= 3.0:
+		return
+	var col := Color(str(AF_TONES[af_k]))
+	var u := clampf((t - 0.05) / 0.72, 0.0, 1.0)
+	var out := 1.0 - clampf((t - 2.4) / 0.6, 0.0, 1.0)
+	var c := Vector2(felt.get_center().x, felt.position.y + 170)
+	var x := roundf(170.0 * u)
+	if x > 5 and out > 0.02:
+		_af_frame(Rect2(c.x - x, c.y, x * 2, 70), Color(col, out))
+		if x >= 160:
+			host.txt_c(c.x, c.y + 14, "AURELITH", "micro", Color(col, out))
+			host.txt_c(c.x, c.y + 30, "THE GILDED QUEEN" if af_k == 10 else "THE SHADOW QUEEN", "strong", Color(host.IVORY, out))
+	for i in 18:
+		var a := fmod(t * 0.54 + i * 0.318, 1.0)
+		_af_spark(Vector2(felt.position.x + 50 + (i * 53) % 360, felt.position.y + 150 - 127 * a), 1.6 * sin(a * PI), col, sin(a * PI) * u * out)
+
+
+# Now and then, behind the dealer: fireflies, drifting leaves, a flock far off, a shooting star (one every 23 s or so).
+func _af_ambient(felt: Rect2) -> void:
+	var i := int(clock / 23.0)
+	var k := posmod(i * 3 + 2, 4)
+	var t := fmod(clock, 23.0) - 11.0 - 4.0 * sin(i * 13.78)
+	if t < 0.0 or t >= 4.0:
+		return
+	var o := felt.position - Vector2(8, 28)
+	var op := clampf(t / 0.44, 0.0, 1.0) * (1.0 - clampf((t - 3.38) / 0.62, 0.0, 1.0))
+	match k:
+		0:
+			for j in 12:
+				var p := o + Vector2(34 + j * 12 + 18 * sin(t * 1.33 + j * 0.73) + 14 * t, 102 + 25 * cos(1.6 * t + j * 2.51))
+				_af_spark(p, 1.55, Color("#f0cc60"), op * (0.32 + 0.64 * (0.5 + 0.5 * sin((t + 0.34 * j) * TAU / 1.55))))
+		1:
+			for j in 14:
+				var u := fmod(j * 0.327 + t * 0.26, 1.0)
+				var p := o + Vector2(87 + (j * 113) % 303 + 55 * u + 16 * sin(8 * u + j), 40 + u * 116)
+				_af_mote(12, p, j * 0.5, 0.56, op * sin(PI * u), t * 1.9 + j)
+		2:
+			for j in 5:
+				var p := o + Vector2(20 + t * 109 - j * 13, 94 - 31 * sin(t * 0.9) + (j % 3) * 6 + 3 * sin(j + t * 4))
+				if p.x >= felt.position.x + 9 and p.x < felt.end.x - 9:
+					_af_mote(13, p, t + j * 0.31, 0.69, op)
+		3:
+			var a := clampf(t / 1.16, 0.0, 1.0)
+			if a < 1.0:
+				var head := o + Vector2(411, 39) + Vector2(-194, 67) * a
+				for q in 14:
+					var tail := head - Vector2(-194, 67).normalized() * q * 2.5
+					_af_spark(tail, 1.5 * (1.0 - q / 14.0), Color("#8fd0ff"), (1.0 - q / 14.0) * sin(a * PI))
+
+
+# Break a card where it lies (shadow cards go up in smoke, gilded ones in gilt, the rest shatter like glass); the
+# rules have already taken it out of the hand. art/arcade/flourish/deck/<finish>_<court>_<rank>.png
+func _break_card(c: Dictionary, center: Vector2) -> void:
+	if bool(c["star"]) or bool(c.get("die", false)) or c.has("opts"):
+		return                           # (no sheet for the trick cards)
+	var finish := "smoke" if bool(c["neg"]) else ("gilt" if bool(c["gilt"]) else "glass")
+	var tex := _texture("res://art/arcade/flourish/deck/%s_%d_%d.png" % [finish, int(c["suit"]), int(c["rank"])])
+	if tex == null:
+		return
+	fx.append({"kind": "break", "tex": tex, "at": center, "t": 0.0, "life": 1.6})
+	host.sfx("gt_af_" + finish, 1.0, -3.0)
+
+
+# Where a card sits now: the middle of card i of your hand or hers.
+func _mine_center(i: int) -> Vector2:
+	return Vector2(_hand_x0(mine.size()) + i * _card_step(mine.size()) + 15, felt_at.position.y + 208 + 21)
+
+
+func _theirs_center(i: int) -> Vector2:
+	var n := theirs.size()
+	return Vector2(_hand_x0(n, _dealer_span()) + i * _card_step(n, _dealer_span()) + 15, felt_at.position.y + 138 + 21)
+
+
+func _coins(from: Vector2, to: Vector2, n: int, amount: int = 0) -> void:
+	for k in n:
+		fx.append({"kind": "coin", "denom": FeltFX.rank_for(ceili(float(amount) / maxi(1, n))), "a": from + Vector2(rng.randf_range(-10, 10), rng.randf_range(-6, 6)), "b": to + Vector2(rng.randf_range(-4, 4), 0),
+			"t": -0.05 * k, "dur": rng.randf_range(0.45, 0.6), "life": 2.0})
+
+
+func _word(at: Vector2, text: String, col: Color) -> void:
+	fx.append({"kind": "word", "p": at, "v": Vector2(0, -22), "life": 1.1, "col": col, "text": text})
+
+
+func _fx_tick(delta: float) -> void:
+	var goal := float(gold_hold) if holding else float(gold)
+	var rate := climb_rate if climb_rate > 0.0 else maxf(10.0, absf(goal - gold_shown) * 5.0)
+	gold_shown = move_toward(gold_shown, goal, rate * delta)
+	# the counter rolling up ticks, each tick a little higher, like a till filling (10 Dec); after a payout it climbs
+	# slower, a tick a coin, and higher the bigger the win; after a loss it slides down on falling ticks
+	tick_gap -= delta
+	if climb_rate > 0.0:
+		var prog := clampf(absf(gold_shown - climb_from) / maxf(1.0, absf(climb_amt)), 0.0, 1.0)
+		if int(gold_shown) != tick_last and tick_gap <= 0.0:
+			if int(gold_shown) > tick_last:
+				tick_gap = 0.05
+				host.sfx("gt_tick", minf(1.0 + climb_span * prog, 2.4), -8.0)
+			else:
+				tick_gap = 0.085
+				host.sfx("gt_drain", 1.0 - 0.3 * prog, -9.0)
+		if gold_shown == goal:
+			climb_rate = 0.0
+	else:
+		if int(gold_shown) > tick_last and tick_gap <= 0.0:
+			tick_gap = 0.045
+			tick_climb += 1
+			host.sfx("gt_tick", minf(1.0 + 0.035 * tick_climb, 1.9), -9.0)
+		if int(gold_shown) == gold:
+			tick_climb = 0
+	tick_last = int(gold_shown)
+	stack_shown = move_toward(stack_shown, float(dealer_stack), maxf(10.0, absf(dealer_stack - stack_shown) * 5.0) * delta)
+	flash = maxf(0.0, flash - delta)
+	cast_t = maxf(0.0, cast_t - delta)
+	said_t = maxf(0.0, said_t - delta)
+	mood_t = maxf(0.0, mood_t - delta)
+	pose_t = maxf(0.0, pose_t - delta)
+	twitch_t = maxf(0.0, twitch_t - delta)
+	_habits(delta)
+	dip_t = maxf(0.0, dip_t - delta)
+	peak_gold = maxi(peak_gold, gold)
+	if phase == "won" and rng.randf() < delta * 14.0:     # gold falls over the win screen
+		_sparks(Vector2(rng.randf_range(felt_at.position.x + 20, felt_at.end.x - 20), felt_at.position.y + rng.randf_range(10, 60)), 3, Color("#f0cc60"), 50.0)
+	for f in fx.duplicate():
+		f["life"] = float(f["life"]) - delta
+		if str(f["kind"]) == "coin":
+			f["t"] = float(f["t"]) + delta
+			if float(f["t"]) >= float(f["dur"]):
+				f["life"] = 0.0
+		elif str(f["kind"]) == "break":
+			f["t"] = float(f["t"]) + delta
+		elif str(f["kind"]) == "critter":
+			f["t"] = float(f["t"]) + delta
+			if rng.randf() < delta * 40.0:
+				_critter_trail(f)
+		else:
+			f["p"] = Vector2(f["p"]) + Vector2(f["v"]) * delta
+			if str(f["kind"]) == "spark":
+				f["v"] = Vector2(f["v"]) * pow(0.12, delta) + Vector2(0, 40) * delta
+		if float(f["life"]) <= 0.0:
+			fx.erase(f)
+
+
+func _draw_fx() -> void:
+	var cv: CanvasItem = host.canvas
+	if flash > 0.0:
+		cv.draw_rect(felt_at, Color(flash_col, minf(0.3, flash)))
+	if said_t > 0.0 and phase in ["bet", "deal", "insure", "turn", "dealer", "result", "dying"]:
+		# the dealer's words: a bubble to the right of their head, its tail pointing back at them
+		var bw := minf(150.0, host.width(said, "label") + 14.0)
+		var bh: float = 12.0 * host.lines(bw - 12.0, said, "label") + 8.0
+		var b := Rect2(felt_at.get_center().x + 46, felt_at.position.y + 56, bw, bh)
+		var fade := clampf(said_t * 3.0, 0.0, 1.0)
+		cv.draw_colored_polygon(host.cut_rect(b.grow(1), 3), Color(0.08, 0.06, 0.14, fade))
+		cv.draw_colored_polygon(host.cut_rect(b, 3), Color(1.0, 0.96, 0.86, fade))
+		cv.draw_colored_polygon(PackedVector2Array([Vector2(b.position.x + 1, b.position.y + 8), Vector2(b.position.x - 8, b.position.y + 14), Vector2(b.position.x + 1, b.position.y + 15)]), Color(1.0, 0.96, 0.86, fade))
+		host.wrap(Vector2(b.position.x + 6, b.position.y + 4), bw - 12.0, said, "label", Color(0.16, 0.11, 0.24, fade), 12.0)
+	if dealer == "queen":
+		_draw_queen_names()
+	var stamp_age := clock - hand_fx_at
+	var stamp_life := 1.8                # (it stays while the count runs, and a moment after)
+	if holding:
+		stamp_life = stamp_age + 1.0
+	elif tally_done_at > hand_fx_at:
+		stamp_life = maxf(1.8, tally_done_at - hand_fx_at + 1.6)
+	if stamp != "" and stamp_age < stamp_life and phase == "result":
+		# the result, stamped under your hand: it lands big and settles
+		var land := clampf(stamp_age / 0.14, 0.0, 1.0)
+		var size := 1.8 - 0.8 * land
+		var fade := clampf((stamp_life - stamp_age) * 3.0, 0.0, 1.0) * land
+		if hand_fx == "win" and tally_sum > 0:
+			# Z's Payout Fire pack: one badge right of your cards, flame by the hand's winnings
+			var right_edge := _hand_x0(mine.size()) + maxi(0, mine.size() - 1) * _card_step(mine.size()) + 30
+			var split_layout := not split_done.is_empty() or not split_wait.is_empty()
+			HandPayout.stamp(host, felt_at, stamp, stamp_col, tally_sum, clock, fade, right_edge, split_layout)
+		else:
+			var sw: float = host.width(stamp, "strong") + 16.0
+			cv.draw_set_transform(Vector2(felt_at.get_center().x, felt_at.position.y + 261), 0.0, Vector2(size, size))
+			cv.draw_colored_polygon(host.cut_rect(Rect2(-sw / 2.0 - 1, -10, sw + 2, 20), 3), Color(stamp_col, fade))
+			cv.draw_colored_polygon(host.cut_rect(Rect2(-sw / 2.0, -9, sw, 18), 3), Color(0.07, 0.05, 0.13, fade))
+			host.txt(Vector2(-sw / 2.0 + 8, -7), stamp, "strong", Color(stamp_col, fade))
+			cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if cast_t > 0.0 and SPELLS.has(cast_id):
+		var k := cast_t / 0.6
+		_motif(cast_id, Vector2(felt_at.get_center().x, felt_at.position.y + 196), 8.0 + 26.0 * (1.0 - k), 0.85 * k)
+	for f in fx:
+		match str(f["kind"]):
+			"break":                     # a card breaking up (Z's After Dark pack): 48 frames of 112 x 112 at 30 a second
+				var n := mini(47, int(float(f["t"]) * 30.0))
+				var at: Vector2 = Vector2(f["at"]).round()
+				cv.draw_texture_rect_region(f["tex"], Rect2(at - Vector2(56, 56), Vector2(112, 112)), Rect2((n % 8) * 112, (n / 8) * 112, 112, 112))
+			"spark":
+				var p: Vector2 = f["p"]
+				var a := clampf(float(f["life"]) * 2.5, 0.0, 1.0)
+				host.dot(p, 1.5, Color(f["col"], a))
+			"leaf":
+				var p: Vector2 = Vector2(f["p"]).round()
+				var a := clampf(float(f["life"]) * 2.0, 0.0, 1.0)
+				var w := 2.0 if sin(clock * 7.0 + float(f["ph"])) > 0.0 else 1.0
+				for d in [Vector2(0, -w), Vector2(w, 0), Vector2(0, w), Vector2(-w, 0)]:
+					cv.draw_rect(Rect2(p + d - Vector2(1, 1), Vector2(2, 2)), Color(f["col"], a))
+			"critter":
+				_draw_critter(f)
+			"coin":
+				if float(f["t"]) < 0.0:
+					continue
+				var k := float(f["t"]) / float(f["dur"])
+				var p: Vector2 = Vector2(f["a"]).lerp(f["b"], k * k * (3.0 - 2.0 * k)) + Vector2(0, -34.0 * sin(k * PI))
+				FeltFX.draw_chip(cv, p, int(f.get("denom", 0)))
+			"word":
+				var a := clampf(float(f["life"]) * 2.0, 0.0, 1.0)
+				var text := str(f["text"])
+				var at: Vector2 = f["p"]
+				host.txt(Vector2(at.x - host.width(text, "strong") / 2.0 + 1, at.y + 1), text, "strong", Color(0.04, 0.03, 0.09, a))
+				host.txt(Vector2(at.x - host.width(text, "strong") / 2.0, at.y), text, "strong", Color(f["col"], a))
+
+
+# How far one of your cards is from its place after a result: a win hops along the hand, a bust shakes then drops,
+# a loss sinks.
+func _hand_shift(i: int) -> Vector2:
+	var t := clock - hand_fx_at
+	match hand_fx:
+		"win":
+			if t < 1.3:
+				return Vector2(0, -roundf(5.0 * maxf(0.0, sin(t * 9.0 - i * 0.8))))
+		"bust":
+			if t < 0.45:
+				return Vector2(rng.randi_range(-2, 2), rng.randi_range(-1, 1))
+			return Vector2(0, 3)
+		"lose":
+			return Vector2(0, roundf(minf(3.0, t * 14.0)))
+	return Vector2.ZERO
+
+
+# Where a card is drawn: on its way from the shoe for a moment after it's dealt, then at its place.
+func _slide(c: Dictionary, to: Vector2) -> Vector2:
+	var age := clock - float(born.get(int(c["id"]), -10.0))
+	if age >= SLIDE:
+		return to
+	var k := clampf(age / SLIDE, 0.0, 1.0)
+	# yours come out of the shoe's mouth; hers from under her hand (she deals from her own cards, not your shoe)
+	var mine_card := false
+	for m in mine:
+		if int(m["id"]) == int(c["id"]):
+			mine_card = true
+	for h in split_wait:
+		for m in h:
+			if int(m["id"]) == int(c["id"]):
+				mine_card = true
+	var from: Vector2 = _shoe_at() + DealRoute.SLOT if mine_card else Vector2(felt_at.get_center().x + 14, felt_at.position.y + 118)
+	return (from - Vector2(15, 21)).lerp(to, 1.0 - (1.0 - k) * (1.0 - k))
+
+
+func update(delta: float) -> void:
+	clock += delta
+	if deck_view:
+		return                           # (the table waits while you look through your deck)
+	if dealer == "queen" or phase == "dying" or not qfx.is_empty():
+		_queen_tick(delta)
+	if dealer == "queen":
+		bar_ghost = stack_shown if bar_ghost < stack_shown else move_toward(bar_ghost, stack_shown, maxf(4.0, float(queen_full) * 0.12) * delta)
+		if queen_phase in [1, 2, 3] and rng.randf() < delta * (0.6 * queen_phase):
+			_sparks(_queen_face() + Vector2(rng.randf_range(-10, 10), rng.randf_range(-8, 12)), 1, Color("#f0cc60"), 20.0)   # bits falling
+	if phase == "title":
+		title_open += delta
+		if _opening_node() == null:
+			_title_sounds()
+	elif opening != null:
+		_opening_close()
+	_fx_tick(delta)
+	if _af_busy():
+		if clock - af_at >= AF_EXIT_SECONDS:
+			af_kind = ""
+			_continue_result()
+		return
+	_tally_tick(delta)
+	_tutor()
+	if phase == "pack" and not pack_burst and clock - pack_at >= PACK_BURST:
+		pack_burst = true
+		var mid := Vector2(felt_at.get_center().x, felt_at.position.y + 128)
+		var tint := Color(str({"charm": "#7fd6b4", "patron": "#f0cc60", "spell": "#b995e8"}[pack_kind.trim_prefix("mega_")]))
+		_sparks(mid, 50, tint, 200.0)
+		_sparks(mid, 30, Color("#fff2c4"), 150.0)
+		flash = 0.25
+		flash_col = Color.WHITE
+	if phase == "dealer":
+		heart_t -= delta                 # a heartbeat under her turn, quicker as her total climbs
+		if heart_t <= 0.0:
+			var t: int = 0 if hidden else total(theirs, _dealer_limit())
+			heart_t = lerpf(0.95, 0.5, clampf((t - 10) / 11.0, 0.0, 1.0))
+			host.sfx("gt_heart", 1.0 + 0.1 * clampf((t - 10) / 11.0, 0.0, 1.0), -7.0)
+	else:
+		heart_t = 0.25
+	for due in sounds_due.duplicate():
+		due[0] = float(due[0]) - delta
+		if float(due[0]) <= 0.0:
+			sounds_due.erase(due)
+			host.sfx(str(due[1]), float(due[2]), float(due[3]))
+	if not dice_wait.is_empty():
+		dice_t += delta                  # the dice tumble, then wait for your pick: nothing else moves
+		if dice_t >= DICE_ROLL and not dice_landed:
+			dice_landed = true
+			host.sfx("gt_dice", 1.0, -2.0)
+		return
+	if queue.is_empty():
+		return
+	queue[0][0] = float(queue[0][0]) - delta
+	if float(queue[0][0]) <= 0.0:
+		var action: String = queue.pop_front()[1]
+		_run(action)
+
+
+func press(id: String) -> void:
+	if _af_busy():
+		return
+	if id.begins_with("look/"):
+		return                       # a card's effects, read on hover; nothing to click
+	if phase == "shop":
+		save_market()  # Recover the last complete transaction if a pack choice is interrupted.
+	if phase == "title":
+		_title_go()
+		return
+	if phase == "decks":
+		if id.begins_with("deck/"):
+			_deck_pick(id.substr(5).to_int())
+		elif id == "deck_go":
+			_deck_go()
+		elif id == "book":
+			phase = "book"
+			host.sfx("gt_pack_shake", 1.2, -8.0)
+		return
+	if phase == "book":
+		if id.begins_with("book_tab/"):
+			book_tab = id.substr(9).to_int()
+			host.sfx("gt_flip", 1.1, -6.0)
+		elif id == "book_close":
+			phase = "decks"
+		return
+	if deck_view:
+		deck_view = false
+		return
+	if id == "deckview":
+		deck_view = true
+		host.sfx("gt_shuffle", 1.2, -8.0)
+		return
+	if id.begins_with("held/") and dice_wait.is_empty():
+		_held_press(id.substr(5).to_int())
+		return
+	if id.begins_with("hand/") and dice_wait.is_empty():
+		_held_on_card(id.substr(5).to_int())
+		return
+	if not dice_wait.is_empty():
+		if id.begins_with("die/") and dice_t >= DICE_ROLL:
+			var k := id.substr(4).to_int()
+			if k >= dice_sel.size():
+				return
+			if dice_wait[0].has("opts"):
+				dice_sel = [false, false, false]         # one number only
+				dice_sel[k] = true
+			else:
+				dice_sel[k] = not bool(dice_sel[k])
+		elif id == "die_ok":
+			_dice_confirm()
+		return
+	if id.begins_with("glam/") and switch_pick:
+		switch_take = id.substr(5).to_int()
+		_cast("swap")
+		switch_take = -1
+		return
+	switch_pick = false
+	if id == "hit": _hit()
+	elif id == "stand": _stand()
+	elif id == "double": _double()
+	elif id == "split": _split()
+	elif id.begins_with("insure/"): _insure(id == "insure/1")
+	elif id == "next": _after_game()
+	elif id.begins_with("bet/"): _bet(id.substr(4).to_int())
+	elif id.begins_with("wager/"):
+		if phase == "bet":
+			wager_on = "" if wager_on == id.substr(6) else id.substr(6)
+			host.sfx("gt_op_gem_on" if wager_on != "" else "gt_op_gem_off", 1.0, -4.0)
+	elif id.begins_with("cast/"):
+		if phase == "shop":
+			sell_what = "" if sell_what == "spell/" + id.substr(5) else "spell/" + id.substr(5)
+		elif phase == "pickdark":
+			_darken("spell/" + id.substr(5))
+		else:
+			_cast(id.substr(5))
+	elif id.begins_with("offer/"): _take_reward(id.substr(6).to_int())
+	elif id.begins_with("pick/"): _pick(id.substr(5).to_int())
+	elif id.begins_with("swap/"): _swap(id.substr(5).to_int())
+	elif id.begins_with("seal/"): _seal(id.substr(5).to_int())
+	elif id.begins_with("buy/"): _buy(id.substr(4).to_int())
+	elif id.begins_with("pack/"): _pack_pick(id.substr(5).to_int())
+	elif id.begins_with("sweep/"):
+		if phase == "sweep":
+			_open_pack(str(PACKS.keys()[clampi(id.substr(6).to_int(), 0, PACKS.size() - 1)]))
+	elif id == "skip":
+		# (a won game's reward can be passed up too: Zachary, 9 Dec, "there is not a skip button")
+		if phase in ["reward", "pack", "swap", "pickspell", "pick", "pickdark"]:
+			if phase == "pack":
+				pack_left = 0
+			_resume()
+	elif id == "reroll": _reroll()
+	elif id == "sell": _sell()
+	elif id == "leave_shop": _leave_shop()
+	elif id.begins_with("seat/"):
+		if phase == "shop":
+			sell_what = "" if sell_what == id else id
+		elif phase == "pickdark" and id.substr(5).to_int() < patrons.size():
+			_darken("patron/" + str(patrons[id.substr(5).to_int()]))
+	elif id == "again": _to_decks()
+	elif id == "keep":
+		if phase == "won":
+			phase = "shop"               # on into free play, by way of the market
+			rerolls = 0
+			_stock()
+			next_dealer = _choose_dealer(round_no + 1)
+			save_market()
+	elif id == "leave": host.hide_game()
+
+
+# Dragging to the trash (10 Dec). scripts/arcade.gd asks draggable() on a press, and calls drop() when a drag ends
+# (a press without moving is still a plain press).
+func draggable(id: String) -> bool:
+	if _af_busy():
+		return false
+	if not dice_wait.is_empty() or phase in ["over", "won", "pick", "pickspell", "pickdark", "swap", "dealer", "deal"]:
+		return false
+	if id.begins_with("seat/"):
+		return id.substr(5).to_int() < patrons.size()
+	if id.begins_with("held/"):
+		return id.substr(5).to_int() < held.size()
+	return id.begins_with("cast/") and spells.has(id.substr(5))
+
+
+func drop(id: String, at: Vector2) -> void:
+	if not draggable(id):
+		return
+	if id.begins_with("seat/") and not trash_at.grow(4).has_point(at):
+		_reorder(id.substr(5).to_int(), at)
+		return
+	if not trash_at.grow(4).has_point(at):
+		return
+	var what := ""
+	if id.begins_with("seat/"):
+		var k := id.substr(5).to_int()
+		what = str(PATRONS[patrons[k]][0])
+		_undark("patron/" + str(patrons[k]))
+		if hag_took == str(patrons[k]):
+			hag_took = ""
+		var gone := str(patrons[k])
+		patrons.remove_at(k)
+		if gone == "pool":
+			_pool_reflects()
+	elif id.begins_with("held/"):
+		var k := id.substr(5).to_int()
+		what = str(CHARMS[str(held[k]["id"])][0])
+		held.remove_at(k)
+		armed = -1
+	else:
+		var sid := id.substr(5)
+		what = str(SPELLS[sid][0])
+		_forget(sid)
+	sell_what = ""
+	message = "You threw away %s." % what
+	host.sfx("gt_trash", 1.0, -2.0)
+	_sparks(trash_at.get_center() + Vector2(0, -6), 10, Color("#b995e8"), 50.0)
+
+
+func _spell_strip(id: String, inner: Rect2, moving: bool, alpha: float) -> void:
+	if not tile_art.has("bar_" + id):
+		tile_art["bar_" + id] = _texture("res://art/arcade/spells/%s.png" % id)
+	var tex = tile_art["bar_" + id]
+	if tex == null:
+		return
+	var w := minf(inner.size.x, 130.0)
+	var to := Rect2(inner.position, Vector2(w, inner.size.y))
+	var frames: int = maxi(1, (tex as Texture2D).get_height() / 19)
+	if not moving or frames == 1:
+		host.canvas.draw_texture_rect_region(tex, to, Rect2(1, 1, w, inner.size.y), Color(1, 1, 1, alpha))
+		return
+	# one loop every 2 seconds (the v2 pack's 24 frames at 12 fps), each frame faded into the next so it glides
+	var pos := fposmod(clock / 2.0, 1.0) * frames
+	var f := int(pos) % frames
+	var g := (f + 1) % frames
+	host.canvas.draw_texture_rect_region(tex, to, Rect2(1, f * 19 + 1, w, inner.size.y), Color(1, 1, 1, alpha))
+	host.canvas.draw_texture_rect_region(tex, to, Rect2(1, g * 19 + 1, w, inner.size.y), Color(1, 1, 1, alpha * (pos - floorf(pos))))
+
+
+# A band of light sweeping across a picture, left to right, once every `every` seconds (the patrons' hover, 10 Dec).
+func _shine(r: Rect2, every: float = 1.8) -> void:
+	var t := fposmod(clock, every) / every
+	var x0 := r.position.x - 12.0 + (r.size.x + 24.0) * t
+	for x in range(int(r.position.x), int(r.end.x)):
+		# the band leans: at the top it's further right than at the bottom
+		var lo := (x0 - float(x)) * 2.0
+		var y0 := clampf(r.position.y + lo, r.position.y, r.end.y)
+		var y1 := clampf(r.position.y + lo + 12.0, r.position.y, r.end.y)
+		if y1 > y0:
+			host.canvas.draw_rect(Rect2(x, y0, 1, y1 - y0), Color(1, 1, 1, 0.22))
+
+
+# What's being carried, drawn under the pointer.
+func _draw_carried() -> void:
+	if not host.dragging:
+		return
+	var m: Vector2 = host.canvas.get_local_mouse_position()
+	if host.drag_id.begins_with("seat/"):
+		var k := str(host.drag_id).substr(5).to_int()
+		if k < patrons.size():
+			_patron_card(k, Rect2(m - Vector2(PATRON_W / 2.0, PATRON_H / 2.0), Vector2(PATRON_W, PATRON_H)), true)
+	elif host.drag_id.begins_with("cast/"):
+		var sid := str(host.drag_id).substr(5)
+		if spells.has(sid):
+			var r := Rect2(m - Vector2(60, 9), Vector2(120, 19))
+			host.canvas.draw_rect(r.grow(2), Color(Color(str(SPELLS[sid][2])), 0.35))
+			host.canvas.draw_rect(r, Color(str(SPELLS[sid][2])))
+			host.canvas.draw_rect(r.grow(-1), host.PANEL)
+			_spell_strip(sid, r.grow(-1), true, 1.0)
+			_motif(sid, Vector2(r.position.x + 9, r.get_center().y), 5.0, 0.95)
+			host.txt(Vector2(r.position.x + 20, r.position.y + 3), str(SPELLS[sid][0]), "label", host.INK)
+
+
+# The sound a button makes as it's pressed: "" where the move plays its own (10 Dec).
+func press_sound(id: String) -> String:
+	if _af_busy():
+		return ""
+	for own in ["look/", "hit", "stand", "double", "split", "insure/1", "bet/", "wager/", "cast/", "buy/", "reroll", "sell", "pick/", "seal/", "seat/"]:
+		if id.begins_with(own):
+			return ""
+	return "gt_press"
+
+
+func click() -> void:
+	if _af_busy():
+		return
+	if deck_view:
+		deck_view = false
+		return
+	if phase == "title":
+		_title_go()
+		return
+	if not dice_wait.is_empty():
+		return
+	if phase == "result":
+		_after_game()
+	elif phase == "dying" and clock - die_at >= DIE_TALK:
+		_queen_beaten()
+
+
+func cancel() -> void:
+	# Leaving a finished round that leads straight to the shop still saves that market.
+	if _af_busy() and not won_last and game_no >= GAMES:
+		af_kind = ""
+		_advance()
+	host.hide_game()
+
+
+func key(code: int) -> void:
+	if _af_busy():
+		return
+	if deck_view:
+		deck_view = false
+		return
+	if not dice_wait.is_empty():
+		if code >= KEY_1 and code <= KEY_3:
+			press("die/%d" % (code - KEY_1))
+		elif code == KEY_ENTER or code == KEY_SPACE:
+			_dice_confirm()
+		return
+	match code:
+		KEY_H: _hit()
+		KEY_S: _stand()
+		KEY_D: _double()
+		KEY_P: _split()
+		KEY_Y: _insure(true)
+		KEY_N: _insure(false)
+		KEY_SPACE, KEY_ENTER:
+			if phase == "title": _title_go()
+			elif phase == "decks": _deck_go()
+			elif phase == "result": _after_game()
+			elif phase == "dying" and clock - die_at >= DIE_TALK: _queen_beaten()
+			elif phase == "over": _to_decks()
+			elif phase == "won": press("keep")
+	if code >= KEY_1 and code <= KEY_5:
+		var i := code - KEY_1
+		match phase:
+			"decks": _deck_pick(i)
+			"bet": _bet(i)
+			"turn":
+				if i < spells.size(): _cast(str(spells[i]))
+			"reward": _take_reward(i)
+			"pick": _pick(i)
+			"pack": _pack_pick(i)
+			"swap": _swap(i)
+			"pickspell": _seal(i)
+			"shop": _buy(i)
+			"sweep": press("sweep/%d" % i)
+
+
+# ---------------------------------------------------------------- drawing
+func draw(area: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	tip = ""
+	var side := 150.0
+	var felt := Rect2(area.position.x + 2, area.position.y + 2, area.size.x - side - 14, area.size.y - 4)
+	felt_at = felt
+	side_at = Rect2(felt.end.x + 12, area.position.y, side, area.size.y)
+	if phase == "title":
+		_draw_title(area)
+		return
+	var look_id := _look_id()
+	if not scenes.has(look_id):
+		scenes[look_id] = _texture("res://art/arcade/gloaming_%s.png" % look_id)
+	var scene: Texture2D = scenes.get(look_id)
+	if not layers.has(look_id):
+		var got := {}
+		for part in ["back", "wings", "dealer", "table", "blink", "happy", "sad", "laugh", "gasp", "arms", "arms_laugh", "arms_cover", "arms_shrug"]:
+			got[part] = _texture("res://art/arcade/gloaming_%s_%s.png" % [look_id, part])
+		layers[look_id] = got if got["back"] != null and got["dealer"] != null and got["table"] != null else {}
+	var parts: Dictionary = layers[look_id]
+	if scene != null and not parts.is_empty():
+		cv.draw_rect(felt.grow(2), Color("#0d0a18"))
+		cv.draw_rect(felt.grow(1), host.EDGE)
+		var stage := _stage_now(look_id)
+		var unmask := _unmask_frame()
+		if unmask >= 0:
+			# Aurelith's unmask: a wave of shadow sweeps the palace and table (frames 20-35 of her clip)
+			if unmask_tex == null:
+				unmask_tex = _texture("res://art/arcade/gloaming_unmask.png")     # (kept: loading it each frame draws white)
+			var ut: Texture2D = unmask_tex
+			if ut != null:
+				cv.draw_texture_rect_region(ut, felt, Rect2((unmask % 4) * 466, (unmask / 4) * 319, 466, 319))
+		elif not stage.is_empty():
+			cv.draw_texture_rect(stage["bg"], felt, false)
+			if stage["amb"] != null:
+				var af := int(clock * 8.0) % 12                  # 12 frames of 466 x 144, 4 across, at 8 a second
+				var kk := felt.size.x / 466.0
+				cv.draw_texture_rect_region(stage["amb"], Rect2(felt.position, Vector2(466, 144) * kk), Rect2((af % 4) * 466, (af / 4) * 144, 466, 144))
+			_af_ambient(felt)
+		else:
+			cv.draw_texture_rect(parts["back"], felt, false)
+		# the figure: a slow breath, a lean as a card is dealt, a shudder when they bust
+		# each dealer's own way of sitting (MOTION), then the pose's own movement
+		var m: Array = MOTION.get(look_id, [1.7, 1.0, 0.0, "", 0.0])
+		var bob := float(m[1])
+		var breath := roundf(bob * sin(clock * float(m[0]))) if bob > 1.0 else (1.0 if sin(clock * float(m[0])) > 0.25 else 0.0)
+		var off := Vector2(roundf(float(m[2]) * sin(clock * float(m[0]) * 0.5)), breath + (2.0 if dip_t > 0.0 else 0.0))
+		if pose_t > 0.0:
+			var into := pose_len - pose_t
+			match pose:
+				"laugh": off.y += 1.0 if fmod(into * 9.0, 1.0) < 0.5 else 0.0      # shaking with it
+				"shrug": off.y -= 2.0 if into < pose_len * 0.6 else 0.0          # shoulders up
+				"cover": off.y += 1.0
+		if clock - house_bust_at < 0.5 or twitch_t > 0.0:
+			off.x = float(rng.randi_range(-2, 2) if twitch_t <= 0.0 else rng.randi_range(-1, 1))
+		# the Queen's moments (and Sorrel coming back after): fading in, flinching, the mask shaking, dying
+		var fade := clampf((clock - enter_at) / enter_len, 0.0, 1.0)
+		if queen_gone:
+			fade = 0.0
+		off.y += roundf(12.0 * (1.0 - fade) * (1.0 - fade))
+		var rk := (clock - recoil_at) / 0.4
+		if dealer == "queen" and rk >= 0.0 and rk < 1.0:
+			off.y -= roundf(4.0 * sin(rk * PI))
+			off.x += float(rng.randi_range(-1, 1))
+		var shk := (clock - shift_at) / SHIFT_SWAP
+		if dealer == "queen" and shk >= 0.0 and shk < 1.0:
+			off.x += float(rng.randi_range(-1, 1)) * roundf(1.0 + 3.0 * shk)
+			off.y += float(rng.randi_range(-1, 1)) * roundf(1.0 + 2.0 * shk)
+		var dk := (clock - die_at) / DIE_SHATTER
+		if phase == "dying" and dk < 1.0:
+			off.x += float(rng.randi_range(-1, 1)) * roundf(1.0 + 4.0 * dk)
+			off.y += float(rng.randi_range(-1, 1)) * roundf(1.0 + 2.0 * dk)
+		var tint := Color(1, 1, 1, fade)
+		if dealer_left:
+			tint.a *= 1.0 - clampf((clock - af_at - 0.32) / 1.06, 0.0, 1.0)
+		_draw_qfx(true)
+		var sheet := _sheet(look_id)
+		if sheet != null:
+			# a pack dealer: the sheet already breathes, blinks and gestures, so only the lean and the shudder move it
+			var kx := felt.size.x / 466.0
+			var so := Vector2(off.x if (clock - house_bust_at < 0.5 or twitch_t > 0.0) else 0.0, (2.0 if dip_t > 0.0 else 0.0) + roundf(12.0 * (1.0 - fade) * (1.0 - fade)))
+			if unmask < 0:
+				_draw_stage_table(felt, stage, parts["table"])
+			var cell := _sheet_cell()
+			var cw := float(_sheet_info().get("cell", [sheet.get_width() / 16, 128])[0])   # 128, or 192 for wings, notes and webs
+			cv.draw_texture_rect_region(sheet, Rect2(felt.position + Vector2(233.0 - cw / 2.0, 21) * kx + so, Vector2(cw, 128) * kx),
+				Rect2(cell.x * cw, cell.y * 128, cw, 128), tint)
+			_draw_qfx(false)
+			_fireflies(felt)
+		else:
+			if parts["wings"] != null and fade > 0.0:
+				var beat := 1.0 + 0.03 * sin(clock * 4.5)        # the wings open and close a little, about the middle
+				var mid_x := felt.get_center().x
+				cv.draw_set_transform(Vector2(mid_x - mid_x * beat + off.x, off.y), 0.0, Vector2(beat, 1.0))
+				cv.draw_texture_rect(parts["wings"], felt, false, tint)
+				cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if fade > 0.0:
+				cv.draw_texture_rect(parts["dealer"], Rect2(felt.position + off, felt.size), false, tint)
+			var look := mood if mood_t > 0.0 else ("blink" if fposmod(clock + round_no * 1.3, 4.3) < 0.13 else "")
+			if pose_t > 0.0 and pose_face != "":
+				look = pose_face
+			if look != "" and parts.get(look) != null and fade > 0.0:
+				var kx := felt.size.x / 466.0                   # (the picture is 466 wide; the face piece sits at 217, 44 in it)
+				cv.draw_texture_rect(parts[look], Rect2(felt.position.x + 217.0 * kx + off.x, felt.position.y + 44 + off.y, 33.0 * kx, 20), false, tint)
+			if dealer == "queen" and look_id == "queen" and queen_phase >= 1:
+				_draw_cracks(felt, off)
+			if look_id == "shadow_queen" and fade > 0.0 and not look in ["blink", "laugh"]:
+				# her eyes burn, one blue and one purple
+				var kx := felt.size.x / 466.0
+				var glow := 0.55 + 0.45 * sin(clock * 5.0)
+				for e in [[-7.0, Color("#8fd0ff")], [5.0, Color("#d070ff")]]:
+					var ep := Vector2(felt.position.x + (233.0 + float(e[0])) * kx + off.x, felt.position.y + 48 + off.y)
+					cv.draw_rect(Rect2(ep - Vector2(2, 1), Vector2(6, 4)), Color(e[1], 0.35 * glow))
+					cv.draw_rect(Rect2(ep, Vector2(2, 2)), Color(Color(e[1]).lightened(0.5), 0.6 + 0.4 * glow))
+			if phase == "dying" and dealer == "queen":
+				_draw_death_cracks(felt, off)
+			_draw_stage_table(felt, {}, parts["table"])
+			var arms = parts.get("arms_" + pose) if pose_t > 0.0 and pose != "" else null
+			if arms == null:
+				arms = parts.get("arms")
+			if arms != null and fade > 0.0:
+				cv.draw_texture_rect(arms, Rect2(felt.position + off, felt.size), false, tint)
+			_draw_qfx(false)
+			_fireflies(felt)
+	elif scene != null:
+		cv.draw_rect(felt.grow(2), Color("#0d0a18"))
+		cv.draw_rect(felt.grow(1), host.EDGE)
+		cv.draw_texture_rect(scene, felt, false)
+		_fireflies(felt)
+	else:
+		host.scope(felt)
+	var mid := felt.get_center().x
+	if phase == "dying":
+		pass
+	elif dealer == "queen":
+		_draw_queen_bar(felt)
+	else:
+		var trick := str(DEALERS[dealer][1])
+		cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 12)), Color(0.04, 0.03, 0.09, 0.72))
+		var who := "DEALER %d   GAME %d OF %d   %s%s" % [round_no, game_no, GAMES, _name().to_upper(), ("   FREE PLAY %d" % fp_depth) if house_broken else ""]
+		host.txt(Vector2(felt.position.x + 8, felt.position.y + 1), who, "micro", host.GOLD if trick != "" else host.SCREEN_TEXT)
+		var stack := "HER GOLD %d" % roundi(stack_shown)
+		host.txt(Vector2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1), stack, "micro", host.GOLD)
+		# her powers as tiles along the top (Zachary, 11 Dec: "patron squares ... without a bunch of text always on
+		# screen"): her own trick first, then the borrowed ones; hover one to read it
+		var powers: Array = []
+		if trick != "":
+			powers.append(dealer)
+		for b in borrowed:
+			powers.append(b)
+		for i in powers.size():
+			var id := str(powers[i])
+			var lent: bool = i > 0 or trick == ""
+			var short := str(TRICK_SHORT.get(id, DEALERS[id][0])).split(" (")[0]
+			_trick_tile(Rect2(felt.position + Vector2(6, 15) + _tile_step(i), Vector2(25, 25)), id,
+				short + ("  (borrowed from %s)" % DEALERS[id][0] if lent else ""), str(DEALERS[id][1]), Color("#e889b8") if lent else host.GOLD)
+	if phase in ["bet", "deal", "insure", "turn", "dealer", "result", "farewell"]:
+		_draw_mountain()  # Bet labels and cards stay in front of the stacks.
+	var dy := felt.position.y + 138
+	var shown_cards: int = theirs.size()
+	var dx := _hand_x0(shown_cards, _dealer_span())
+	var dstep := _card_step(shown_cards, _dealer_span())
+	var h_cards: int = host.hits.size()
+	for i in theirs.size():
+		if i == 0 and hidden and not glam_extra.is_empty():
+			# the Glamourer's two options, both face up, one above the other (in the order they were dealt)
+			var pair: Array = [theirs[0], glam_extra[0]]
+			if int(pair[0]["id"]) > int(pair[1]["id"]):
+				pair.reverse()
+			_draw_card(pair[0], _slide(pair[0], Vector2(dx, dy - 22)), false)
+			_draw_card(pair[1], _slide(pair[1], Vector2(dx, dy)), false)
+			if switch_pick:
+				# Switch: either card can be clicked (the top one only where it shows above the other)
+				var glow := Color("#5ad0d0", 0.6 + 0.4 * sin(clock * 6.0))
+				for q in 2:
+					var cr := Rect2(Vector2(dx, dy - 22 + 22 * q), Vector2(30, 42 if q == 1 else 22))
+					cv.draw_rect(Rect2(Vector2(dx, dy - 22 + 22 * q), Vector2(30, 42)).grow(1), glow, false, 1.0)
+					host.hits.append(["glam/%d" % (0 if pair[q] == theirs[0] else 1), cr, true])
+			continue
+		var turn := (clock - flip_at) / TURN_OVER
+		if i == 1 and turn >= 0.0 and turn < 1.0:
+			# her hidden card turns over: it narrows to its edge, back up, then widens, face up
+			var wide := maxf(0.06, absf(1.0 - 2.0 * turn))
+			cv.draw_set_transform(Vector2(dx + i * dstep + 15.0 * (1.0 - wide), dy - 6.0 * sin(turn * PI)), 0.0, Vector2(wide, 1.0))
+			_draw_card(theirs[i], Vector2.ZERO, turn < 0.5)
+			cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			continue
+		var their_at := _slide(theirs[i], Vector2(dx + i * dstep, dy)) + _pop(theirs[i])
+		if clock - house_bust_at < 0.45:
+			their_at += Vector2(rng.randi_range(-2, 2), rng.randi_range(-1, 1))
+		_draw_card(theirs[i], their_at, _face_down(i))
+		if not _face_down(i) and _card_tip(theirs[i]) != "":
+			host.hits.append(["look/t%d" % i, Rect2(their_at, Vector2(30, 42)), true])
+		if house_bust_at > 0.0 and phase == "result":
+			cv.draw_colored_polygon(host.cut_rect(Rect2(their_at, Vector2(30, 42)), 3), Color(0.88, 0.2, 0.3, 0.28))
+	if not theirs.is_empty():
+		var shown := "?" if hidden else str(total(theirs, _dealer_limit()))
+		var total_x := dx + (shown_cards - 1) * dstep + 34
+		var tag_width: float = host.width(shown, "micro") + 8
+		if total_x + tag_width > _shoe_at().x - 36:
+			total_x = dx - tag_width - 4
+		_tag(Vector2(total_x, dy + 14), shown, host.SCREEN_TEXT)
+	var say := message
+	if phase == "bet":
+		say = "Place your bet. Bankrupt her to win back your name." if dealer == "queen" else "Place your bet. Empty her stack before game %d for a big prize." % GAMES
+	if say != "":
+		var mw: float = host.width(say, "label") + 16
+		cv.draw_rect(Rect2(mid - mw / 2.0, felt.position.y + 187, mw, 17), Color(0.04, 0.03, 0.09, 0.8))
+		host.txt_c(mid, felt.position.y + 188, say, "label", host.IVORY)
+	var py := felt.position.y + 208
+	var px := _hand_x0(mine.size())
+	var pstep := _card_step(mine.size())
+	var lift_i := -1
+	var lift_at := Vector2.ZERO
+	for i in mine.size():
+		var card_at := _slide(mine[i], Vector2(px + i * pstep, py)) + _hand_shift(i) + _pop(mine[i])
+		var turn_k := (clock - float(card_turn.get(int(mine[i]["id"]), -10.0))) / 0.4
+		if turn_k >= 0.0 and turn_k < 1.0:
+			# a charm turns it over: it narrows to its edge, back up, and opens out changed, with a glow
+			var wide := maxf(0.06, absf(cos(turn_k * PI)))
+			cv.draw_colored_polygon(host.cut_rect(Rect2(card_at, Vector2(30, 42)).grow(3), 4), Color("#7fd6b4", 0.5 * (1.0 - turn_k)))
+			cv.draw_set_transform(card_at + Vector2(15.0 * (1.0 - wide), -6.0 * sin(turn_k * PI)), 0.0, Vector2(wide, 1.0))
+			_draw_card(mine[i], Vector2.ZERO, turn_k < 0.5)
+			cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			continue
+		_draw_card(mine[i], card_at, false)
+		if host.hover == "look/m%d" % i or host.hover == "hand/%d" % i:
+			lift_i = i
+			lift_at = card_at
+		if not (armed >= 0 and phase == "turn") and _card_tip(mine[i]) != "":
+			host.hits.append(["look/m%d" % i, Rect2(card_at, Vector2(30, 42)), true])
+		if armed >= 0 and phase == "turn":
+			# a charm is waiting: every card in your hand lights up to be picked
+			var lit_r := Rect2(card_at, Vector2(30, 42))
+			host.hits.append(["hand/%d" % i, lit_r, true])
+			var glow := 0.5 + 0.5 * sin(clock * 6.0)
+			var e: PackedVector2Array = host.cut_rect(lit_r.grow(2), 3)
+			e.append(e[0])
+			cv.draw_polyline(e, Color("#7fd6b4", 0.5 + 0.5 * glow) if host.hover != "hand/%d" % i else Color.WHITE, 1.0 if host.hover != "hand/%d" % i else 2.0)
+		if hand_fx == "bust" or hand_fx == "lose":         # a lost hand goes dim (a bust, red)
+			cv.draw_colored_polygon(host.cut_rect(Rect2(card_at, Vector2(30, 42)), 3), Color(0.88, 0.2, 0.3, 0.28) if hand_fx == "bust" else Color(0.04, 0.03, 0.09, 0.35))
+	if lift_i >= 0 and lift_i < mine.size():
+		# the card under the pointer comes up out of the fan, on top of its neighbours
+		_draw_card(mine[lift_i], lift_at + Vector2(0, -5), false)
+		cv.draw_polyline(_closed(host.cut_rect(Rect2(lift_at + Vector2(0, -5), Vector2(30, 42)).grow(1), 3)), Color("#f0cc60", 0.8), 1.0)
+	if not mine.is_empty():
+		var t := _my_total()
+		_tag(Vector2(px + (mine.size() - 1) * pstep + 34, py + 14), str(t), host.RED if t > _limit() else host.GOLD)
+		var bet := "BET %d%s%s%s" % [stake, "  WARD" if warded else "", "  TITHE" if tithed else "",
+			("  +" + str(WAGERS[wager_on][0]).to_upper()) if wager_paid > 0 else ""]
+		_tag(Vector2(px - 12 - host.width(bet, "micro"), py + 14), bet, host.SCREEN_TEXT)
+	# the other hands of a split, off to the right: those already played, then those waiting their turn (smaller
+	# when there are several, so four hands still fit)
+	var others: Array = []
+	for i in split_done.size():
+		var ct: int = total(split_done[i]["cards"], _limit(split_done[i]["cards"]))
+		others.append([split_done[i]["cards"], ("FIRST HAND %d" % ct) if split_done.size() + split_wait.size() == 1 else str(ct), ct > _limit(split_done[i]["cards"])])
+	for h in split_wait:
+		others.append([h, "NEXT", false])
+	var ox := px + (mine.size() - 1) * pstep + 74
+	_hits_on_top(h_cards)        # (overlapping cards: the one drawn on top answers the pointer)
+	for hit in host.hits.slice(h_cards):
+		var hid := str(hit[0])
+		if hid == str(host.hover) and hid.begins_with("look/"):
+			tip = _card_tip((mine if hid[5] == "m" else theirs)[hid.substr(6).to_int()])
+		elif hid == str(host.hover) and hid.begins_with("hand/") and _card_tip(mine[hid.substr(5).to_int()]) != "":
+			tip = _card_tip(mine[hid.substr(5).to_int()])
+	var sc := 1.0 if others.size() <= 1 else 0.7
+	for o in others:
+		var cards: Array = o[0]
+		if cards == mine:
+			continue
+		for i in cards.size():
+			var at := Vector2(ox + i * 20 * sc, py + (42.0 * (1.0 - sc)))
+			if sc < 1.0:
+				host.canvas.draw_set_transform(at, 0.0, Vector2(sc, sc))
+				_draw_card(cards[i], Vector2.ZERO, false)
+				host.canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			else:
+				_draw_card(cards[i], at + _pop(cards[i]), false)
+		_tag(Vector2(ox, py - 13 + (42.0 * (1.0 - sc))), str(o[1]), host.RED if bool(o[2]) else host.SCREEN_TEXT)
+		ox += maxf((30.0 + 20.0 * (cards.size() - 1)) * sc, host.width(str(o[1]), "micro") + 8.0) + 8.0
+	var by := felt.end.y - 30
+	var bx := felt.position.x + 8
+	if phase == "turn":
+		var can_hit: bool = not doubled and _my_total() <= _limit()
+		# (the keys, H S D P, are in the bar along the top; the buttons leave them off to make room for the patrons)
+		TableButtons.draw(host, clock, "hit", Rect2(bx, by, 40, 20), "Hit", can_hit, can_hit)
+		TableButtons.draw(host, clock, "stand", Rect2(bx + 43, by, 62, 20), "End turn", not can_hit)
+		TableButtons.draw(host, clock, "double", Rect2(bx + 108, by, 54, 20), "Double", false, _can_double())
+		TableButtons.draw(host, clock, "split", Rect2(bx + 165, by, 44, 20), "Split", false, _can_split())
+	elif phase == "insure":
+		TableButtons.draw(host, clock, "insure/1", Rect2(bx, by, 96, 20), "Insure  %d   Y" % _insure_cost(), true)
+		TableButtons.draw(host, clock, "insure/0", Rect2(bx + 100, by, 86, 20), "No thanks  N")
+	elif phase == "result":
+		TableButtons.draw(host, clock, "next", Rect2(bx, by, 100, 20), "Next", true)
+	elif phase == "bet":
+		var bets: Array = _bets()
+		var words := ["Low", "Bet", "High"]
+		for i in 3:
+			var available := gold - _selected_wager_fee()
+			var can := available > 0 and (i == 0 or available >= int(bets[i]))
+			TableButtons.draw(host, clock, "bet/%d" % i, Rect2(bx + i * 68, by, 65, 20), "%s  %d" % [words[i], mini(int(bets[i]), available) if i == 0 else int(bets[i])], i == 1 and can, can)
+		# your wagers, above the bets: click one to put it on (or take it off) for this game
+		for i in wagers.size():
+			var w: String = wagers[i]
+			var wid := "wager/" + w
+			var wr := Rect2(bx + i * 103, by - 24, 100, 20)
+			TableButtons.draw(host, clock, wid, wr, "%s  %d" % [WAGERS[w][0], _wager_cost()], wager_on == w, gold > _wager_cost())
+			if host.hover == wid:
+				tip = "Side bet, %s. %s Pays %d times its cost. Click to turn it %s." % ["ON" if wager_on == w else "off", WAGERS[w][1], _wager_pays(w), "off" if wager_on == w else "on"]
+	var panel := Rect2(felt.end.x + 12, area.position.y, side, area.size.y)
+	side_at = panel
+	_draw_side(panel)
+	match phase:
+		"reward": _draw_choices(felt, "YOU WON THE GAME", "TAKE ONE, OR SKIP", offers, "offer", "Take it", true, false)
+		"pack": _draw_choices(felt, str(PACKS[pack_kind][0]).to_upper(), "KEEP %d" % pack_left, pack_choices, "pack", "Keep it", true, false)
+		"pickdark":
+			_dim(felt, "SHADOW SEAL", "CLICK ONE OF YOUR SPELLS OR PATRONS TO TURN IT DARK")
+			host.txt_c(felt.get_center().x, felt.position.y + 90, "A dark spell or patron takes up no slot.", "label", host.SCREEN_TEXT)
+			host.txt_c(felt.get_center().x, felt.position.y + 106, "That leaves room for one more.", "label", host.SCREEN_TEXT)
+			TableButtons.draw(host, clock, "skip", Rect2(felt.get_center().x - 40, felt.position.y + 214, 80, 20), "Skip")
+		"sweep": _draw_choices(felt, "%s IS OUT OF GOLD!" % _name().to_upper(), "+%d GOLD, AND A FREE PACK. A STRONGER DEALER IS ON THE WAY." % sweep_gold,
+			["pack/charm", "pack/patron", "pack/spell"], "sweep", "Open it", false, false)
+		"swap": _draw_choices(felt, "YOUR SPELL SLOTS ARE FULL", "REPLACE ONE WITH %s, OR KEEP YOURS" % str(SPELLS[swap_new][0]).to_upper(), _spell_list(), "swap", "Replace", true, true)
+		"pickspell": _draw_choices(felt, str(CHARMS[pick_kind][0]).to_upper(), "WHICH SPELL?", _spell_list(), "seal", "Seal it", true, true)
+		"pick": _draw_pick(felt)
+		"shop": _draw_shop(felt)
+		"over", "won": _draw_over(felt)
+		"decks": _draw_decks(felt)
+		"book": _draw_book(felt)
+	if phase in ["bet", "deal", "insure", "turn", "dealer", "result", "farewell"]:
+		_draw_shoe(felt)
+	if not phase in ["over", "won"]:
+		_draw_seats(felt)       # (the run record holds its buttons there; its MVP stands for the patrons)
+	_draw_peek(felt)
+	if not dice_wait.is_empty():
+		_draw_dice(felt)
+	if tip != "":
+		# the tip sits above the BEST line; a long one grows upward on its own plate (over the charm slots if it must),
+		# so it never runs past the bottom (Zachary, 10 Dec: "charm text going past bottom")
+		var tw: float = side - 50
+		var th: float = 12.0 * host.lines(tw, tip, "label")
+		var free_y: float = maxf(panel.end.y - 86, held_y + 46)       # the room under the charm slots
+		var ty: float = maxf(panel.position.y + 4, minf(free_y, panel.end.y - 24 - th))
+		if ty < free_y and str(host.hover).begins_with("held/"):
+			ty = maxf(panel.position.y + 4, held_y - 16 - th)   # (above the charm you're pointing at, not over it)
+		if ty < free_y:
+			host.canvas.draw_colored_polygon(host.cut_rect(Rect2(panel.position.x + 5, ty - 4, tw + 8, th + 6), 3), Color(0.1, 0.07, 0.18, 0.97))
+		host.wrap(Vector2(panel.position.x + 9, ty), tw, tip, "label", host.INK, 12.0)
+	if _af_busy():
+		_draw_af_farewell(felt)
+		return
+	_draw_fx()
+	_draw_af_encounter(felt)
+	if deck_view:
+		_draw_deck_view(felt)
+	_draw_carried()
+
+
+func _spell_list() -> Array:
+	var out: Array = []
+	for id in spells:
+		out.append("spell/" + str(id))
+	return out
+
+
+# The dice of a die card: they tumble, then you click one or both and confirm.
+func _draw_dice(felt: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	var c: Dictionary = dice_wait[0]
+	if c.has("opts"):
+		_draw_numbers(felt, c)
+		return
+	var rolling: bool = dice_t < DICE_ROLL
+	var r := Rect2(felt.get_center().x - 110, felt.position.y + 54, 220, 128)
+	cv.draw_rect(felt, Color(0.04, 0.03, 0.09, 0.45))
+	host.panel(r)
+	host.txt_c(r.get_center().x, r.position.y + 7, "DIE CARD", "micro", host.OCHRE)
+	host.txt_c(r.get_center().x, r.position.y + 18, "The dice tumble..." if rolling else "Pick one die, or both.", "label", host.INK)
+	var picked := 0
+	for i in 2:
+		var d := Rect2(r.position.x + 58 + i * 64, r.position.y + 38, 40, 40)
+		var face: int = 1 + (int(dice_t * 18.0) + i * 3) % 6 if rolling else int(c["d%d" % (i + 1)])
+		var on: bool = not rolling and bool(dice_sel[i])
+		if on:
+			picked += face
+		var lift := Vector2(0, -3.0 * absf(sin(dice_t * 20.0 + i))) if rolling else Vector2.ZERO
+		var body := Rect2(d.position + lift, d.size)
+		cv.draw_colored_polygon(host.cut_rect(Rect2(d.position + Vector2(2, 3), d.size), 5), Color(0, 0, 0, 0.4))
+		cv.draw_colored_polygon(host.cut_rect(body.grow(2), 6), host.GOLD if on else host.EDGE)
+		cv.draw_colored_polygon(host.cut_rect(body, 5), Color("#f2efe7"))
+		cv.draw_rect(Rect2(body.position.x + 4, body.end.y - 5, body.size.x - 8, 2), Color("#cbc7ba"))
+		for spot in {1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8]}[face]:
+			cv.draw_rect(Rect2(body.position.x + 6 + (int(spot) % 3) * 11, body.position.y + 6 + int(int(spot) / 3.0) * 11, 6, 6), Color("#2a1c47"))
+		if not rolling:
+			host.hits.append(["die/%d" % i, d, true])
+			host.txt_c(d.get_center().x, d.end.y + 3, "%d" % (i + 1), "micro", host.MUTED)
+	if picked > 0:
+		c["pick"] = picked               # (shown in your total while you choose; confirmed below)
+		host.txt_c(r.get_center().x, r.end.y - 40, "COUNTS AS %d   YOUR TOTAL %d" % [picked, _my_total()], "micro", host.GOLD)
+	else:
+		c.erase("pick")
+	TableButtons.draw(host, clock, "die_ok", Rect2(r.get_center().x - 45, r.end.y - 26, 90, 20), "Confirm", true, picked > 0)
+
+
+# Even Steven or Odd Todd: its three numbers; click one and confirm.
+func _draw_numbers(felt: Rect2, c: Dictionary) -> void:
+	var cv: CanvasItem = host.canvas
+	var nums: Array = c["opts"]
+	var r := Rect2(felt.get_center().x - 110, felt.position.y + 54, 220, 128)
+	cv.draw_rect(felt, Color(0.04, 0.03, 0.09, 0.45))
+	host.panel(r)
+	host.txt_c(r.get_center().x, r.position.y + 7, "EVEN STEVEN" if int(nums[0]) == 2 else "ODD TODD", "micro", host.OCHRE)
+	host.txt_c(r.get_center().x, r.position.y + 18, "What does it count as?", "label", host.INK)
+	var picked := 0
+	for i in nums.size():
+		var d := Rect2(r.position.x + 38 + i * 52, r.position.y + 38, 40, 40)
+		var on: bool = bool(dice_sel[i])
+		if on:
+			picked = int(nums[i])
+		cv.draw_colored_polygon(host.cut_rect(Rect2(d.position + Vector2(2, 3), d.size), 5), Color(0, 0, 0, 0.4))
+		cv.draw_colored_polygon(host.cut_rect(d.grow(2), 6), host.GOLD if on else (host.COPPER_LIT if host.hover == "die/%d" % i else host.EDGE))
+		cv.draw_colored_polygon(host.cut_rect(d, 5), Color("#f2efe7"))
+		host.txt_c(d.get_center().x, d.position.y + 10, ("-" if bool(c["neg"]) else "") + str(int(nums[i])), "strong", Color("#2a1c47"))
+		host.hits.append(["die/%d" % i, d, true])
+		host.txt_c(d.get_center().x, d.end.y + 3, "%d" % (i + 1), "micro", host.MUTED)
+	if picked != 0:
+		c["pick"] = picked               # (shown in your total while you choose; confirmed below)
+		host.txt_c(r.get_center().x, r.end.y - 40, "YOUR TOTAL %d" % _my_total(), "micro", host.GOLD)
+	else:
+		c.erase("pick")
+	TableButtons.draw(host, clock, "die_ok", Rect2(r.get_center().x - 45, r.end.y - 26, 90, 20), "Confirm", true, picked != 0)
+
+
+func _tag(at: Vector2, s: String, col: Color) -> void:
+	var w: float = host.width(s, "micro") + 8
+	host.canvas.draw_rect(Rect2(at.x, at.y, w, 13), Color(0.04, 0.03, 0.09, 0.78))
+	host.txt(Vector2(at.x + 4, at.y), s, "micro", col)
+
+
+func _fireflies(felt: Rect2) -> void:
+	for k in 9:
+		var t := clock * (0.25 + 0.04 * k) + k * 1.7
+		var p := Vector2(felt.position.x + 30 + fposmod(k * 53.0 + sin(t) * 26.0, felt.size.x - 60), felt.position.y + 34 + fposmod(k * 23.0 + cos(t * 1.3) * 14.0, 84.0))
+		host.dot(p, 1.5, Color(0.75, 1.0, 0.72, 0.35 + 0.65 * absf(sin(t * 2.1))))
+
+
+func _draw_card(c: Dictionary, at: Vector2, face_down: bool = false) -> void:
+	_draw_card_face(c, at, face_down)
+	if not face_down:
+		_card_marks(c, at)
+
+
+# The marks of the newer card effects (10 Dec): a four-leaf clover, a silver edge, a flower that grows.
+func _closed(pts: PackedVector2Array) -> PackedVector2Array:
+	pts.append(pts[0])
+	return pts
+
+
+# What a card's effects do, for the hover tip (Zachary, 12 Dec: "mouse over cards with effects to tell you what the
+# effect does"). "" for a plain card.
+func _card_tip(c: Dictionary) -> String:
+	var bits: Array = []
+	if bool(c.get("name", false)):
+		bits.append("Your name: a wild card. Win with it in your hand for x3.")
+	elif bool(c["star"]):
+		bits.append("Wild: counts as whatever makes your best hand.")
+	if bool(c.get("die", false)):
+		bits.append("Die card: rolls two dice when dealt; you pick one or both." + (" Counts %d." % int(c["pick"]) if c.has("pick") else ""))
+	if c.has("opts"):
+		bits.append("Counts as %s: you pick when it's dealt." % " or ".join(PackedStringArray(Array(c["opts"]).map(func(v): return str(v)))) + (" Counts %d." % int(c["pick"]) if c.has("pick") else ""))
+	if bool(c["neg"]):
+		bits.append("Shadow: counts minus its value.")
+	if bool(c["gilt"]):
+		bits.append("Gilded: pays 2 gold in a winning hand.")
+	if bool(c.get("clover", false)):
+		bits.append("Lucky: in a winning hand, 1 in 4 for +6 gold; in a losing one, 1 in 10 to make it a push.")
+	if bool(c.get("silver", false)):
+		bits.append("Silver: lose with it in your hand and half your bet comes back.")
+	var bloom := int(c.get("bloom", 0))
+	if bloom > 0:
+		bits.append("Bloom: +%d gold in a winning hand, growing by 1 each time." % bloom)
+	if bits.is_empty():
+		return ""
+	var title := "Wild card" if bool(c["star"]) and not bool(c.get("name", false)) else ("Your name" if bool(c.get("name", false)) else _card_name(c))
+	return title + ": " + " ".join(PackedStringArray(bits))
+
+
+func _card_marks(c: Dictionary, at: Vector2) -> void:
+	var cv: CanvasItem = host.canvas
+	if bool(c.get("silver", false)):
+		var edge: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
+		edge.append(edge[0])
+		cv.draw_polyline(edge, Color("#c8d4e8"), 1.0)
+		cv.draw_colored_polygon(PackedVector2Array([at + Vector2(25, 3), at + Vector2(27, 5), at + Vector2(25, 7), at + Vector2(23, 5)]), Color("#e8f0ff"))
+	if bool(c.get("clover", false)):
+		var q := at + Vector2(6, 35)
+		for d in [Vector2(0, -2), Vector2(2, 0), Vector2(0, 2), Vector2(-2, 0)]:
+			cv.draw_colored_polygon(PackedVector2Array([q + d + Vector2(0, -1.5), q + d + Vector2(1.5, 0), q + d + Vector2(0, 1.5), q + d + Vector2(-1.5, 0)]), Color("#3faa4a"))
+		cv.draw_rect(Rect2(q - Vector2(0.5, 0.5), Vector2(1, 1)), Color("#c0ffb8"))
+	var bloom := int(c.get("bloom", 0))
+	if bloom > 0:
+		var f := at + Vector2(24, 35)
+		for d in [Vector2(0, -2), Vector2(2, 0), Vector2(0, 2), Vector2(-2, 0)]:
+			cv.draw_rect(Rect2(f + d - Vector2(1, 1), Vector2(2, 2)), Color("#ff8ac8"))
+		cv.draw_rect(Rect2(f - Vector2(1, 1), Vector2(2, 2)), Color("#ffe08a"))
+		host.txt(at + Vector2(14, 31), "+%d" % bloom, "micro", Color("#d0408a"))
+
+
+func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false) -> void:
+	var cv: CanvasItem = host.canvas
+	var r := Rect2(at, Vector2(30, 42))
+	cv.draw_colored_polygon(host.cut_rect(Rect2(at + Vector2(1, 2), r.size), 3), Color(0, 0, 0, 0.35))
+	cv.draw_colored_polygon(host.cut_rect(r.grow(1), 3), Color("#150f24"))
+	if not sheet_tried:
+		sheet_tried = true
+		sheet = _texture("res://art/arcade/cards.png")
+	if face_down and sheet != null:
+		cv.draw_texture_rect_region(sheet, r, Rect2(0, 8 * 42, 30, 42))
+		return
+	if face_down:
+		cv.draw_colored_polygon(host.cut_rect(r, 3), Color("#4a2f7a"))
+		cv.draw_rect(Rect2(at + Vector2(4, 4), Vector2(22, 34)), Color("#8f6fd0"), false, 1.0)
+		_suit(1, r.get_center(), 8.0, Color("#f0cc60"))
+		return
+	var neg: bool = bool(c["neg"])
+	var star: bool = bool(c["star"])
+	# an ordinary card comes whole from the sheet (rows: the four courts, then the four again as shadow cards);
+	# a die card, an Even Steven and an Odd Todd get the sheet's blank card and their words drawn on it
+	var special: bool = star or bool(c.get("die", false)) or c.has("opts")
+	if sheet != null and not special:
+		cv.draw_texture_rect_region(sheet, r, Rect2((int(c["rank"]) - 1) * 30, (int(c["suit"]) + (4 if neg else 0)) * 42, 30, 42))
+		if bool(c["gilt"]):
+			cv.draw_texture_rect_region(sheet, r, Rect2(3 * 30, 8 * 42, 30, 42))
+		return
+	var face := Color("#f2efe7")
+	if star:
+		face = Color("#f7ecc9")
+	elif neg:
+		face = Color("#2a2238")
+	if sheet != null and not star:
+		cv.draw_texture_rect_region(sheet, r, Rect2((2 if neg else 1) * 30, 8 * 42, 30, 42))
+	else:
+		cv.draw_colored_polygon(host.cut_rect(r, 3), face)
+	if bool(c["gilt"]) or star:
+		var edge: PackedVector2Array = host.cut_rect(r.grow(-1), 3)
+		edge.append(edge[0])
+		cv.draw_polyline(edge, Color("#d8aa3f"), 1.0)
+	if star:
+		_suit(1, r.get_center() + Vector2(0, 4), 9.0, Color("#d8aa3f"))
+		host.txt(at + Vector2(4, 2), "NAME" if bool(c.get("name", false)) else "WILD", "micro", Color("#7a3fa0") if bool(c.get("name", false)) else Color("#a45736"))
+		return
+	var col := Color(str(COURT_INK[int(c["suit"])]))
+	if neg:
+		col = col.lightened(0.45)
+	if bool(c.get("die", false)):
+		host.txt(at + Vector2(4, 1), "DIE", "micro", col)
+		if c.has("pick"):
+			host.txt_c(r.get_center().x, at.y + 14, ("-" if neg else "") + str(int(c["pick"])), "strong", col)
+		else:
+			host.txt_c(r.get_center().x, at.y + 15, "?" if not c.has("d1") else "%d  %d" % [int(c["d1"]), int(c["d2"])], "label", col)
+		return
+	if c.has("opts"):
+		var nums: Array = c["opts"]
+		host.txt(at + Vector2(4, 1), "EVEN" if int(nums[0]) == 2 else "ODD", "micro", col)
+		if c.has("pick"):
+			host.txt_c(r.get_center().x, at.y + 14, ("-" if neg else "") + str(int(c["pick"])), "strong", col)
+		else:
+			host.txt_c(r.get_center().x, at.y + 15, ("-" if neg else "") + "%d %d %d" % [int(nums[0]), int(nums[1]), int(nums[2])], "label", col)
+		return
+	host.txt(at + Vector2(3, 1), ("-" if neg else "") + str(RANKS[int(c["rank"])]), "strong", col)
+	_suit(int(c["suit"]), r.get_center() + Vector2(2, 7), 6.0, col)
+
+
+# The four courts, all straight lines: a Spring leaf, a Summer sun, an Autumn leaf, a Winter crystal.
+func _suit(s: int, c: Vector2, k: float, col: Color) -> void:
+	var cv: CanvasItem = host.canvas
+	match s:
+		0: cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(k * 0.75, 0), c + Vector2(0, k), c + Vector2(-k * 0.75, 0)]), col)
+		1:
+			var q := k * 0.3
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(q, -q), c + Vector2(k, 0), c + Vector2(q, q),
+				c + Vector2(0, k), c + Vector2(-q, q), c + Vector2(-k, 0), c + Vector2(-q, -q)]), col)
+		2: cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(k, k * 0.8), c + Vector2(-k, k * 0.8)]), col)
+		_:
+			var h := k * 0.5
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(-h, -k), c + Vector2(h, -k), c + Vector2(k, 0), c + Vector2(h, k),
+				c + Vector2(-h, k), c + Vector2(-k, 0)]), col)
+
+
+# Each spell's own motif, in its colour: an abstract mark for what it does. c: its middle; k: half its size.
+func _motif(id: String, c: Vector2, k: float, a: float) -> void:
+	var cv: CanvasItem = host.canvas
+	var col := Color(str(SPELLS[id][2]))
+	col.a = a
+	var dim := Color(col, a * 0.45)
+	match id:
+		"flip":                 # one shape, two halves: light and dark
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(-k, 0), c + Vector2(0, k)]), col)
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(k, 0), c + Vector2(0, k)]), dim)
+		"redraw":               # two chevrons, turning back
+			for s in [-1.0, 1.0]:
+				cv.draw_polyline(PackedVector2Array([c + Vector2(s * k, -k * 0.7), c + Vector2(s * k * 0.2, 0), c + Vector2(s * k, k * 0.7)]), col, 2.0)
+		"peek":                 # an eye
+			cv.draw_polyline(PackedVector2Array([c + Vector2(-k, 0), c + Vector2(0, -k * 0.6), c + Vector2(k, 0), c + Vector2(0, k * 0.6), c + Vector2(-k, 0)]), col, 1.0)
+			cv.draw_rect(Rect2(c - Vector2(k * 0.25, k * 0.25), Vector2(k * 0.5, k * 0.5)), col)
+		"echo":                 # ripples
+			for j in 3:
+				var q := k * (0.4 + 0.3 * j)
+				cv.draw_polyline(PackedVector2Array([c + Vector2(-q, 0), c + Vector2(0, -q), c + Vector2(q, 0), c + Vector2(0, q), c + Vector2(-q, 0)]), Color(col, a * (1.0 - 0.3 * j)), 1.0)
+		"nudge":                # a push
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(-k, -k * 0.3), c + Vector2(0, -k * 0.3), c + Vector2(0, -k * 0.8), c + Vector2(k, 0),
+				c + Vector2(0, k * 0.8), c + Vector2(0, k * 0.3), c + Vector2(-k, k * 0.3)]), col)
+		"ward":                 # a shield
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(-k * 0.8, -k * 0.8), c + Vector2(k * 0.8, -k * 0.8), c + Vector2(k * 0.8, k * 0.1), c + Vector2(0, k), c + Vector2(-k * 0.8, k * 0.1)]), dim)
+			cv.draw_polyline(PackedVector2Array([c + Vector2(-k * 0.8, -k * 0.8), c + Vector2(k * 0.8, -k * 0.8), c + Vector2(k * 0.8, k * 0.1), c + Vector2(0, k), c + Vector2(-k * 0.8, k * 0.1), c + Vector2(-k * 0.8, -k * 0.8)]), col, 1.0)
+		"trim":                 # a cut
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(-k, k * 0.7), c + Vector2(k * 0.7, -k), c + Vector2(k, -k * 0.7), c + Vector2(-k * 0.7, k)]), col)
+		"tithe":                # a stack of coins
+			for j in 3:
+				cv.draw_rect(Rect2(c.x - k * 0.7, c.y + k * 0.5 - j * k * 0.55, k * 1.4, k * 0.4), Color(col, a * (0.6 + 0.2 * j)))
+		"swap":                 # two arrows passing each other
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(-k, -k * 0.35), c + Vector2(k * 0.4, -k * 0.35), c + Vector2(k * 0.4, -k * 0.75), c + Vector2(k, -k * 0.2), c + Vector2(k * 0.4, k * 0.35), c + Vector2(k * 0.4, -k * 0.05), c + Vector2(-k, -k * 0.05)]), col)
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(k, k * 0.35), c + Vector2(-k * 0.4, k * 0.35), c + Vector2(-k * 0.4, k * 0.75), c + Vector2(-k, k * 0.2), c + Vector2(-k * 0.4, -k * 0.35 + k * 0.4), c + Vector2(-k * 0.4, k * 0.05), c + Vector2(k, k * 0.05)]), dim)
+		"hush":                 # a crescent moon, all angles
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(-k * 0.2, -k), c + Vector2(k * 0.5, -k * 0.6), c + Vector2(k * 0.7, 0), c + Vector2(k * 0.5, k * 0.6),
+				c + Vector2(-k * 0.2, k), c + Vector2(k * 0.15, k * 0.4), c + Vector2(k * 0.25, 0), c + Vector2(k * 0.15, -k * 0.4)]), col)
+		"goldleaf":             # a leaf of gold, its vein lit
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(k * 0.6, -k * 0.2), c + Vector2(0, k), c + Vector2(-k * 0.6, -k * 0.2)]), col)
+			cv.draw_line(c + Vector2(0, -k * 0.8), c + Vector2(0, k * 0.8), Color(1, 1, 1, a * 0.8), 1.0)
+		_:                      # glimpse: a beam of light
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(-k, 0), c + Vector2(k, -k * 0.8), c + Vector2(k, k * 0.8)]), dim)
+			cv.draw_rect(Rect2(c.x - k, c.y - 1, k * 0.5, 2), col)
+
+
+# Your patrons on the rail, bottom right: five joker-sized cards with their picture and name. A bargain has a red
+# edge. In the market, click one to pick it for selling.
+# Patrons can be dragged along the rail to change their order (Zachary, 10 Dec; the Echo Bell copies whoever sits to
+# its right, so order matters). Where a carried patron would land: the seat nearest the pointer.
+var seat_xs: Array = []         # the left edge of every patron's seat, as last drawn
+var seat_row := Rect2()
+
+
+func _seat_target(at: Vector2) -> int:
+	if seat_xs.is_empty() or not seat_row.grow(24).has_point(at):
+		return -1
+	var best := 0
+	for k in seat_xs.size():
+		if absf(at.x - (float(seat_xs[k]) + PATRON_W / 2.0)) < absf(at.x - (float(seat_xs[best]) + PATRON_W / 2.0)):
+			best = k
+	return best
+
+
+func _reorder(from: int, at: Vector2) -> void:
+	var to := _seat_target(at)
+	if from < 0 or from >= patrons.size() or to < 0 or to == from:
+		return
+	var p: String = patrons[from]
+	patrons.remove_at(from)
+	patrons.insert(mini(to, patrons.size()), p)
+	sell_what = ""
+	seat_pop[p] = clock
+	host.sfx("gt_flip", 1.1, -4.0)
+
+
+func _draw_seats(felt: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	var shown: int = patrons.size() + maxi(0, seats - _seats_used())     # every patron, then the empty seats
+	# 10 Dec (Zachary: "the paterons can be a tiny bit bigger so make room for future artwork"): 40 x 54 cards with a
+	# 36 x 31 picture window. Past five they overlap a little, like a fanned hand, to stay clear of the buttons.
+	var step := minf(PATRON_W + 3.0, (felt.end.x - 7 - (felt.position.x + 228) - PATRON_W) / maxf(1.0, shown - 1.0))
+	var x0 := felt.end.x - 7 - PATRON_W - step * (shown - 1)
+	var y := felt.end.y - PATRON_H - 6
+	var top := -1
+	seat_xs.clear()
+	for i in patrons.size():
+		seat_xs.append(roundf(x0 + i * step))
+	seat_row = Rect2(x0, y, step * maxf(0.0, shown - 1.0) + PATRON_W, PATRON_H)
+	var h0: int = host.hits.size()
+	for i in shown:
+		var r := Rect2(roundf(x0 + i * step), y, PATRON_W, PATRON_H)
+		if i >= patrons.size():
+			cv.draw_colored_polygon(host.cut_rect(r, 4), Color(0.04, 0.03, 0.09, 0.5))
+			cv.draw_rect(Rect2(r.position.x + 4, r.position.y + 4, r.size.x - 8, r.size.y - 8), Color(1, 1, 1, 0.06), false, 1.0)
+			continue
+		var seat_id := "seat/%d" % i
+		host.hits.append([seat_id, r, true])
+		if host.hover == seat_id or (host.dragging and host.drag_id == seat_id):
+			top = i                    # the hovered (or carried) one is drawn last, on top
+			continue
+		_patron_card(i, r)
+	_hits_on_top(h0)
+	if top >= 0:
+		var r := Rect2(roundf(x0 + top * step), y, PATRON_W, PATRON_H)
+		if host.dragging and host.drag_id == "seat/%d" % top:
+			cv.draw_colored_polygon(host.cut_rect(r, 4), Color(0.04, 0.03, 0.09, 0.5))      # its empty place
+			var to := _seat_target(cv.get_local_mouse_position())
+			if to >= 0 and to != top:                           # where it would go: a gold bar at that seat
+				var tx: float = float(seat_xs[to]) + (PATRON_W + 1.0 if to > top else -2.0)
+				cv.draw_rect(Rect2(tx, y - 2, 2, PATRON_H + 4), Color("#f0cc60", 0.6 + 0.4 * sin(clock * 8.0)))
+		else:
+			_patron_card(top, r)
+
+
+const PATRON_W := 40.0
+const PATRON_H := 54.0
+
+
+# One patron's card. Hovered, it pops: lifted, a touch bigger, a gold glow, its picture bobbing (10 Dec, Zachary: "we
+# should animate the paterons or spells when you mouse over them. just make them pop out a bit more").
+func _patron_card(i: int, r: Rect2, carried: bool = false) -> void:
+	var cv: CanvasItem = host.canvas
+	var id: String = patrons[i]
+	var seat_id := "seat/%d" % i
+	var hot: bool = carried or host.hover == seat_id
+	if hot:
+		r = Rect2(r.position + Vector2(-2, -6), r.size + Vector2(4, 4))
+	# called out in the count (Zachary, 10 Dec: "the patrons should move a little or do something when they activate"):
+	# it jumps, swells and wiggles side to side, Balatro-style, with a gold glow, then settles
+	var since := clock - maxf(float(seat_pop.get(id, -10.0)), float(seat_pop_i.get(i, -10.0)))
+	var called := maxf(0.0, 1.0 - since / 0.5)
+	var tilt := 0.0
+	if called > 0.0:
+		var k := 1.0 - called
+		r.position.y -= roundf(10.0 * sin(minf(1.0, k * 2.2) * PI) * (1.0 if k < 0.45 else 0.5))
+		var swell := 1.0 + 0.14 * called * called
+		r = Rect2(r.get_center() - r.size * swell / 2.0, r.size * swell)
+		tilt = 0.12 * sin(k * TAU * 2.0) * called                         # the wiggle
+		cv.draw_set_transform(r.get_center(), tilt, Vector2.ONE)
+		r.position -= r.get_center()
+		cv.draw_colored_polygon(host.cut_rect(r.grow(3), 6), Color("#f0cc60", 0.6 * called))
+	var bargain: bool = bool(PATRONS[id][3])
+	var lit: bool = hot or sell_what == seat_id
+	var edge: Color = host.RED if bargain else host.GOLD
+	cv.draw_colored_polygon(host.cut_rect(Rect2(r.position + Vector2(1, 3 if hot else 2), r.size), 4), Color(0, 0, 0, 0.5 if hot else 0.4))
+	if hot:
+		var glow := 0.35 + 0.15 * sin(clock * 6.0)
+		cv.draw_colored_polygon(host.cut_rect(r.grow(2), 5), Color(edge, glow))
+	cv.draw_colored_polygon(host.cut_rect(r, 4), edge)
+	cv.draw_colored_polygon(host.cut_rect(r.grow(-1), 3), host.PANEL_HOVER if lit else (Color("#0d0a18") if dark.has("patron/" + id) else host.PANEL))
+	var pic := Rect2(r.position.x + (r.size.x - 36) / 2.0, r.position.y + 2, 36, 31)
+	cv.draw_rect(pic, Color("#17122a"))
+	if not art.has(id):
+		art[id] = _texture("res://art/arcade/patrons/%s.png" % id)
+	var bob := (roundf(sin(clock * 5.0)) if hot else 0.0)
+	if art[id] != null:
+		cv.draw_texture_rect(art[id], Rect2(roundf(pic.position.x + 3), roundf(pic.position.y + 2 + bob), 30, 26), false)
+		if dark.has("patron/" + id):
+			FX.marked(cv, "patron", Rect2(roundf(pic.position.x + 3), roundf(pic.position.y + 2 + bob), 30, 26), "", true, clock, i * 8)
+	else:
+		_suit(PATRONS.keys().find(id) % 4, pic.get_center() + Vector2(0, bob), 9.0, Color(edge, 0.85))
+	if hot:
+		_shine(pic)                    # light runs across the picture while it's hovered
+	cv.draw_rect(pic, Color(edge, 0.5), false, 1.0)
+	cv.draw_rect(Rect2(r.position.x + 2, pic.end.y + 1, r.size.x - 4, 1), edge)
+	host.txt_c(r.get_center().x, pic.end.y + 3, _plate(id), "micro", edge)
+	if hot and fposmod(clock, 0.6) < 0.05 and rng.randf() < 0.5:
+		_sparks(Vector2(rng.randf_range(r.position.x, r.end.x), r.position.y + 4), 1, edge, 25.0)
+	if id == hag_took:
+		cv.draw_colored_polygon(host.cut_rect(r, 4), Color(0.04, 0.03, 0.09, 0.75))
+		host.txt_c(r.get_center().x, r.position.y + 18, "TAKEN", "micro", host.RED)
+	if id == "pool":
+		var ready := _pool_ready()
+		host.txt_c(r.get_center().x, r.position.y + 12, "READY" if ready else "WAIT", "micro", Color("#c8f0ff", 0.6 + 0.4 * sin(clock * 4.0)) if ready else host.MUTED)
+	if id == "leprechaun":
+		# the pot, on a gold tag over its picture
+		var pt := Rect2(r.position.x + 3, r.position.y + 21, r.size.x - 6, 9)
+		cv.draw_rect(pt, Color("#5a4510"))
+		host.txt_c(pt.get_center().x, pt.position.y + 1, str(_sell_price("leprechaun")), "micro", Color("#ffe08a"))
+	if id in ["harper", "bee"]:
+		# the multiplier it's at now, on a gold tag over its picture (Zachary, 11 Dec: "harper should tell you what mult")
+		var mt := Rect2(r.position.x + 3, r.position.y + 21, r.size.x - 6, 9)
+		cv.draw_rect(mt, Color("#5a4510"))
+		host.txt_c(mt.get_center().x, mt.position.y + 1, _grow_mult_txt(id), "micro", Color("#ffe08a"))
+	if id == "echo":
+		# whether it has something to copy, like Balatro's Blueprint: a green or red tag over its picture
+		var tgt := _echo_target(i)
+		var ok: bool = tgt != "" and ECHO_OK.has(tgt)
+		var tag := Rect2(r.position.x + 3, r.position.y + 24, r.size.x - 6, 9)
+		cv.draw_rect(tag, Color("#1f5a34") if ok else Color("#5a1f2a"))
+		host.txt_c(tag.get_center().x, tag.position.y + 1, "COPY" if ok else "NONE", "micro", Color("#9af0b0") if ok else Color("#ff9aa8"))
+	if tilt != 0.0 or called > 0.0:
+		cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if host.hover == seat_id:
+		var echo_note := ""
+		if id == "echo":
+			var tgt2 := _echo_target(i)
+			if tgt2 == "":
+				echo_note = "  Incompatible: nothing to its right."
+			elif ECHO_OK.has(tgt2):
+				echo_note = "  Compatible: copying %s." % PATRONS[tgt2][0]
+			else:
+				echo_note = "  Incompatible: %s doesn't stack, so a copy does nothing." % PATRONS[tgt2][0]
+		tip = "%s: %s%s%s%s" % [PATRONS[id][0], PATRONS[id][1], " (Dark: takes no seat.)" if dark.has("patron/" + id) else "",
+			("  READY: sell it or bin it now." if _pool_ready() else "  Not yet: beat the next dealer first.") if id == "pool" else "",
+			echo_note + ("  Pot: %d gold." % _sell_price(id) if id == "leprechaun" else "") + ("  Now %s." % _grow_mult_txt(id) if id in ["harper", "bee"] else "")]
+
+
+# A patron's name on its card's plate: six letters fit, so the longer ones are shortened by hand, not cut off.
+func _plate(id: String) -> String:
+	var short := {"firefly": "F.FLY", "squirrel": "SQUIRL", "dragonfly": "D.FLY", "banshee": "BANSHE", "hobgoblin": "HOBGOB",
+		"thorn": "THORN", "wisp": "WISP", "pixie": "PIXIE", "bowerbird": "BOWER", "fetch": "FETCH", "moonhare": "M.HARE", "echo": "ECHO", "horn": "HORN", "pool": "POOL", "leprechaun": "LEPRE", "brownie": "BROWNY", "harper": "HARPER", "cat": "CAT"}
+	if short.has(id):
+		return str(short[id])
+	return str(PATRONS[id][0]).split(" ")[-1].substr(0, 6).to_upper()
+
+
+# A spell's button on the side: its colour and motif, its name, and how many casts are left this round.
+func _spell_button(id: String, r: Rect2, n: int) -> void:
+	var cv: CanvasItem = host.canvas
+	var bid := "cast/" + id
+	var can: bool = _can_cast(id) or phase == "shop" or phase == "pickdark"
+	var lit: bool = can and (host.hover == bid or sell_what == "spell/" + id)
+	host.hits.append([bid, r, true])          # (always live, so it can be dragged to the trash; casting checks can)
+	if host.dragging and host.drag_id == bid:
+		cv.draw_rect(r, Color(0.04, 0.03, 0.09, 0.5))
+		return
+	var col := Color(str(SPELLS[id][2]))
+	if host.hover == bid:                     # it pops: nudged out to the left, with a glow (10 Dec)
+		r = Rect2(r.position + Vector2(-3, 0), r.size + Vector2(3, 0))
+		cv.draw_rect(r.grow(2), Color(col, 0.3 + 0.12 * sin(clock * 6.0)))
+	cv.draw_rect(r, col if can else host.EDGE)
+	cv.draw_rect(r.grow(-1), host.PANEL_HOVER if lit else (host.PANEL if can else host.BTN_OFF))
+	# its own picture behind the words (art/arcade/spells/<id>.png, tools/dev/gloaming_spell_art.py; 10 Dec): eight
+	# frames, the first at rest, all of them looping, faded one into the next, while the pointer is on it
+	_spell_strip(id, r.grow(-1), host.hover == bid, 1.0 if can else 0.45)
+	if tile_art.get("bar_" + id) != null:
+		if lit:
+			cv.draw_rect(r.grow(-1), Color(1, 1, 1, 0.07))
+	var seal := str(seals.get(id, ""))
+	var finished: bool = seal != "" or dark.has("spell/" + id)
+	if finished:
+		# a sealed or dark spell wears its finish: the art carries its own mark at the left (prism, crown, crescent, crystal)
+		FX.marked(cv, "spell", r, seal, dark.has("spell/" + id), clock, n * 3, 1.0 if can else 0.45)
+	else:
+		cv.draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(15, r.size.y - 2)), Color(col, 0.22 if can else 0.1))
+		_motif(id, Vector2(r.position.x + 9, r.get_center().y), 5.0, 0.95 if can else 0.4)
+	var both: bool = seal != "" and dark.has("spell/" + id)     # (two marks at the left: the words start after them)
+	host.txt(Vector2(r.position.x + (24 if both else 20), r.position.y + (r.size.y - 13) / 2.0), "%d  %s" % [n, SPELLS[id][0]], "label", host.INK if can else host.MUTED)
+	var left := "TIED" if id == tied else ("ANY" if seal == "glass" else str(int(charges.get(id, 0))))
+	host.txt(Vector2(r.end.x - 5 - host.width(left, "micro"), r.position.y + 3), left, "micro", host.RED if id == tied else (host.GOLD if can else host.MUTED))
+	if seal != "" and not finished:
+		var s := Vector2(r.end.x - 34, r.get_center().y)
+		var sc := Color("#e889b8") if seal == "red" else (Color("#ffd75a") if seal == "gold" else Color("#c8f0ff"))
+		cv.draw_colored_polygon(PackedVector2Array([s + Vector2(0, -4), s + Vector2(4, 0), s + Vector2(0, 4), s + Vector2(-4, 0)]), sc)
+		if seal == "red":            # the Rainbow Seal: three colours
+			cv.draw_colored_polygon(PackedVector2Array([s + Vector2(0, -4), s + Vector2(4, 0), s + Vector2(0, 4)]), Color("#7fd6b4"))
+			cv.draw_rect(Rect2(s.x - 1, s.y - 3, 2, 6), Color("#f0cc60"))
+	if dark.has("spell/" + id) and not finished:
+		cv.draw_rect(Rect2(r.end.x - 46, r.get_center().y - 3, 6, 6), Color("#0d0a18"))
+		cv.draw_rect(Rect2(r.end.x - 46, r.get_center().y - 3, 6, 6), Color("#8f6fd0"), false, 1.0)
+	if host.hover == bid:
+		tip = str(SPELLS[id][1]) + (" Rainbow seal: twice a round." if seal == "red" else (" Glass seal: 1 in 4 to shatter." if seal == "glass" else (" Gold seal: each cast pays 2 gold." if seal == "gold" else "")))
+
+
+var held_y := 0.0               # where the charm slots sit in the side panel this frame
+
+
+# The hit boxes added since `from` are for things that overlap, each drawn over the one before and the hovered one
+# last: the pointer finds them in that order, so reverse them (the first hit in the list wins).
+func _hits_on_top(from: int) -> void:
+	var mine: Array = host.hits.slice(from)
+	mine.reverse()
+	var k := -1
+	for i in mine.size():
+		if str(mine[i][0]) == str(host.hover):
+			k = i
+	if k > 0:
+		var h = mine[k]
+		mine.remove_at(k)
+		mine.insert(0, h)
+	host.hits.resize(from)
+	host.hits.append_array(mine)
+
+
+func _draw_side(p: Rect2) -> void:
+	host.panel(p)
+	FX.sidebar(host.canvas, p)
+	var x := p.position.x + 9
+	var y := p.position.y + 8
+	host.txt(Vector2(x, y), "FAIRY GOLD", "micro", host.MUTED)
+	host.txt(Vector2(x, y + 9), str(roundi(gold_shown)), "strong", host.GOLD)
+	host.txt(Vector2(x + 74, y), "DEALERS", "micro", host.MUTED)
+	host.txt(Vector2(x + 74, y + 9), str(rounds_done), "strong", host.INK)
+	y += 34
+	var negs := 0
+	var stars := 0
+	var gilts := 0
+	for c in deck:
+		if bool(c["neg"]): negs += 1
+		if bool(c["star"]) or c.has("opts") or bool(c.get("die", false)): stars += 1
+		if bool(c["gilt"]): gilts += 1
+	var deck_r := Rect2(x - 2, y - 2, p.size.x - 14, 22)
+	host.hits.append(["deckview", deck_r, true])
+	if host.hover == "deckview":
+		host.canvas.draw_rect(deck_r, host.PANEL_HOVER)
+		tip = "See your whole deck."
+	host.txt(Vector2(x, y), "DECK %d CARDS  (VIEW)" % deck.size(), "micro", host.TEAL if host.hover == "deckview" else host.MUTED)
+	host.txt(Vector2(x, y + 10), "SHADOW %d  TRICK %d  GILT %d" % [negs, stars, gilts], "micro", host.MUTED)
+	y += 24
+	y += 6                               # (no rule here: the sidebar art has its gold inset)
+	host.txt(Vector2(x, y), "SPELLS %d/%d  ONCE A ROUND" % [_spells_used(), max_spells], "micro", host.MUTED)
+	y += 11
+	# more spells than slots (dark ones take none) overlap like Balatro's jokers, in the same five-slot space, and the
+	# one under the pointer comes out on top (Zachary, 12 Dec: "slightly overlap ... but hovering brings them out")
+	var step := minf(22.0, (5 * 22.0 - 3.0 - 19.0) / maxf(1.0, spells.size() - 1.0))
+	var h0: int = host.hits.size()
+	var top := -1
+	for i in spells.size():
+		if host.hover == "cast/" + str(spells[i]):
+			top = i
+			continue
+		_spell_button(str(spells[i]), Rect2(x, roundf(y + i * step), p.size.x - 18, 19), i + 1)
+	if top >= 0:
+		_spell_button(str(spells[top]), Rect2(x, roundf(y + top * step), p.size.x - 18, 19), top + 1)
+	_hits_on_top(h0)
+	held_y = p.position.y + 83 + 5 * 22 + 2
+	_draw_held(Rect2(x, held_y, p.size.x - 18, 44))
+	host.txt(Vector2(x, p.end.y - 18), "BEST  %d DEALERS" % int(host.best.get("cards", 0)), "micro", host.TEAL)
+	_draw_trash(Rect2(p.end.x - 30, p.end.y - 34, 22, 28))
+
+
+# Peek's next card, in a little window of its own on the table, right of the cards (10 Dec, Zachary: it sat in the
+# side panel and covered the spells' descriptions).
+func _draw_peek(felt: Rect2) -> void:
+	if not peeked or pile.is_empty():
+		return
+	var w := Rect2(felt.end.x - 60, felt.end.y - PATRON_H - 82, 48, 66)
+	host.panel(w)
+	host.canvas.draw_rect(Rect2(w.position + Vector2(1, 1), Vector2(w.size.x - 2, 11)), Color("#8fd0ff", 0.22))
+	host.txt_c(w.get_center().x, w.position.y + 2, "NEXT", "micro", host.TEAL)
+	_draw_card(pile[pile.size() - 1], Vector2(w.position.x + 9, w.position.y + 17))
+
+
+# The trash (10 Dec; Zachary: "like balatro you should be able to remove paterons or spells whenever so we need a
+# trash can and the ability to drag patreons and spells to the trash"): a little bin at the foot of the side panel.
+# Drag a patron or a spell onto it to throw it away (no gold back: selling, for gold, is the market's).
+var trash_at := Rect2()
+
+
+func _draw_trash(r: Rect2) -> void:
+	trash_at = r
+	var cv: CanvasItem = host.canvas
+	var over: bool = host.dragging and r.grow(4).has_point(host.canvas.get_local_mouse_position())
+	var col: Color = host.RED if over else (host.MUTED if host.dragging else host.EDGE)
+	var lift := -4.0 if over else (-1.0 if host.dragging else 0.0)
+	var body := PackedVector2Array([r.position + Vector2(3, 9), Vector2(r.end.x - 3, r.position.y + 9), Vector2(r.end.x - 5, r.end.y), Vector2(r.position.x + 5, r.end.y)])
+	cv.draw_colored_polygon(body, Color("#150f24"))
+	cv.draw_polyline(PackedVector2Array([body[0], body[1], body[2], body[3], body[0]]), col, 1.0)
+	for k in 3:
+		var lx := r.position.x + 8 + k * 3
+		cv.draw_line(Vector2(lx, r.position.y + 12), Vector2(lx, r.end.y - 3), Color(col, 0.6), 1.0)
+	cv.draw_rect(Rect2(r.position.x + 1, r.position.y + 5 + lift, r.size.x - 2, 2), col)
+	cv.draw_rect(Rect2(r.get_center().x - 3, r.position.y + 3 + lift, 6, 2), col)
+	if over:
+		cv.draw_colored_polygon(host.cut_rect(r.grow(3), 3), Color(host.RED, 0.15))
+	if host.hover == "" and r.has_point(host.canvas.get_local_mouse_position()) and not host.dragging:
+		tip = "The trash. Drag a patron or a spell here to throw it away."
+
+
+# The colour a thing goes by on its tile: a spell's own, gold for a patron (red for a bargain), and so on.
+func _kind_colour(o: String) -> Color:
+	if o.begins_with("spell/"):
+		return Color(str(SPELLS[o.substr(6)][2]))
+	if o.begins_with("patron/"):
+		return Color("#e0607a") if bool(PATRONS[o.substr(7)][3]) else Color("#f0cc60")
+	if o.begins_with("pack/"):
+		return Color(str({"charm": "#7fd6b4", "patron": "#f0cc60", "spell": "#b995e8"}[o.substr(5).trim_prefix("mega_")]))
+	if o.begins_with("charm/") or o.begins_with("wager/"):
+		return Color("#7fd6b4")
+	return Color("#f0cc60")
+
+
+# One of the choice tiles, laid out like a card (9 Dec, Zachary: "art needs some work"): a band in the thing's
+# colour with what kind it is, a picture, its name, what it does (unless brief), and a button. The picture takes
+# the room the words leave; a long description gets no picture.
+func _tile(r: Rect2, n: int, o: String, btn_id: String, btn: String, can: bool, brief: bool) -> void:
+	var cv: CanvasItem = host.canvas
+	_saw(o)
+	var d: Array = _describe(o)
+	var lit: bool = host.hover == btn_id and can
+	var col := _kind_colour(o)
+	host.panel(r, lit)
+	cv.draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(r.size.x - 2, 12)), Color(col, 0.26))
+	cv.draw_rect(Rect2(r.position + Vector2(1, 13), Vector2(r.size.x - 2, 1)), Color(col, 0.85))
+	var kicker := str(d[0])
+	host.txt(Vector2(r.position.x + 6, r.position.y + 2), "%d  %s" % [n, kicker], "micro", host.RED if kicker == "BARGAIN" else (host.TEAL if kicker == "WAGER" else host.OCHRE))
+	var inner: float = r.size.x - 14
+	var tf := "strong"                   # (a name with a word too long for a narrow tile drops to the smaller face)
+	var tgap := 15.0
+	for word in str(d[1]).split(" "):
+		if host.width(word, "strong") > inner:
+			tf = "label"
+			tgap = 12.0
+	var words_h: float = tgap * host.lines(inner, str(d[1]), tf) + (0.0 if brief else 12.0 * host.lines(inner, str(d[2]), "label") + 4.0)
+	var y: float = r.position.y + 18
+	var room: float = minf(58.0, r.end.y - 31 - y - words_h - 4)
+	if room >= 28.0:
+		_tile_art(o, Rect2(r.position.x + 7, y, inner, room))
+		y += room + 4
+	y = host.wrap(Vector2(r.position.x + 7, y), inner, str(d[1]), tf, host.INK if tf == "strong" else host.GOLD, tgap)
+	if not brief:
+		# as many lines as fit above the button; a longer one ends in "..." (the whole of it is in the tip on hover)
+		var room_lines := int(floorf((r.end.y - 31 - (y + 3)) / 12.0))
+		var desc := str(d[2])
+		if room_lines >= 1 and host.lines(inner, desc, "label") > room_lines:
+			var words := desc.split(" ")
+			while words.size() > 1 and host.lines(inner, " ".join(words) + "...", "label") > room_lines:
+				words.remove_at(words.size() - 1)
+			desc = " ".join(words) + "..."
+		if room_lines >= 1:
+			host.wrap(Vector2(r.position.x + 7, y + 3), inner, desc, "label", host.MUTED, 12.0)
+	if host.hover == btn_id or r.has_point(cv.get_local_mouse_position()):
+		tip = "%s: %s" % [d[1], d[2]]     # (anywhere on the tile, not just its button)
+	TableButtons.draw(host, clock, btn_id, Rect2(r.position.x + 7, r.end.y - 27, r.size.x - 14, 20), btn, lit, can)
+
+
+func _sample(rank: int, suit: int, neg: bool = false, gilt: bool = false) -> Dictionary:
+	return {"id": -1, "rank": rank, "suit": suit, "neg": neg, "star": false, "gilt": gilt, "die": false}
+
+
+# The picture on a tile, in the window a: the spell's motif, the patron's portrait, the charm at work on a card,
+# the pack's cards in their band, the wager's chip, the purse's coins.
+func _tile_art(o: String, a: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	var col := _kind_colour(o)
+	var c := a.get_center()
+	cv.draw_rect(a, Color("#0d0a18"))
+	cv.draw_rect(a.grow(-1), Color("#17122a"))
+	cv.draw_colored_polygon(PackedVector2Array([Vector2(a.position.x + 2, c.y), Vector2(c.x, a.position.y + 1), Vector2(a.end.x - 2, c.y), Vector2(c.x, a.end.y - 1)]), Color(col, 0.1))
+	cv.draw_colored_polygon(PackedVector2Array([Vector2(c.x - a.size.x * 0.28, c.y), Vector2(c.x, a.position.y + 6), Vector2(c.x + a.size.x * 0.28, c.y), Vector2(c.x, a.end.y - 6)]), Color(col, 0.1))
+	# a finished picture (118 x 58, art/arcade/tiles/) takes the code-drawn one's place; a smaller window shows its middle
+	var key := o.replace("/", "_").replace("pack_mega_", "pack_")
+	if not tile_art.has(key):
+		tile_art[key] = _texture("res://art/arcade/tiles/%s.png" % key)
+	# packs, the purse and side bets move (Z's After Dark pack, 12 Dec): 24 frames of 118 x 58, 12 a second
+	var mkey := "motion_" + key
+	if not tile_art.has(mkey):
+		var folder := "wager_motion" if key.begins_with("wager_") else "shop_motion"
+		var mp := "res://art/arcade/%s/%s.png" % [folder, key]
+		tile_art[mkey] = _texture(mp) if (key.begins_with("wager_") or key.begins_with("pack_") or key == "gold") else null
+	if tile_art[key] != null and not o.begins_with("patron/"):
+		var tw: float = minf(118.0, a.size.x - 2)
+		var th: float = minf(58.0, a.size.y - 2)
+		var src_y := floorf((58.0 - th) / 2.0)
+		var tex: Texture2D = tile_art[key]
+		if tile_art[mkey] != null:
+			tex = tile_art[mkey]
+			src_y += (int(clock * 12.0) % 24) * 58
+		cv.draw_texture_rect_region(tex, Rect2(roundf(c.x - tw / 2.0), roundf(c.y - th / 2.0), tw, th), Rect2(floorf((118.0 - tw) / 2.0), src_y, tw, th))
+		return
+	if o.begins_with("spell/"):
+		_motif(o.substr(6), c, minf(a.size.y * 0.36, 20.0), 0.95)
+	elif o.begins_with("patron/"):
+		var id := o.substr(7)
+		if not art_big.has(id):
+			art_big[id] = _texture("res://art/arcade/patrons/%s_big.png" % id)
+		if not art.has(id):
+			art[id] = _texture("res://art/arcade/patrons/%s.png" % id)
+		if art_big[id] != null and a.size.x >= 62 and a.size.y >= 24:    # (a long description shortens the window: still the big picture, its middle)
+			# the big picture; where the window is short it shows the middle of it
+			var h: float = minf(52.0, floorf(a.size.y - 2))
+			cv.draw_texture_rect_region(art_big[id], Rect2(roundf(c.x - 30), roundf(c.y - h / 2.0), 60, h), Rect2(0, floorf((52.0 - h) / 2.0), 60, h))
+		elif art[id] != null:
+			cv.draw_texture_rect(art[id], Rect2(roundf(c.x - 15), roundf(c.y - 13), 30, 26), false)
+		else:
+			_suit(PATRONS.keys().find(id) % 4, c, 10.0, Color(col, 0.85))
+	elif o.begins_with("charm/"):
+		_charm_art(o.substr(6), a)
+	elif o.begins_with("pack/"):
+		var id := o.substr(5)
+		var count := 5 if id.begins_with("mega_") else 3
+		var gap := 12.0
+		var x0 := roundf(c.x - ((count - 1) * gap + 30) / 2.0)
+		var top := roundf(c.y - 21)
+		for i in count:
+			_draw_card({}, Vector2(x0 + i * gap, top + (2 if i % 2 == 1 else 0)), true)
+		var band := Rect2(x0 - 3, roundf(c.y - 5), (count - 1) * gap + 36, 11)
+		cv.draw_rect(band, Color("#150f24"))
+		cv.draw_rect(band.grow(-1), col)
+		host.txt_c(c.x, band.position.y + 1, str({"charm": "CHARMS", "patron": "PATRONS", "spell": "SPELLS"}[id.trim_prefix("mega_")]), "micro", Color("#150f24"))
+	elif o.begins_with("wager/"):
+		var k := minf(19.0, a.size.y * 0.42)
+		for ring in [[k, Color("#150f24")], [k - 1, col], [k - 4, Color("#17122a")], [k - 5, Color(col, 0.35)]]:
+			var q: float = float(ring[0])
+			var e := q * 0.42
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(-e, -q), c + Vector2(e, -q), c + Vector2(q, -e), c + Vector2(q, e),
+				c + Vector2(e, q), c + Vector2(-e, q), c + Vector2(-q, e), c + Vector2(-q, -e)]), ring[1])
+		host.txt_c(c.x, c.y - 7, "x%d" % _wager_pays(o.substr(6)), "strong", host.IVORY)
+	else:
+		# a purse of fairy gold: three stacks of coins
+		for i in 3:
+			var coins: int = [3, 5, 4][i]
+			for j in coins:
+				var at := Vector2(c.x - 22 + i * 15, c.y + 12 - j * 4)
+				cv.draw_rect(Rect2(at.x, at.y, 14, 4), Color("#9a7424"))
+				cv.draw_rect(Rect2(at.x, at.y, 14, 3), Color("#f0cc60"))
+				cv.draw_rect(Rect2(at.x + 1, at.y, 5, 1), Color("#fff3c0"))
+
+
+# A charm's picture: a card with the charm on it (or the seal itself).
+func _charm_art(id: String, a: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	var c := a.get_center()
+	if id.begins_with("seal_"):
+		var k := minf(16.0, a.size.y * 0.38)
+		if id == "seal_shadow":
+			cv.draw_rect(Rect2(c.x - k * 0.7, c.y - k * 0.7, k * 1.4, k * 1.4), Color("#8f6fd0"))
+			cv.draw_rect(Rect2(c.x - k * 0.7 + 2, c.y - k * 0.7 + 2, k * 1.4 - 4, k * 1.4 - 4), Color("#0d0a18"))
+			cv.draw_rect(Rect2(c.x - k * 0.7 + 4, c.y - k * 0.7 + 4, 3, 3), Color("#4a3d6b"))
+			return
+		if id == "seal_gold":
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k - 2), c + Vector2(k + 2, 0), c + Vector2(0, k + 2), c + Vector2(-k - 2, 0)]), Color("#150f24"))
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(k, 0), c + Vector2(0, k), c + Vector2(-k, 0)]), Color("#ffd75a"))
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(k, 0), c + Vector2(0, k)]), Color("#c8902a"))
+			for j in 3:                  # a little stack of coins pressed into it
+				cv.draw_rect(Rect2(c.x - 4, c.y + 2 - j * 3, 8, 2), Color("#fff2c4") if j == 2 else Color("#f0cc60"))
+			return
+		var glass: bool = id == "seal_glass"
+		cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k - 2), c + Vector2(k + 2, 0), c + Vector2(0, k + 2), c + Vector2(-k - 2, 0)]), Color("#150f24"))
+		cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(k, 0), c + Vector2(0, k), c + Vector2(-k, 0)]), Color("#c8f0ff") if glass else Color("#e889b8"))
+		if glass:
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(k, 0), c + Vector2(0, k)]), Color("#8fc4dc"))
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(-k * 0.5, -2), c + Vector2(-2, -k * 0.5), c + Vector2(0, -k * 0.5 + 2), c + Vector2(-k * 0.5 + 2, 0)]), Color("#ffffff"))
+		else:                            # the Rainbow Seal: three colours
+			cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -k), c + Vector2(k, 0), c + Vector2(0, k)]), Color("#7fd6b4"))
+			cv.draw_rect(Rect2(c.x - 2, c.y - k + 4, 4, k * 2 - 8), Color("#f0cc60"))
+		return
+	if not samples.has(id):
+		var made: Array = []
+		match id:
+			"shadow": made = [_sample(7, 3, true)]
+			"even":
+				made = [_sample(2, 0)]
+				made[0]["opts"] = [2, 4, 6]
+			"odd":
+				made = [_sample(3, 2)]
+				made[0]["opts"] = [3, 5, 7]
+			"gilt": made = [_sample(13, 1, false, true)]
+			"mirror": made = [_sample(12, 0), _sample(12, 0)]
+			"banish": made = [_sample(4, 2)]
+			"ace": made = [_sample(1, 1)]
+			"royal": made = [_sample(12, 2)]
+			"clover":
+				made = [_sample(8, 0)]
+				made[0]["clover"] = true
+			"silver":
+				made = [_sample(9, 3)]
+				made[0]["silver"] = true
+			"bloom":
+				made = [_sample(6, 0)]
+				made[0]["bloom"] = 3
+			"die":
+				made = [_sample(1, 3)]
+				made[0]["die"] = true
+				made[0]["d1"] = 3
+				made[0]["d2"] = 5
+			_: made = [_sample(5, id.substr(3).to_int())]
+		samples[id] = made
+	var cards: Array = samples[id]
+	var small: float = 1.0 if a.size.y >= 46.0 else (a.size.y - 4.0) / 42.0      # (a short window: the card drawn smaller)
+	var w := 30.0 * small + (cards.size() - 1) * 14.0 * small
+	var at := Vector2(roundf(c.x - w / 2.0), roundf(c.y - 21.0 * small))
+	cv.draw_set_transform(at, 0.0, Vector2(small, small))
+	for i in cards.size():
+		_draw_card(cards[i], Vector2(i * 14.0, 0))
+	if id == "banish":                   # struck out
+		cv.draw_colored_polygon(PackedVector2Array([Vector2(2, 4), Vector2(5, 4), Vector2(28, 36), Vector2(28, 39), Vector2(25, 39), Vector2(2, 7)]), Color("#e0607a"))
+		cv.draw_colored_polygon(PackedVector2Array([Vector2(28, 4), Vector2(28, 7), Vector2(5, 39), Vector2(2, 39), Vector2(2, 36), Vector2(25, 4)]), Color("#e0607a"))
+	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _dim(felt: Rect2, title: String, sub: String) -> void:
+	host.canvas.draw_rect(felt, Color(0.04, 0.03, 0.09, 0.78))
+	host.canvas.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 44)), Color(0.04, 0.03, 0.09))      # (over the dealer's name and trick)
+	host.txt_c(felt.get_center().x, felt.position.y + 12, title, "strong", host.GOLD)
+	host.txt_c(felt.get_center().x, felt.position.y + 31, sub, "micro", host.SCREEN_TEXT)
+
+
+# The Grimoire (Zachary, 10 Dec: a collection book): every patron, spell, charm, wager and dealer you've come across,
+# the rest as shadows. Opened from the deck screen. What you've seen is kept in best["cards_seen"].
+const BOOK_TABS := [["PATRONS", "patron"], ["SPELLS", "spell"], ["CHARMS", "charm"], ["WAGERS", "wager"], ["DEALERS", "dealer"]]
+
+
+func _saw(o: String) -> void:
+	if not host.best.has("cards_seen") or not (host.best["cards_seen"] is Dictionary):
+		host.best["cards_seen"] = {}
+	host.best["cards_seen"][o] = 1
+
+
+func _seen(o: String) -> bool:
+	return host.best.get("cards_seen", {}) is Dictionary and (host.best.get("cards_seen", {}) as Dictionary).has(o)
+
+
+func _book_ids(kind: String) -> Array:
+	match kind:
+		"patron": return PATRONS.keys()
+		"spell": return SPELLS.keys()
+		"charm": return CHARMS.keys()
+		"wager": return WAGERS.keys()
+	return DEALERS.keys()
+
+
+func _book_total() -> int:
+	var n := 0
+	for t in BOOK_TABS:
+		n += _book_ids(str(t[1])).size()
+	return n
+
+
+func _book_found() -> int:
+	var n := 0
+	for t in BOOK_TABS:
+		for id in _book_ids(str(t[1])):
+			if _seen("%s/%s" % [t[1], id]):
+				n += 1
+	return n
+
+
+# Where the nth power tile goes: five to a row, so they never reach the dealer's picture (Zachary, 11 Dec).
+func _tile_step(n: int) -> Vector2:
+	return Vector2((n % 5) * 28, (n / 5) * 28)
+
+
+# One of the dealer's powers as a little framed portrait of the dealer it comes from: gold for her own trick, rose
+# for a borrowed one. Hover it for the whole rule.
+func _trick_tile(r: Rect2, id: String, title: String, body: String, edge: Color) -> void:
+	var cv: CanvasItem = host.canvas
+	var hot := r.has_point(cv.get_local_mouse_position())
+	if hot:
+		r.position.y -= 1.0
+	cv.draw_colored_polygon(host.cut_rect(r.grow(1), 3), Color(0.03, 0.02, 0.07, 0.9))
+	cv.draw_colored_polygon(host.cut_rect(r, 3), edge.darkened(0.55))
+	var inner := r.grow(-2)
+	if not trick_faces.has(id):
+		var tile: Texture2D = _texture("res://art/arcade/dealers/%s/power_tile.png" % id)
+		if tile != null:
+			trick_faces[id] = tile
+	if not trick_faces.has(id):
+		var got: Texture2D = _texture("res://art/arcade/gloaming_%s_dealer.png" % id)
+		if got == null:
+			got = _texture("res://art/arcade/gloaming_%s.png" % id)
+		trick_faces[id] = got
+	var pic: Texture2D = trick_faces[id]
+	if pic != null:
+		if pic.get_width() == 58:
+			cv.draw_texture_rect(pic, inner, false)
+		else:
+			var k := pic.get_width() / 466.0
+			cv.draw_texture_rect_region(pic, inner, Rect2(Vector2(204, 26) * k, Vector2(58, 58) * k))
+	else:
+		cv.draw_rect(inner, Color(0.12, 0.09, 0.2))
+		host.txt_c(inner.get_center().x, inner.position.y + 5, title.replace("The ", "").substr(0, 1), "strong", edge)
+	var rim: PackedVector2Array = host.cut_rect(r, 3)
+	rim.append(rim[0])
+	cv.draw_polyline(rim, edge.lightened(0.25) if hot else edge, 1.0)
+	if id == "winter_king" and _trick("winter_king") and phase in ["bet", "deal", "turn"]:
+		# Frost: the actions left, on a badge
+		var n := str(actions)
+		var bw: float = host.width(n, "micro") + 5.0
+		var br := Rect2(r.end.x - bw + 2, r.end.y - 8, bw, 10)
+		cv.draw_colored_polygon(host.cut_rect(br, 2), Color("#1d3550"))
+		host.txt(br.position + Vector2(3, 0), n, "micro", Color("#bfe6ff"))
+	if hot:
+		tip = "%s: %s" % [title, body]
+
+
+func _draw_book(felt: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	_dim(felt, "THE GRIMOIRE", "%d OF %d FOUND" % [_book_found(), _book_total()])
+	# the pages, as tabs
+	var tw := 72.0
+	var tx := felt.get_center().x - (tw * BOOK_TABS.size() + 4.0 * (BOOK_TABS.size() - 1)) / 2.0
+	for i in BOOK_TABS.size():
+		var kind := str(BOOK_TABS[i][1])
+		var found := 0
+		for id in _book_ids(kind):
+			if _seen("%s/%s" % [kind, id]):
+				found += 1
+		TableButtons.draw(host, clock, "book_tab/%d" % i, Rect2(tx + i * (tw + 4), felt.position.y + 48, tw, 18), "%s %d" % [str(BOOK_TABS[i][0]).capitalize(), found], i == book_tab)
+	var kind := str(BOOK_TABS[book_tab][1])
+	var ids := _book_ids(kind)
+	var hover_o := ""
+	if kind == "dealer":
+		# dealers are a list: their names, and their tricks
+		var cw := (felt.size.x - 44) / 3.0
+		for i in ids.size():
+			var id := str(ids[i])
+			var o := "dealer/" + id
+			var r := Rect2(felt.position.x + 14 + (i % 3) * (cw + 8), felt.position.y + 76 + (i / 3) * 26, cw, 21)
+			var known := _seen(o)
+			cv.draw_colored_polygon(host.cut_rect(r, 3), Color(0.12, 0.09, 0.2, 0.95) if known else Color(0.06, 0.05, 0.1, 0.9))
+			host.txt(r.position + Vector2(6, 6), str(DEALERS[id][0]) if known else "? ? ?", "label", host.GOLD if known else host.MUTED)
+			host.hits.append(["book/" + o, r, false])
+			if r.has_point(cv.get_local_mouse_position()):
+				hover_o = o
+	else:
+		var cell := Vector2(36, 32)
+		var per := int((felt.size.x - 28) / (cell.x + 4))
+		var gx := felt.get_center().x - (per * (cell.x + 4) - 4) / 2.0
+		for i in ids.size():
+			var o := "%s/%s" % [kind, ids[i]]
+			var r := Rect2(gx + (i % per) * (cell.x + 4), felt.position.y + 74 + (i / per) * (cell.y + 4), cell.x, cell.y)
+			if _seen(o):
+				_tile_art(o, r)
+			else:
+				cv.draw_rect(r, Color("#0d0a18"))
+				cv.draw_rect(r.grow(-1), Color("#120e1f"))
+				host.txt_c(r.get_center().x, r.get_center().y - 4, "?", "strong", Color(0.3, 0.26, 0.4))
+			if r.has_point(cv.get_local_mouse_position()):
+				hover_o = o
+				cv.draw_polyline(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]), Color("#f0cc60"), 1.0)
+	# what's under the mouse, on a plate at the foot of the page (taller for a long one)
+	var d: Array = []
+	if hover_o != "" and _seen(hover_o):
+		if kind == "dealer":
+			var id := hover_o.substr(7)
+			d = ["", str(DEALERS[id][0]), str(DEALERS[id][1]) if str(DEALERS[id][1]) != "" else "Your first dealer. Kind to newcomers."]
+		else:
+			d = _describe(hover_o)
+	var pw: float = felt.size.x - 28
+	var ph: float = 28.0 if d.is_empty() else 16.0 + 12.0 * host.lines(pw - 16, str(d[2]), "label")
+	var plate := Rect2(felt.position.x + 14, felt.position.y + 223 - ph, pw, ph)
+	cv.draw_colored_polygon(host.cut_rect(plate, 3), Color(0.04, 0.03, 0.09, 0.94))
+	if hover_o == "":
+		host.txt_c(plate.get_center().x, plate.position.y + 10, "POINT AT A PAGE", "micro", host.MUTED)
+	elif d.is_empty():
+		host.txt_c(plate.get_center().x, plate.position.y + 10, "NOT YET FOUND", "micro", host.MUTED)
+	else:
+		host.txt(plate.position + Vector2(8, 3), str(d[1]).to_upper(), "micro", host.GOLD)
+		host.wrap(plate.position + Vector2(8, 13), pw - 16, str(d[2]), "label", host.SCREEN_TEXT, 12.0)
+	TableButtons.draw(host, clock, "book_close", Rect2(felt.get_center().x - 50, felt.position.y + 227, 100, 20), "Back", true)
+
+
+# A bargain, the Reflecting Pool or anything from a mega pack: it gets a little extra shine as it turns over.
+func _rare(o: String) -> bool:
+	if o.begins_with("patron/"):
+		return bool(PATRONS[o.substr(7)][3]) or o == "patron/pool"
+	return o.begins_with("charm/seal")
+
+
+func _draw_choices(felt: Rect2, title: String, sub: String, list: Array, prefix: String, btn: String, skip: bool, brief: bool) -> void:
+	_dim(felt, title, sub)
+	var cv: CanvasItem = host.canvas
+	var n: int = maxi(1, list.size())
+	var w: float = minf(132.0, floorf((felt.size.x - 20.0 - 6.0 * (n - 1)) / n))
+	var x0 := felt.get_center().x - (w * n + 6 * (n - 1)) / 2.0
+	var mid := Vector2(felt.get_center().x, felt.position.y + 128)
+	var th := 166.0 if n <= 4 else 186.0      # (five across are narrow: taller, so the words fit)
+	var t := 99.0
+	var intro := 0.0
+	if prefix == "pack":
+		t = clock - pack_at
+		intro = PACK_BURST
+		if t < PACK_BURST + 0.8:
+			_draw_pack_burst(mid, t)
+	elif prefix == "offer":
+		t = clock - offer_at
+		intro = 0.05
+	for i in list.size():
+		var o: String = list[i]
+		var can: bool = not (o.begins_with("patron/") and (_seats_used() >= seats or patrons.has(o.substr(7))))
+		var r := Rect2(x0 + i * (w + 6), felt.position.y + 45, w, th)
+		var k := clampf((t - intro - 0.13 * i) / 0.34, 0.0, 1.0)
+		if k <= 0.0:
+			continue
+		if k < 1.0:
+			# flying out of the pack, turning over on the way: its back first, then its face
+			var e := 1.0 - pow(1.0 - k, 3.0)
+			var c := r.get_center()
+			var at: Vector2 = mid.lerp(c, e)
+			var sx := maxf(0.05, absf(cos(k * PI)))
+			var sy := 0.55 + 0.45 * e
+			if k < 0.5:
+				cv.draw_set_transform(at, (1.0 - e) * 0.4 * (1.0 if i % 2 == 0 else -1.0), Vector2(sx * sy, sy))
+				_draw_back(Rect2(-w / 2.0, -th / 2.0, w, th), Color(_kind_colour(o)).lerp(Color.WHITE, 0.3))
+				cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				continue
+			cv.draw_set_transform(at - c * Vector2(sx * sy, sy), 0.0, Vector2(sx * sy, sy))
+			_tile(r, i + 1, o, "%s/%d" % [prefix, i], btn, can, brief)
+			cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			continue
+		if _rare(o) and t - intro - 0.13 * i < 1.4:
+			var gl := 1.0 - (t - intro - 0.13 * i - 0.34) / 1.06
+			cv.draw_colored_polygon(host.cut_rect(r.grow(3), 5), Color(_kind_colour(o), 0.35 * gl))
+		_tile(r, i + 1, o, "%s/%d" % [prefix, i], btn, can, brief)
+	if list.is_empty():
+		host.txt_c(felt.get_center().x, felt.position.y + 110, "Nothing left to offer.", "label", host.SCREEN_TEXT)
+	if skip:
+		TableButtons.draw(host, clock, "skip", Rect2(felt.get_center().x - 50, felt.position.y + 45 + th + 3, 100, 20), "Keep mine" if prefix == "swap" else "Skip")
+
+
+# The pack itself before it bursts: it shakes harder and glows brighter, then a white burst.
+var pack_tex := {}
+
+
+func _pack_part(id: String) -> Texture2D:
+	if not pack_tex.has(id):
+		pack_tex[id] = _texture("res://art/arcade/flourish/%s.png" % id)
+	return pack_tex[id]
+
+
+# The pack before it opens (Z's After Dark pack, 12 Dec): it rises into the light, the wax seal splits in two and
+# flies apart, the flap lifts, and the pack falls away as the cards come out.
+func _draw_pack_burst(mid: Vector2, t: float) -> void:
+	var cv: CanvasItem = host.canvas
+	var tint := Color(str({"charm": "#7fd6b4", "patron": "#f0cc60", "spell": "#b995e8"}[pack_kind.trim_prefix("mega_")]))
+	var pack := _pack_part("pack")
+	if pack == null:
+		return
+	var rise := 1.0 - clampf(t / 0.51, 0.0, 1.0)
+	rise = rise * rise
+	var split := clampf((t - PACK_BURST) / 0.8, 0.0, 1.0)
+	var life := 1.0 - clampf((t - PACK_BURST - 0.35) / 0.45, 0.0, 1.0)
+	var c := mid + Vector2(0, 104.0 * rise + roundf(3.0 * sin(t * 3.0)) + 70.0 * (1.0 - life))
+	# the light behind it, swelling as the seal goes
+	var glow := 0.25 + 0.5 * sin(split * PI)
+	cv.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -100), c + Vector2(110, 0), c + Vector2(0, 100), c + Vector2(-110, 0)]), Color(tint, 0.18 * glow * life))
+	var k := 1.0 + 0.055 * sin(PI * split)
+	var size := Vector2(112, 138) * k
+	cv.draw_texture_rect(pack, Rect2((c - size / 2.0).round(), size.round()), false, Color(1, 1, 1, life))
+	var flap := _pack_part("flap")
+	var h := 1.0 - 2.0 * clampf(split / 0.79, 0.0, 1.0)
+	if flap != null and h > 0.01:
+		cv.draw_texture_rect(flap, Rect2(roundf(c.x - 56), roundf(c.y - 69 + 59.0 * (1.0 - h) * 0.0), 112, roundf(138 * h)), false, Color(1, 1, 1, life))
+	if split <= 0.0:
+		var seal := _pack_part("seal")
+		if seal != null:
+			cv.draw_texture(seal, (c - Vector2(20, 19)).round())
+	else:
+		for side in [-1, 1]:
+			var wax := _pack_part("wax0" if side == -1 else "wax1")
+			if wax == null:
+				continue
+			var at := c + Vector2(side * 66.0 * split, 1.0 - 31.0 * sin(PI * split) + 61.0 * split * split)
+			cv.draw_set_transform(at.round(), side * split * 2.0, Vector2.ONE)
+			cv.draw_texture(wax, Vector2(-20, -20), Color(1, 1, 1, 1.0 - split))
+			cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	host.txt_c(mid.x, mid.y + 110, "BREAK THE SEAL" if t < PACK_BURST else pack_kind.trim_prefix("mega_").to_upper() + " PACK", "label", Color(host.IVORY, life))
+
+
+# The shoe on the table: how many cards are left and how many of each special kind, and the shuffle when she cuts.
+func _shoe_kinds(cards: Array) -> Array:
+	var counts := {"shadow": 0, "gilt": 0, "trick": 0, "lucky": 0, "silver": 0, "bloom": 0}
+	for c in cards:
+		if bool(c["neg"]): counts["shadow"] += 1
+		if bool(c["gilt"]): counts["gilt"] += 1
+		if bool(c["star"]) or bool(c.get("die", false)) or c.has("opts"): counts["trick"] += 1
+		if bool(c.get("clover", false)): counts["lucky"] += 1
+		if bool(c.get("silver", false)): counts["silver"] += 1
+		if int(c.get("bloom", 0)) > 0: counts["bloom"] += 1
+	var out: Array = []
+	for k in counts:
+		if int(counts[k]) > 0:
+			out.append([k, int(counts[k])])
+	return out
+
+
+const KIND_COL := {"shadow": "#b995e8", "gilt": "#ffd75a", "trick": "#8fd0ff", "lucky": "#5fd06a", "silver": "#d8e4f8", "bloom": "#ff8ac8"}
+
+
+func _draw_shoe(felt: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	var t := clock - shuffle_at
+	if t < 1.3:
+		# she riffles the two halves together, then cuts: backs falling in from both sides, then the stack splits and swaps
+		var c := Vector2(felt.get_center().x, felt.position.y + 150)
+		var n := 10
+		for k in n:
+			var side := -1.0 if k % 2 == 0 else 1.0
+			var land := clampf((t - 0.05 * k) / 0.25, 0.0, 1.0)
+			var e := 1.0 - (1.0 - land) * (1.0 - land)
+			var at := c + Vector2(side * 40.0 * (1.0 - e), -k * 0.8 - 20.0 * sin(e * PI) * (1.0 - e))
+			_draw_back(Rect2(at - Vector2(15, 21), Vector2(30, 42)), Color(1, 1, 1, clampf(t * 4.0, 0.0, 1.0)))
+		if t > 0.8:
+			var cut := clampf((t - 0.8) / 0.4, 0.0, 1.0)
+			var lift := Vector2(36.0 * sin(cut * PI), -10.0 * sin(cut * PI))
+			_draw_back(Rect2(c + lift - Vector2(15, 29), Vector2(30, 42)), Color("#ffe0a0"))
+		return
+	var s := _shoe_at()
+	# twelve levels, full to nearly empty, by how much of your deck is left in it
+	var lvl := clampi(roundi(11.0 * (1.0 - float(pile.size()) / maxi(1, deck.size()))), 0, 11)
+	cv.draw_texture_rect_region(SHOE_LEVELS, Rect2(s - Vector2(34, 22), Vector2(68, 44)), Rect2(0, lvl * 44, 68, 44))
+	# Only the player's pile counts toward the cut. Retain the full special-card breakdown on hover.
+	var num := "%d LEFT" % pile.size()
+	var ink: Color = host.RED if pile.size() < CUT_AT else host.SCREEN_TEXT
+	var kinds := _shoe_kinds(pile)
+	var w: float = host.width(num, "micro")
+	var show_kinds := w
+	for kv in kinds:
+		show_kinds += 11.0 + host.width(str(kv[1]), "micro")
+	var inline := show_kinds <= 82.0
+	var plate := maxf(62, (show_kinds if inline else w) + 8)
+	var x := s.x - (show_kinds if inline else w) * 0.5
+	cv.draw_colored_polygon(host.cut_rect(Rect2(s.x - plate * 0.5, s.y + 22, plate, 14), 2), Color("#150f24"))
+	host.txt(Vector2(x, s.y + 24), num, "micro", ink)
+	x += w
+	if inline:
+		for kv in kinds:
+			var col := Color(str(KIND_COL[kv[0]]))
+			cv.draw_rect(Rect2(x + 4, s.y + 27, 4, 4), col)
+			host.txt(Vector2(x + 10, s.y + 24), str(kv[1]), "micro", col)
+			x += 11 + host.width(str(kv[1]), "micro")
+	var r := Rect2(s.x - 46, s.y - 22, 92, 58)
+	host.hits.append(["shoe_tip", r, false])
+	if r.has_point(cv.get_local_mouse_position()):
+		var words: Array = []
+		for kv in _shoe_kinds(pile):
+			words.append("%d %s" % [kv[1], kv[0]])
+		tip = "Your shoe: %d cards left%s. Played cards stay out until the next dealer shuffles, or the cut card comes up." % [pile.size(), (" (" + ", ".join(PackedStringArray(words)) + ")") if not words.is_empty() else ""]
+
+
+# Keep the upper edge below the table message and the lower edge clear of wagers.
+func _draw_mountain() -> void:
+	# Compact house rack. The player's stack retains the full two-row layout.
+	var reserve := maxi(0, roundi(stack_shown))
+	var level := FeltFX.rank_for(maxi(1, ceili(float(reserve) / 20.0)))
+	var qty := mini(18, ceili(float(reserve) / float(FeltFX.VALUES[level])))
+	for col in 3:
+		var height := clampi(qty - [7, 0, 13][col], 0, [6, 7, 5][col])
+		for j in height:
+			FeltFX.draw_chip(host.canvas, felt_at.position + Vector2(107 + (col - 1) * 16, 168 - j * 3), level, j > 0)
+	var shown := roundi(gold_shown)
+	if shown <= 0:
+		return
+	var m := _mountain_at()
+	FeltFX.draw_stack(host.canvas, m, shown)
+	if Rect2(m - Vector2(40, 58), Vector2(84, 64)).has_point(host.canvas.get_local_mouse_position()):
+		tip = "Your chips: %d gold." % gold
+
+
+# Your whole deck, laid out by court and rank (not which are still in the shoe: count those yourself).
+func _draw_deck_view(felt: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	host.hits.clear()
+	host.hits.append(["deckview_close", Rect2(Vector2.ZERO, Vector2(2000, 2000)), true])
+	cv.draw_rect(felt.grow(2), Color(0.04, 0.03, 0.09, 0.94))
+	host.txt_c(felt.get_center().x, felt.position.y + 6, "YOUR DECK  %d CARDS" % deck.size(), "strong", host.GOLD)
+	var sorted: Array = deck.duplicate()
+	sorted.sort_custom(func(a, b): return [int(a["suit"]), int(a["rank"])] < [int(b["suit"]), int(b["rank"])])
+	var rows := {}
+	for c in sorted:
+		var key := int(c["suit"])
+		if not rows.has(key):
+			rows[key] = []
+		rows[key].append(c)
+	var sc := 0.62
+	var y := felt.position.y + 26
+	for key in rows:
+		var row: Array = rows[key]
+		var step := minf(30.0 * sc + 2.0, (felt.size.x - 30.0) / maxf(1.0, row.size()))
+		var x0 := felt.position.x + 14
+		for i in row.size():
+			cv.draw_set_transform(Vector2(x0 + i * step, y), 0.0, Vector2(sc, sc))
+			_draw_card(row[i], Vector2.ZERO)
+			cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		y += 42.0 * sc + 6.0
+	var x := felt.position.x + 14
+	for kv in _shoe_kinds(deck):
+		var col := Color(str(KIND_COL[kv[0]]))
+		host.txt(Vector2(x, felt.end.y - 22), "%s %d" % [str(kv[0]).to_upper(), kv[1]], "micro", col)
+		x += host.width("%s %d" % [str(kv[0]).to_upper(), kv[1]], "micro") + 12
+	host.txt_c(felt.get_center().x, felt.end.y - 10, "CLICK ANYWHERE TO GO BACK", "micro", host.MUTED)
+
+
+# The deck screen: the five decks face down, the locked ones dark, the picked one lifted with its tale below.
+func _draw_decks(felt: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	_dim(felt, "CHOOSE YOUR DECK", "EACH RUN YOU WIN OPENS THE NEXT ONE")
+	var ids: Array = DECKS.keys()
+	var n := ids.size()
+	var w: float = minf(76.0, floorf((felt.size.x - 20.0 - 6.0 * (n - 1)) / n))
+	var x0 := felt.get_center().x - (w * n + 6.0 * (n - 1)) / 2.0
+	var show := deck_sel
+	for i in n:
+		var id := str(ids[i])
+		var open := _deck_open(id)
+		var r := Rect2(x0 + i * (w + 6.0), felt.position.y + 52, w, 112)
+		var picked := id == deck_sel
+		var over: bool = host.hover == "deck/%d" % i
+		if over and open:
+			show = id
+		host.hits.append(["deck/%d" % i, r, true])
+		cv.draw_colored_polygon(host.cut_rect(r, 4), Color(0.1, 0.07, 0.18, 0.9) if not picked else Color(0.22, 0.15, 0.32, 0.95))
+		if picked:
+			cv.draw_polyline(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]), Color("#f0cc60"), 1.0)
+		# the deck: a few backs stacked, the top one lifted when picked or hovered
+		var lift := -4.0 if picked else (-2.0 if over and open else 0.0)
+		var bc := Vector2(r.get_center().x, r.position.y + 42 + lift)
+		var tint := Color(str(DECKS[id][2])) if open else Color(0.25, 0.22, 0.3)
+		for k in 3:
+			var at := bc + Vector2(-22.5 + (2 - k) * 1.5, -31.5 + (2 - k) * 1.5)
+			_draw_back(Rect2(at, Vector2(45, 63)), tint)
+		if not open:
+			host.txt_c(bc.x, bc.y - 6, "LOCKED", "micro", host.MUTED)
+		host.wrap(Vector2(r.position.x + 4, r.position.y + 80), w - 8, str(DECKS[id][0]) if open else "?", "micro", host.GOLD if open else host.MUTED, 9.0)
+		if int(host.best.get("cards_won_" + id, 0)) > 0:
+			_suit(1, Vector2(r.end.x - 7, r.position.y + 7), 4.0, Color("#f0cc60"))     # won with this deck
+		if not open:
+			var need := i - _wins()
+			host.txt_c(r.get_center().x, r.end.y - 13, "WIN %d MORE" % need, "micro", host.MUTED)
+		elif picked:
+			host.txt_c(r.get_center().x, r.end.y - 13, "PICKED", "micro", Color("#f0cc60"))
+	host.wrap(Vector2(felt.position.x + 24, felt.position.y + 172), felt.size.x - 48, str(DECKS[show][0]) + ". " + str(DECKS[show][1]), "label", host.SCREEN_TEXT, 12.0)
+	TableButtons.draw(host, clock, "deck_go", Rect2(felt.get_center().x - 50, felt.position.y + 214, 100, 20), "New Game", true)
+	TableButtons.draw(host, clock, "book", Rect2(felt.end.x - 12 - 100, felt.position.y + 214, 100, 20), "Grimoire  %d/%d" % [_book_found(), _book_total()])
+
+
+# The cracks in the Gilded Queen's face: gold seams, more of them as her purse falls, and bits gone. In the
+# picture's pixels from her face's middle (233, 50). Two at the first crack; all of them, and the chips, at the second.
+const CRACKS := [
+	[[-4, -14], [-2, -9], [-5, -5], [-3, 0], [-5, 3]],
+	[[6, -2], [9, 2], [7, 6], [11, 10]],
+	[[-12, -6], [-8, -3], [-10, 2], [-6, 6], [-8, 12]],
+	[[0, 10], [2, 14], [-1, 18], [1, 24]],
+	[[-14, 22], [-10, 26], [-12, 32], [-9, 38]],
+	[[3, -16], [5, -12], [3, -8]],
+]
+const CHIPS := [[[10, -6], [14, -4], [12, 0], [9, -2]], [[-13, 4], [-10, 6], [-12, 9]], [[-2, 12], [2, 13], [0, 16]]]
+
+
+func _draw_cracks(felt: Rect2, off: Vector2) -> void:
+	var cv: CanvasItem = host.canvas
+	var kx := felt.size.x / 466.0
+	var at := func(p: Array) -> Vector2: return felt.position + Vector2((233.0 + float(p[0])) * kx + off.x, 50.0 + float(p[1]) + off.y)
+	var n := 2 if queen_phase == 1 else CRACKS.size()
+	var fresh := clampf((clock - crack_at) / 0.6, 0.0, 1.0)         # a new crack runs out from its start
+	var shine := 0.6 + 0.4 * sin(clock * 3.0)
+	if queen_phase >= 2:
+		for ch in CHIPS:                                            # bits fallen away: dark, edged in gold
+			var pts := PackedVector2Array()
+			for q in ch:
+				pts.append(at.call(q))
+			cv.draw_colored_polygon(pts, Color("#1a1024"))
+			pts.append(pts[0])
+			cv.draw_polyline(pts, Color(0.94, 0.8, 0.38, 0.9), 1.0)
+	for k in n:
+		var line: Array = CRACKS[k]
+		var new_one := (queen_phase == 1) or k >= 2
+		var segs := line.size() - 1
+		if new_one:
+			segs = maxi(1, int(ceilf(segs * fresh)))
+		for q in segs:
+			var a: Vector2 = at.call(line[q])
+			var b: Vector2 = at.call(line[q + 1])
+			cv.draw_line(a, b, Color(1.0, 0.9, 0.55, 0.3 * shine), 3.0)               # light leaking through
+			cv.draw_line(a + Vector2(1, 1), b + Vector2(1, 1), Color("#2a1408"), 1.0)  # the seam's shadow
+			cv.draw_line(a, b, Color("#ffd75a"), 1.0)
+
+
+# The Queen's purse as a great gold bar across the top of the table, chipping away (Zachary: "a giant gold health bar
+# that chips away as you steal her gold"), marked at each quarter where her face cracks.
+func _draw_queen_bar(felt: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	var shadow := _shadow()
+	cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 31)), Color(0.04, 0.03, 0.09, 0.8))
+	host.txt(Vector2(felt.position.x + 8, felt.position.y + 1), "FINAL TABLE   GAME %d   %s" % [queen_games + 1, _name().to_upper()], "micro", Color("#ff6070") if shadow else host.GOLD)
+	var stack := "HER GOLD %d" % roundi(stack_shown)
+	host.txt(Vector2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1), stack, "micro", host.GOLD)
+	var bar := Rect2(felt.position.x + 8, felt.position.y + 11, felt.size.x - 16, 8)
+	cv.draw_rect(bar.grow(1), Color("#150f24"))
+	cv.draw_rect(bar, Color("#2a1c47"))
+	var full := maxf(1.0, float(queen_full))
+	var f := clampf(stack_shown / full, 0.0, 1.0)
+	var g := clampf(bar_ghost / full, 0.0, 1.0)
+	if g > f:
+		cv.draw_rect(Rect2(bar.position.x + bar.size.x * f, bar.position.y, bar.size.x * (g - f), bar.size.y), Color(1.0, 0.95, 0.85, 0.85))
+	var body := Color("#8a1e3a") if shadow else Color("#d8aa3f")
+	var top := Color("#e0303a") if shadow else Color("#fff2c4")
+	var low := Color("#4a0a1e") if shadow else Color("#a45736")
+	cv.draw_rect(Rect2(bar.position, Vector2(bar.size.x * f, bar.size.y)), body)
+	cv.draw_rect(Rect2(bar.position, Vector2(bar.size.x * f, 2)), top)
+	cv.draw_rect(Rect2(bar.position.x, bar.end.y - 2, bar.size.x * f, 2), low)
+	var gx := fposmod(clock * 0.35, 1.4) - 0.2                     # a glint running along it
+	if gx > 0.0 and gx < f:
+		cv.draw_rect(Rect2(bar.position.x + bar.size.x * gx, bar.position.y + 2, 3, bar.size.y - 4), Color(1, 1, 1, 0.45))
+	for q in [0.25, 0.5, 0.75]:
+		var x: float = bar.position.x + bar.size.x * q
+		cv.draw_rect(Rect2(x, bar.position.y, 1, bar.size.y), Color("#150f24"))
+		_suit(1, Vector2(x + 0.5, bar.position.y - 1), 2.5, Color("#f0cc60") if f > q else Color("#e0303a"))
+	if queen_phase == 0:
+		host.txt(Vector2(felt.position.x + 8, felt.position.y + 20), "YOUR NAME IS IN BOTH DECKS.  STAKES RISE EACH GAME.  SPELLS RETURN EVERY 3 GAMES.", "micro", host.SCREEN_TEXT)
+		return
+	# her powers as tiles under the bar (hover one to read it); in her shadow form she still keeps the gilded ones
+	var n := 0
+	for k in range(1, queen_phase + 1):
+		var pic := str(QUEEN_TRICKS.get(k, "shadow_queen" if k == SHADOW_AT else "queen"))
+		var gilded := k < SHADOW_AT
+		_trick_tile(Rect2(felt.position + Vector2(6, 23) + _tile_step(n), Vector2(25, 25)), pic, str(QUEEN_TAGS[k]).capitalize(),
+			str(QUEEN_POWERS[k]), host.GOLD if gilded else Color("#d070ff"))
+		n += 1
+
+
+# A card's back, any size, tinted (the deck screen).
+func _draw_back(r: Rect2, tint: Color) -> void:
+	var cv: CanvasItem = host.canvas
+	cv.draw_colored_polygon(host.cut_rect(Rect2(r.position + Vector2(1, 2), r.size), 3), Color(0, 0, 0, 0.35))
+	cv.draw_colored_polygon(host.cut_rect(r.grow(1), 3), Color("#150f24"))
+	if not sheet_tried:
+		sheet_tried = true
+		sheet = _texture("res://art/arcade/cards.png")
+	if sheet != null:
+		cv.draw_texture_rect_region(sheet, r, Rect2(0, 8 * 42, 30, 42), tint)
+	else:
+		cv.draw_colored_polygon(host.cut_rect(r, 3), Color("#4a2f7a") * tint)
+		_suit(1, r.get_center(), r.size.x * 0.27, Color("#f0cc60"))
+
+
+func _draw_pick(felt: Rect2) -> void:
+	_dim(felt, str(CHARMS[pick_kind][0]).to_upper(), str(CHARMS[pick_kind][1]).to_upper())
+	var x0 := felt.get_center().x - (pick_cards.size() * 56 - 26) / 2.0
+	for i in pick_cards.size():
+		var at := Vector2(x0 + i * 56, felt.position.y + 90)
+		_draw_card(pick_cards[i], at)
+		var c: Dictionary = pick_cards[i]
+		if not bool(c["star"]):
+			host.txt_c(at.x + 15, at.y + 46, str(COURTS[int(c["suit"])]).to_upper(), "micro", host.SCREEN_TEXT)
+		TableButtons.draw(host, clock, "pick/%d" % i, Rect2(at.x - 5, at.y + 62, 40, 18), "%d" % (i + 1), host.hover == "pick/%d" % i)
+	TableButtons.draw(host, clock, "skip", Rect2(felt.get_center().x - 40, felt.position.y + 214, 80, 20), "Skip")
+
+
+func _draw_shop(felt: Rect2) -> void:
+	_dim(felt, "THE MOONLIT MARKET", "NEXT: %s  /  %s" % [DEALERS[next_dealer][0], TRICK_SHORT.get(next_dealer, "Win back your name")])
+	_trick_tile(Rect2(felt.position + Vector2(8, 6), Vector2(26, 26)), next_dealer, DEALERS[next_dealer][0], DEALERS[next_dealer][1], host.GOLD)
+	var w := 108.0
+	var x0 := felt.get_center().x - (w * shop_items.size() + 6 * (shop_items.size() - 1)) / 2.0
+	for i in shop_items.size():
+		var item: Dictionary = shop_items[i]
+		var r := Rect2(x0 + i * (w + 6), felt.position.y + 45, w, 166)
+		if bool(item["sold"]):
+			host.canvas.draw_colored_polygon(host.cut_rect(r, 4), Color(0.04, 0.03, 0.09, 0.6))
+			host.txt_c(r.get_center().x, r.get_center().y - 6, "SOLD", "micro", host.MUTED)
+			continue
+		_tile(r, i + 1, "%s/%s" % [item["kind"], item["id"]], "buy/%d" % i, "Buy  %d" % int(item["price"]), _can_buy(item), false)
+	var y := felt.position.y + 214
+	var x := felt.position.x + 12
+	TableButtons.draw(host, clock, "reroll", Rect2(x, y, 80, 20), "Reroll  free" if _reroll_price() == 0 else "Reroll  %d" % _reroll_price(), false, gold >= _reroll_price())
+	if sell_what.begins_with("seat/") and sell_what.substr(5).to_int() < patrons.size():
+		TableButtons.draw(host, clock, "sell", Rect2(x + 86, y, 170, 20), "Sell %s  +%d" % [PATRONS[patrons[sell_what.substr(5).to_int()]][0], _sell_price(str(patrons[sell_what.substr(5).to_int()]))])
+	elif sell_what.begins_with("spell/") and spells.has(sell_what.substr(6)):
+		TableButtons.draw(host, clock, "sell", Rect2(x + 86, y, 170, 20), "Sell %s  +%d" % [SPELLS[sell_what.substr(6)][0], SELL_SPELL])
+	else:
+		host.txt(Vector2(x + 90, y + 4), "CLICK A PATRON OR A SPELL TO SELL IT", "micro", host.SCREEN_TEXT)
+	if dealer == "sorrel" and not host.best.has("cards_tip_market_done"):
+		# Sorrel's parting words, the first time you reach the market, on a plate under the stalls
+		var nw := _seat_rect(0).position.x - felt.position.x - 20    # (left of your patron seats)
+		var note := Rect2(felt.position.x + 12, y + 28, nw, 12.0 * host.lines(nw - 12, MARKET_LESSON, "label") + 10)
+		host.canvas.draw_colored_polygon(host.cut_rect(note, 3), Color(1.0, 0.96, 0.86, 0.95))
+		host.wrap(note.position + Vector2(6, 5), note.size.x - 12, MARKET_LESSON, "label", Color(0.16, 0.11, 0.24), 12.0)
+	TableButtons.draw(host, clock, "leave_shop", Rect2(felt.end.x - 12 - 100, y, 100, 20), "Face the Queen" if rounds_done >= RUN_LEN and not house_broken else "Next Dealer", true)
+
+
+func _over_line() -> String:
+	if dealer == "queen" or dealer == "shadow_queen":
+		return "%s took the last of it, in game %d of the final table." % [_name(), queen_games + 1]
+	if game_no > GAMES:
+		return "%s took the last of it, in game %d." % [_name(), game_no]
+	return "%s took the last of it, in game %d of %d." % [_name(), game_no, GAMES]
+
+
+# The run's end (Z's After Dark pack, 12 Dec): VICTORY under the crown or BANKRUPT over the empty purse, the run record
+# counting up in a framed card, and the patron who brought in the most gold.
+func _draw_over(felt: Rect2) -> void:
+	var cv: CanvasItem = host.canvas
+	var won: bool = phase == "won"
+	var t := clock - over_at
+	var tone: Color = host.GOLD if won else Color("#8fd0ff")
+	cv.draw_rect(felt, Color(0.03, 0.02, 0.07, 0.9))
+	var grove := _pack_part("grove")
+	if grove != null:
+		cv.draw_texture_rect_region(grove, felt, Rect2(320 - felt.size.x / 2.0, 180 - felt.size.y / 2.0, felt.size.x, felt.size.y), Color(1, 1, 1, 0.68))
+	var h := roundf(12.0 * (1.0 - clampf(t / 0.5, 0.0, 1.0)))
+	# the left: the crown or the purse, the word, what it means
+	var lx := felt.position.x + 112
+	var ly := felt.position.y + 108
+	cv.draw_colored_polygon(PackedVector2Array([Vector2(lx, ly - 90), Vector2(lx + 100, ly), Vector2(lx, ly + 90), Vector2(lx - 100, ly)]), Color(tone, 0.08 + 0.03 * sin(t * 2.0)))
+	var pic := _pack_part("crown" if won else "purse")
+	if pic != null:
+		cv.draw_texture(pic, Vector2(roundf(lx - 85), roundf(ly - 58 + h + (roundf(3.0 * sin(t * 2.0)) if won else 0.0))))
+	if won:
+		for j in 5:
+			var pt: Vector2 = [Vector2(-70, -12), Vector2(0, -41), Vector2(48, -29), Vector2(11, 27), Vector2(-35, -13)][j]
+			_af_spark(Vector2(lx, ly) + pt, 5.0 * (0.5 + 0.5 * sin((t + j * 0.44) * TAU / 2.42)), Color.WHITE, 1.0)
+	else:
+		for i in 7:
+			var a := fmod(0.19 * i + t * 0.29, 1.0)
+			_af_mote(12, Vector2(lx + 59 - 140 * a, ly - 51 + 113 * a + 9 * sin(i + a * 7)), float(i), 0.7, sin(PI * a), i + a * 5)
+	for j in 26:
+		var a := fmod(t * 0.35 + 0.617 * j, 1.0)
+		var px := felt.position.x + 10 + (j * 73) % 210
+		if won:
+			_af_spark(Vector2(px, felt.position.y + 220 - 140 * a), 2.0 * sin(PI * a), host.GOLD, sin(PI * a))
+		else:
+			cv.draw_line(Vector2(px, felt.position.y + 70 + 180 * a), Vector2(px - 3, felt.position.y + 79 + 180 * a), Color("#8fd0ff", 0.42 * sin(PI * a)), 1.0)
+	cv.draw_set_transform(Vector2(lx, ly + 70), 0.0, Vector2(2, 2))
+	host.txt_c(0, 0, "VICTORY" if won else "BANKRUPT", "strong", tone)
+	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	host.txt_c(lx, ly + 104, "YOUR NAME IS YOURS AGAIN." if won else "THE HOUSE KEEPS YOUR NAME.", "micro", host.IVORY)
+	var why := ("\"%s\"  - Sorrel" % flirt_line) if won and flirt_line != "" else (over_why if over_why != "" else ("" if won else _over_line()))
+	if why != "":
+		host.wrap(Vector2(lx - 100, ly + 117), 200, why, "label", Color("#8fe8c4") if won else host.MUTED, 11.0)
+	# the right: the run record
+	var r := Rect2(felt.position.x + 236, felt.position.y + 24 + h, 206, 238)
+	_af_frame(r, tone)
+	host.txt_c(r.get_center().x, r.position.y + 12, "RUN RECORD", "strong", tone)
+	var rows: Array = [["DEALERS BEATEN", rounds_done], ["HANDS PLAYED", games_played], ["BEST PAYOUT", best_win], ["FAIRY GOLD", gold if not won else maxi(gold, peak_gold)]]
+	for i in rows.size():
+		var y := r.position.y + 38 + 17 * i
+		var k := clampf((t - 0.45 - i * 0.12) / 0.78, 0.0, 1.0)
+		var v := str(roundi(float(rows[i][1]) * k))
+		host.txt(Vector2(r.position.x + 14, y), str(rows[i][0]), "micro", Color("#b995e8"))
+		host.txt(Vector2(r.end.x - 14 - host.width(v, "label"), y - 2), v, "label", host.IVORY)
+	host.txt_c(r.get_center().x, r.position.y + 108, "A NEW BEST!" if new_best else "BEST  %d DEALERS" % int(host.best.get("cards", 0)), "micro", host.TEAL)
+	cv.draw_rect(Rect2(r.position.x + 12, r.position.y + 122, r.size.x - 24, 1), Color(tone, 0.6))
+	# the most valuable patron: the one whose multipliers and adds brought in the most gold this run
+	var mvp := ""
+	var most := 0
+	for id in mvp_gold:
+		if int(mvp_gold[id]) > most and PATRONS.has(str(id)):
+			most = int(mvp_gold[id])
+			mvp = str(id)
+	host.txt(Vector2(r.position.x + 82, r.position.y + 132), "MOST VALUABLE", "micro", tone)
+	host.txt(Vector2(r.position.x + 82, r.position.y + 141), "PATRON", "micro", tone)
+	if mvp != "":
+		if not art_big.has(mvp):
+			art_big[mvp] = _texture("res://art/arcade/patrons/%s_big.png" % mvp)
+		var pr := Rect2(r.position.x + 14, r.position.y + 130, 60, 52)
+		cv.draw_rect(pr.grow(1), Color(tone, 0.6))
+		if art_big[mvp] != null:
+			cv.draw_texture(art_big[mvp], pr.position)
+		FX.marked(cv, "portrait", pr, "gilded" if won else "glass", false, clock, 0)
+		host.wrap(Vector2(r.position.x + 82, r.position.y + 153), r.size.x - 92, str(PATRONS[mvp][0]).to_upper(), "micro", host.IVORY, 9.0)
+		host.txt(Vector2(r.position.x + 82, r.position.y + 172), "+%d GOLD" % most, "label", Color("#7fd6b4"))
+	else:
+		host.txt(Vector2(r.position.x + 82, r.position.y + 156), "NONE THIS RUN", "micro", host.MUTED)
+	# the outlasted, in a line
+	var names := "No one yet" if beaten.is_empty() else ", ".join(PackedStringArray(beaten))
+	host.wrap(Vector2(r.position.x + 14, r.position.y + 192), r.size.x - 28, "Outlasted: " + names, "micro", host.MUTED, 9.0)
+	cv.draw_rect(felt, Color(0.03, 0.02, 0.07, 1.0 - clampf(t / 0.42, 0.0, 1.0)))
+	var br := Rect2(felt.position.x + 236, felt.end.y - 34, 206, 20)
+	if won:
+		TableButtons.draw(host, clock, "keep", Rect2(br.position.x, br.position.y, 100, 20), "Free Play", true)
+	else:
+		TableButtons.draw(host, clock, "again", Rect2(br.position.x, br.position.y, 100, 20), "Play Again", true)
+	TableButtons.draw(host, clock, "leave", Rect2(br.end.x - 100, br.position.y, 100, 20), "Leave")
