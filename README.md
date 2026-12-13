@@ -3,7 +3,14 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
-## Mobile test v6
+## Mobile test v7
+
+**Winning hands pay gold. Empty a dealer’s purse for one prize.** In Classic, lasting five games with gold still in the dealer’s purse opens the Moonlit Market without a free choice. In the Hunt you must clear every table. Aurelith’s two forms count as one dealer.
+
+- A regular clear offers one pick from the available spells, charms and gold. You can skip it.
+- A Classic sweep before game five or a Hunt miniboss gives a pack as the prize, plus the existing gold bounty. Hedgehog still works on packs.
+- From deal 10 at a Hunt table, a net win on the main deal also drains one Low bet from the dealer. It adds no player gold, triggers at most once across a split and respects the first-win guard. Side bets do not count.
+- Moon Hare now blinks, flicks its ears and leaps over the table when a streak multiplies a win. The first win starts the streak, then the next pays ×1.5, then ×2. A push holds it and a loss clears it. Spring Hare and Moon Hare can both trigger.
 
 New runs have **four spell slots**. Crowded Table removes one, leaving three on every deck. Puck’s Bones keeps Flip, Peek and Redraw. Dark spells do not use a slot. Continuing a run preserves its saved capacity.
 

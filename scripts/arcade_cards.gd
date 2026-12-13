@@ -16,8 +16,8 @@ extends RefCounted
 #     Each spell is cast once a round. A red seal makes it twice; a glass seal any number of times, with a 1 in 4
 #     chance each cast that it shatters. Seals come from charm packs. At capacity, swap one or keep the current set.
 #   - Patrons are joker-sized cards on your rail with room for art; each spell has its own colour and motif.
-# After a game you WIN you take one of three rewards (Claude's call: not after every game). When the dealer changes
-# you visit the Moonlit Market: patrons and packs, a reroll, and you can sell a patron or a spell.
+# A hand pays out in gold. Emptying the dealer's purse earns one choice before the market.
+# A Classic sweep or Hunt miniboss grants a pack as that choice, plus its gold bounty.
 # Names, numbers and every text are Claude's placeholders. Everything is drawn in straight lines. The scenes are
 # art/arcade/gloaming_<dealer>.png and patron art art/arcade/patrons/<id>.png (30 x 26) when they exist; without
 # them the cards sit on the plain dark screen and patrons show an emblem.
@@ -98,7 +98,7 @@ const PATRONS := {
 	# (Zachary, 10 Dec: "take echo bell without the downside, remove moon hare for now. add hunt horn". The Moon Hare's
 	# code, art and sound are kept for later: put its line back to bring it in.)
 	# (The full version, 12 Dec: the Moon Hare is back.)
-	"moonhare": ["Moon Hare", "Each win in a row adds x0.5 to your wins. A loss starts it over.", 7, false],
+	"moonhare": ["Moon Hare", "Win twice in a row for x1.5. Each new win adds x0.5. A loss resets it.", 7, false],
 	"echo": ["Echo Bell", "Copies a compatible patron to its right. Move it to change the target.", 8, false],
 	# (Zachary, 10 Dec: "something like reflecting pool, rare card after beating the next dealer, sell or remove to
 	# duplicate another patron", like Balatro's Invisible Joker)
@@ -581,9 +581,9 @@ const HUNT_PACE_GAME := 10
 var crown_losses := 0            # one mark per net loss on the main deal, across both Queen forms
 var first_guard := false         # first win against a new final form, cleared even by a small win
 var guard_blocked := false
+var hunt_guard_used := false      # an ordinary guarded win cannot add a late Hunt drain
 var queen_bonus := 0             # fixed when the player meets Aurelith
 var queen_guard_left := -1       # remaining damage allowed during this deal only
-var purse_finished := false      # reward emptied a long Hunt table, so the farewell owes no second reward
 var crack_at := -10.0           # clock when her face last cracked
 var bar_ghost := 0.0            # the gold bar's white trail as it chips away
 # The Queen's boss animations (Zachary, 10 Dec: "she should have a lot of animations as the final boss"): she fades
@@ -1419,7 +1419,6 @@ func _begin_round() -> void:
 	crowned = false
 	queen_games = 0
 	crown_losses = 0
-	purse_finished = false
 	queen_phase = 0
 	boss = ""
 	game_no = 1                          # (before her purse is counted: the Huntress doubles every third game's bets)
@@ -1581,6 +1580,8 @@ func _bet_names() -> Array:
 
 func _pursuit_hint() -> String:
 	var low := int(_bets()[0])
+	if _hunt_drain() > 0 and not (_final_table() and first_guard):
+		return "Pursuit   Win +%d, her purse -%d. Net win drains %d more." % [2 * low, 5 * low, low]
 	return "Pursuit   Win +%d, her purse -%d. Lose %d, she keeps it all." % [2 * low, 5 * low, 3 * low]
 
 
@@ -1711,6 +1712,7 @@ func _deal() -> void:
 	won_last = false
 	last_how = ""
 	guard_blocked = false
+	hunt_guard_used = false
 	dealer_bust = false
 	glam_extra.clear()
 	dice_wait.clear()
@@ -2283,7 +2285,7 @@ const LESSONS := {
 	"hit": "Hit for another card, or end your turn. Faces count 10. Aces, 1 or 11.",
 	"spells": "Your spells, on the side: each one works once per dealer. Don't tell anyone I told you.",
 	"shoe": "Cards you've seen stay out till the next dealer shuffles. Watch the count by the shoe. If you're clever.",
-	"won": "Well played! I'm not supposed to root for the guests. I am anyway.",
+	"won": "The gold's yours, love. Empty my purse for a prize. Save some for the market!",
 	"lost": "Unlucky. If the Queen weren't watching, I'd slip that back to you.",
 	"purse": "Empty my purse before the fifth game and you're paid for every game skipped.",
 	"out": "Cleaned out! Meaner dealers come next, then the Queen. Win your name back... then come find me?",
@@ -2419,7 +2421,7 @@ func _finish() -> void:
 		won = won or how == "win"
 		all_push = all_push and how == "push"
 		words.append({"win": "wins", "lose": "loses", "push": "pushes"}[how])
-	# Winning a leg earns the regular reward. Even Odds needs a push on every leg.
+	# A win on either leg counts for the dialogue. Even Odds needs a push on every leg.
 	won_last = won
 	last_how = "push" if all_push else ("win" if won else "lose")
 	if gold - before >= 100:
@@ -2908,7 +2910,7 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 		if has("moonhare") and moon_run > 0:
 			var m := 1.0 + 0.5 * moon_run
 			base = ceili(base * m)
-			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(m), "sum": base, "patron": "moonhare"})
+			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(m), "sum": base, "patron": "moonhare", "moon_bound": true})
 		moon_run += 1
 		var queens := 0
 		var sevens := 0
@@ -3073,9 +3075,19 @@ func _final_table() -> bool:
 	return not house_broken and (dealer == "queen" or boss == "final")
 
 
+# Keep the old long-table drain, independently of the dealer prize.
+func _hunt_drain() -> int:
+	return int(_bets()[0]) if _hunt_table() and game_no >= HUNT_PACE_GAME else 0
+
+
 # Score the main deal after ALL split hands and before any end wager or reward.
 func _score_final_deal(before: int) -> void:
 	queen_guard_left = -1
+	if won_last and gold > before and dealer_stack > 0 and not hunt_guard_used:
+		var drain := mini(dealer_stack, _hunt_drain())
+		if drain > 0:
+			dealer_stack -= drain
+			message += "  Hunt drains %d." % drain
 	if _final_table() and gold < before:
 		crown_losses = mini(crown_losses + 1, CROWN_LIMIT)
 
@@ -3095,6 +3107,7 @@ func _take_from_dealer(amount: int, minus_21: bool) -> void:
 			queen_guard_left = floori(queen_full * 0.5)
 		elif not doubled and not minus_21 and _my_total() != 21:
 			var cap := maxi(1, ceili(queen_full * 0.5))
+			hunt_guard_used = true
 			guard_blocked = amount > cap
 			amount = mini(amount, cap)
 	if queen_guard_left >= 0:
@@ -4186,7 +4199,7 @@ func _tally_step(st: Dictionary) -> void:
 			seat_pop_i[i] = clock
 			_sparks(_seat_rect(i).get_center(), 8, gold_col, 60.0)
 		host.sfx("gt_pt_" + who, 1.0 if patrons[seats[0]] != "echo" else 1.12, -4.0)
-		if SEASON_RUN.has(who):
+		if SEASON_RUN.has(who) and (who != "moonhare" or st.has("moon_bound")):
 			_critter(who, _seat_rect(seats[0]).get_center(), _hand_at())
 		if not st.has("at"):
 			at = _seat_rect(seats[0]).position + Vector2(PATRON_W / 2.0, -10)
@@ -4422,7 +4435,7 @@ func _wager_end() -> String:
 	return _wager_settle(false)
 
 
-# "Next" after a game: a reward if you won it, then on with the round.
+# Settle the hand first. Resolve the prize only when the dealer leaves.
 func _after_game() -> void:
 	if phase != "result":
 		return
@@ -4450,17 +4463,31 @@ func _after_game() -> void:
 
 
 var outlast_said := false           # her "you outlasted me" line has been said this table
-var shed_due := false               # the Gilded Queen's purse is empty: she unmasks after the result and reward
+var shed_due := false               # the Gilded Queen's purse is empty: she unmasks after the result
 
 
 func _continue_result() -> void:
-	if purse_finished:
-		purse_finished = false
+	if phase not in ["result", "farewell"]:
+		return
+	# A won hand pays gold. A push, split or side effect can also end a table,
+	# so test the purse, not won_last. The Queen's two forms share one prize.
+	var queen_fight := dealer == "queen" and not house_broken
+	if dealer_stack > 0 or (queen_fight and not _shadow()):
 		_advance()
-	elif won_last:
-		_offer_rewards()
+		return
+
+	# The bonus pack IS the dealer's prize. Claiming it leads directly to the shop.
+	if _hunt_table() and boss == "mid":
+		sweep_gold = 6 * int(_bets()[0])
+	elif not _hunt_table() and not queen_fight and game_no < GAMES:
+		sweep_gold = 4 * int(_bets()[0]) * (GAMES - game_no)
 	else:
-		_advance()
+		_offer_rewards()
+		return
+	gold += sweep_gold
+	resume_to = "enter_shop"
+	phase = "sweep"
+	host.sfx("gt_house", 1.12)
 
 
 func _advance() -> void:
@@ -4468,12 +4495,6 @@ func _advance() -> void:
 		if dealer_stack <= 0:
 			if boss == "final":
 				_hunt_won()
-			elif boss == "mid":
-				sweep_gold = 6 * int(_bets()[0])     # a boss's bounty, and a free pack
-				gold += sweep_gold
-				resume_to = "enter_shop"
-				phase = "sweep"
-				host.sfx("gt_house", 1.12)
 			else:
 				_enter_shop()
 			return
@@ -4505,14 +4526,7 @@ func _advance() -> void:
 		if said != "":
 			message = said
 		return
-	if dealer_stack <= 0 and game_no < GAMES:
-		# she's out of gold early: gold for every game skipped and a free pack, and the next dealer sits down
-		sweep_gold = 4 * int(_bets()[0]) * (GAMES - game_no)
-		gold += sweep_gold
-		resume_to = "enter_shop"
-		phase = "sweep"
-		host.sfx("gt_house", 1.12)
-	elif dealer_stack <= 0 or game_no >= GAMES:
+	if dealer_stack <= 0 or game_no >= GAMES:
 		_enter_shop()
 	else:
 		game_no += 1
@@ -4883,13 +4897,6 @@ func _reward_gold() -> int:
 	return 2 + int(_bets()[0])
 
 
-# Only long Hunt tables get help. Choosing the purse still gives the usual gold.
-func _purse_damage() -> int:
-	if not _hunt_table() or game_no < HUNT_PACE_GAME or dealer_stack <= 0:
-		return 0
-	return mini(int(_bets()[0]), dealer_stack)
-
-
 # [what kind, its name, what it does] for a reward, a pack's choice or a shop item.
 func _describe(o: String) -> Array:
 	if o.begins_with("spell/"):
@@ -4912,9 +4919,7 @@ func _describe(o: String) -> Array:
 	if o.begins_with("wager/"):
 		var id := o.substr(6)
 		return ["WAGER", str(WAGERS[id][0]), "A side bet. %s %s" % [WAGERS[id][1], _wager_pay_text(id)]]
-	var damage := _purse_damage()
-	var note := " She loses %d." % damage if damage > 0 else ""
-	return ["FAIRY GOLD", "A purse", "Take %d gold." % _reward_gold() + note]
+	return ["FAIRY GOLD", "A purse", "Take %d gold." % _reward_gold()]
 
 
 func _take_reward(i: int) -> void:
@@ -4928,13 +4933,7 @@ func _take_reward(i: int) -> void:
 		_get_charm(o.substr(6))
 	else:
 		gold += _reward_gold()
-		var damage := _purse_damage()
-		dealer_stack -= damage
-		if damage > 0 and dealer_stack == 0:
-			purse_finished = true
-			_af_farewell(dealer)
-		else:
-			_resume()
+		_resume()
 
 
 # A new spell: straight in if there's a free slot, otherwise you choose one to replace (or keep yours).
@@ -5707,7 +5706,7 @@ func _queen_check() -> void:
 		return
 	if dealer_stack <= 0:
 		if not _shadow():
-			shed_due = true              # she sheds her mask once you're past this hand's result and reward (Z, 12 Dec)
+			shed_due = true              # one form down, still the same dealer
 		return
 	var f := float(dealer_stack) / float(queen_full)
 	var q := 0 if f > 0.75 else (1 if f > 0.5 else (2 if f > 0.25 else 3))
@@ -6319,7 +6318,8 @@ func _sparks(at: Vector2, n: int, col: Color, speed: float = 70.0) -> void:
 # they trigger"): the Hare hops to your hand and away, the Bee loops round it, the Fox dashes in for the card and
 # off with it, the Owl swoops down on the dealer's card and carries it off. Each leaves its season behind it:
 # petals, pollen, falling leaves, snow.
-const SEASON_RUN := {"hare": ["hop", 1.5, ["#ff9ac8", "#9fe07a", "#fff2c4"]], "bee": ["loop", 1.6, ["#ffd75a", "#fff2c4", "#f0a050"]],
+const SEASON_RUN := {"moonhare": ["moon", 1.5, ["#ffdf89", "#c9b7ff", "#90eaff"]],
+	"hare": ["hop", 1.5, ["#ff9ac8", "#9fe07a", "#fff2c4"]], "bee": ["loop", 1.6, ["#ffd75a", "#fff2c4", "#f0a050"]],
 	"fox": ["dash", 1.3, ["#e07a3a", "#c0403a", "#f0a050"]], "owl": ["swoop", 1.6, ["#ffffff", "#d8e4f8", "#bfe6ff"]]}
 
 
@@ -6328,12 +6328,54 @@ func _critter(id: String, from: Vector2, to: Vector2) -> void:
 	fx.append({"kind": "critter", "id": id, "a": from, "b": to, "t": 0.0, "dur": float(run[1]), "life": float(run[1]), "path": str(run[0])})
 
 
+# The Moon Hare springs from its seat, clears the cards, then bounds off the edge.
+# Keep it above the Spring Hare's path so both patrons can play in the same count.
+func _moon_bound(a: Vector2, b: Vector2, k: float) -> Array:
+	var dir := -1.0 if b.x <= a.x else 1.0
+	var near := b + Vector2(-dir * 131, -20)
+	var far := b + Vector2(dir * 122, -20)
+	var exit := Vector2(felt_at.position.x - 26 if dir < 0 else felt_at.end.x + 26, b.y - 50)
+	var step := minf(3.0, k * 3.0)
+	var leg := mini(2, int(step))
+	var start: Vector2 = [a, near, far][leg]
+	var finish: Vector2 = [near, far, exit][leg]
+	var u := step - leg
+	var lift: float = [21.0, 108.0, 45.0][leg]
+	# Gather and land on the ground frames of the strip.
+	var flight := clampf((u - 0.1) / 0.78, 0.0, 1.0)
+	var pos := start.lerp(finish, smoothstep(0.0, 1.0, u))
+	if leg == 0:
+		# Clear the hand total sideways before rising from the patron rail.
+		pos.x = lerpf(start.x, finish.x, 1.0 - pow(1.0 - u, 3.0))
+		pos.y = lerpf(start.y, finish.y, u * u)
+	pos.y -= 4.0 * flight * (1.0 - flight) * lift
+	return [pos, finish.x > start.x]
+
+
+# Sample past positions instead of rolling random particles in the deal's RNG.
+func _moon_trail(cv: CanvasItem, f: Dictionary, k: float, fade: float) -> void:
+	var palette: Array = SEASON_RUN["moonhare"][2]
+	for j in 11:
+		var t := k - float(j + 1) * 0.013
+		if t < 0.0:
+			break
+		var point: Vector2 = _moon_bound(f["a"], f["b"], t)[0]
+		var p := (point + Vector2(0, sin(t * 91.0) * 4.0 + j * 0.8)).round()
+		var tint := Color(Color(palette[j % 3]), fade * (1.0 - j * 0.08))
+		cv.draw_rect(Rect2(p, Vector2(2, 2)), tint)
+		if j % 4 == 1:
+			cv.draw_rect(Rect2(p + Vector2(-1, 0), Vector2(4, 1)), tint)
+			cv.draw_rect(Rect2(p + Vector2(0, -2), Vector2(1, 6)), tint)
+
+
 # Where a critter is at time k (0 to 1), and which way it faces.
 func _critter_at(f: Dictionary, k: float) -> Array:
 	var a: Vector2 = f["a"]
 	var b: Vector2 = f["b"]
 	var away := Vector2(felt_at.position.x - 30 if b.x < a.x else felt_at.end.x + 30, b.y - 30)
 	match str(f["path"]):
+		"moon":
+			return _moon_bound(a, b, k)
 		"hop":
 			# hops to the hand in three bounds, then three more off the far side
 			var leg := k * 2.0
@@ -6391,6 +6433,7 @@ func _critter_trail(f: Dictionary) -> void:
 # The season critters' animated strips (Z's pack, 11 Dec): art/arcade/seasonal/<id>.png, twelve 48 x 48 frames facing right.
 # id: [frames a second, the point a carried card hangs from in each frame (fox jaw, owl talons), or []]
 const SEASON_FRAMES := {
+	"moonhare": [24, []],
 	"hare": [18, []],
 	"bee": [25, []],
 	"fox": [24, [Vector2(41, 29), Vector2(42, 27), Vector2(43, 26), Vector2(44, 26), Vector2(44, 27), Vector2(44, 28), Vector2(43, 30), Vector2(42, 31), Vector2(41, 31), Vector2(40, 31), Vector2(40, 30), Vector2(40, 30)]],
@@ -6417,7 +6460,10 @@ func _draw_critter(f: Dictionary) -> void:
 	var wob := sin(float(f["t"]) * 18.0) * 0.12 if str(f["path"]) in ["loop", "swoop"] and strip == null else 0.0
 	var sf: Array = SEASON_FRAMES.get(id, [12, []])
 	var frame := int(float(f["t"]) * float(sf[0])) % 12
-	cv.draw_colored_polygon(PackedVector2Array([p + Vector2(-9, 13), p + Vector2(9, 13), p + Vector2(6, 15), p + Vector2(-6, 15)]), Color(0, 0, 0, 0.25 * fade))
+	if id == "moonhare":
+		_moon_trail(cv, f, k, fade)
+	else:
+		cv.draw_colored_polygon(PackedVector2Array([p + Vector2(-9, 13), p + Vector2(9, 13), p + Vector2(6, 15), p + Vector2(-6, 15)]), Color(0, 0, 0, 0.25 * fade))
 	cv.draw_set_transform(p, wob, Vector2(1.0 if right else -1.0, 1.0))
 	if strip != null:
 		cv.draw_texture_rect_region(strip, Rect2(-24, -24, 48, 48), Rect2(frame * 48, 0, 48, 48), Color(1, 1, 1, fade))
@@ -6742,7 +6788,7 @@ func _fx_tick(delta: float) -> void:
 			f["t"] = float(f["t"]) + delta
 		elif str(f["kind"]) == "critter":
 			f["t"] = float(f["t"]) + delta
-			if rng.randf() < delta * 40.0:
+			if f["id"] != "moonhare" and rng.randf() < delta * 40.0:
 				_critter_trail(f)
 		else:
 			f["p"] = Vector2(f["p"]) + Vector2(f["v"]) * delta
@@ -7087,7 +7133,6 @@ func press(id: String) -> void:
 		if phase == "sweep":
 			_open_pack(str(PACKS.keys()[clampi(id.substr(6).to_int(), 0, PACKS.size() - 1)]))
 	elif id == "skip":
-		# (a won game's reward can be passed up too: Zachary, 9 Dec, "there is not a skip button")
 		if phase in ["reward", "pack", "swap", "pickspell", "pick", "pickdark"]:
 			if phase == "pack":
 				sell_what = ""
@@ -7253,10 +7298,7 @@ func click() -> void:
 
 
 func cancel() -> void:
-	# Leaving a finished round that leads straight to the shop still saves that market.
-	if _af_busy() and not won_last and game_no >= GAMES:
-		af_kind = ""
-		_advance()
+	# An unfinished prize is still part of this deal until the market checkpoint.
 	host.hide_game()
 
 
@@ -7555,6 +7597,9 @@ func draw(area: Rect2) -> void:
 			total_x = dx - tag_width - 4
 		_tag(Vector2(total_x, dy + ds.y * 0.5 - 7), shown, host.SCREEN_TEXT, "strong" if host.touch else "micro")
 	var say := message
+	# Let the payout numbers clear the result strip before showing the summary.
+	if phase == "result" and fx.any(func(effect): return effect["kind"] == "word" and effect["life"] > 0.25):
+		say = ""
 	if phase == "bet":
 		say = "Place your bet. Bankrupt her to win back your name." if dealer == "queen" else "Place your bet. Empty her stack before game %d for a big prize." % GAMES
 		if _hunt_table():
@@ -7570,8 +7615,9 @@ func draw(area: Rect2) -> void:
 				say = "Win before you lose gold on 3 deals to earn a crown."
 			else:
 				say = "The crown slipped away. You can still win."
-		elif _hunt_table() and not _hunt_game() and game_no >= HUNT_PACE_GAME:
-			say = "Win and take the gold reward to drain her purse faster."
+		if _hunt_drain() > 0 and not (_final_table() and first_guard):
+			var lead := "Bets doubled. " if _hunt_game() else ""
+			say = lead + "A net win drains %d extra from her purse." % _hunt_drain()
 		if _hunt_table() and host.hover == "bet/2":
 			say = _pursuit_hint()
 	# Bring back the hint as the nameplate clears the felt.
@@ -7713,7 +7759,7 @@ func draw(area: Rect2) -> void:
 	side_at = panel
 	_draw_side(panel)
 	match phase:
-		"reward": _draw_choices(felt, "YOU WON THE GAME", "TAKE ONE, OR SKIP", offers, "offer", "Take it", true, false)
+		"reward": _draw_choices(felt, "DEALER BEATEN", "TAKE ONE, OR SKIP", offers, "offer", "Take it", true, false)
 		"pack": _draw_choices(felt, str(PACKS[pack_kind][0]).to_upper(), _pack_prompt(), pack_choices, "pack", "Keep it", true, false)
 		"pickdark":
 			_dim(felt, "SHADOW SEAL", host.click_word().to_upper() + " ONE OF YOUR SPELLS OR PATRONS TO TURN IT DARK")
@@ -8303,6 +8349,34 @@ const PATRON_W := 40.0
 const PATRON_H := 54.0
 
 
+# Sparse holds make an ear flick, a quick blink, then a glint on the pendant.
+# Both sizes use the same clock, even when an offer is cropped or a card is dragged.
+const MOON_IDLE := [0,0,0,0,0,0,0,0, 1,2,3,4,5,7,1,0, 0,0,0,0,0,0,0,0,
+	8,9,10,11,12,13,0,0, 0,0,0,0,0,0,0,0, 1,2,3,4,5,6,7,6,5,1,0,0,0,0,0,0]
+
+
+func _patron_picture(id: String, dst: Rect2) -> void:
+	var large := dst.size.x == 60.0
+	var texture: Texture2D = art_big[id] if large else art[id]
+	var src := Rect2(0, floorf((texture.get_height() - dst.size.y) * 0.5), dst.size.x, dst.size.y)
+	if id == "moonhare":
+		var key := "moonhare_idle_big" if large else "moonhare_idle"
+		if not art.has(key):
+			art[key] = _texture("res://art/arcade/patrons/%s.png" % key)
+		if art[key] != null:
+			texture = art[key]
+			var frame: int = MOON_IDLE[int(clock * 12.0) % MOON_IDLE.size()]
+			src.position.x = frame * src.size.x
+			# Fit the whole silhouette in a short shop window.
+			if large and dst.size.y < 52.0:
+				src.position.y = 0.0
+				src.size.y = 52.0
+				var width := roundf(dst.size.y * 60.0 / 52.0)
+				dst.position.x += floorf((dst.size.x - width) / 2.0)
+				dst.size.x = width
+	host.canvas.draw_texture_rect_region(texture, dst, src)
+
+
 # One patron's card. Hovered, it pops: lifted, a touch bigger, a gold glow, its picture bobbing (10 Dec, Zachary: "we
 # should animate the paterons or spells when you mouse over them. just make them pop out a bit more").
 func _patron_card(i: int, r: Rect2, carried: bool = false) -> void:
@@ -8353,7 +8427,7 @@ func _patron_card(i: int, r: Rect2, carried: bool = false) -> void:
 		art[id] = _texture("res://art/arcade/patrons/%s.png" % id)
 	var bob := (roundf(sin(clock * 5.0)) if hot else 0.0)
 	if art[id] != null:
-		cv.draw_texture_rect(art[id], Rect2(roundf(pic.position.x + 2), roundf(pic.position.y + 2 + bob), 30, 26), false)
+		_patron_picture(id, Rect2(roundf(pic.position.x + 2), roundf(pic.position.y + 2 + bob), 30, 26))
 		if dark.has("patron/" + id):
 			FX.marked(cv, "patron", Rect2(roundf(pic.position.x + 2), roundf(pic.position.y + 2 + bob), 30, 26), "", true, clock, i * 8)
 	else:
@@ -8679,6 +8753,7 @@ func _offer_hint(o: String) -> String:
 
 # Keep the risk and the payoff together on a small card. The full rules are on hold or tap.
 const TILE_SUMMARY := {
+	"patron/moonhare": "Streak adds x0.5 per win. Loss resets.",
 	"patron/wisp": "x2 wins. Dealer cards hidden.",
 	"patron/thorn": "x2 wins and bust costs.",
 	"patron/clurichaun": "x2 wins. Lose on ties.",
@@ -8797,11 +8872,11 @@ func _tile_art(o: String, a: Rect2, hint_text: String = "") -> void:
 		if not art.has(id):
 			art[id] = _texture("res://art/arcade/patrons/%s.png" % id)
 		if hint_text != "" and art[id] != null and a.size.x < 90 and a.size.y >= 46:
-			cv.draw_texture_rect(art[id], Rect2(roundf(c.x - 15), a.position.y + 2, 30, 26), false)
+			_patron_picture(id, Rect2(roundf(c.x - 15), a.position.y + 2, 30, 26))
 			var face := "body" if host.touch and host.width(hint_text, "body") <= a.size.x - 4 else "micro"
 			host.txt_c(c.x, a.end.y - 17, hint_text, face, host.TEAL)
 		elif hint_text != "" and art[id] != null and a.size.x >= 90 and a.size.y >= 28:
-			cv.draw_texture_rect(art[id], Rect2(a.position.x + 3, roundf(c.y - 13), 30, 26), false)
+			_patron_picture(id, Rect2(a.position.x + 3, roundf(c.y - 13), 30, 26))
 			var space := a.size.x - 37
 			var face := "body" if host.touch and host.width(hint_text, "body") <= space else "micro"
 			var mid_x := c.x + 16
@@ -8810,9 +8885,9 @@ func _tile_art(o: String, a: Rect2, hint_text: String = "") -> void:
 		elif art_big[id] != null and a.size.x >= 62 and a.size.y >= 24:
 			# the big picture; where the window is short it shows the middle of it
 			var h: float = minf(52.0, floorf(a.size.y - 2))
-			cv.draw_texture_rect_region(art_big[id], Rect2(roundf(c.x - 30), roundf(c.y - h / 2.0), 60, h), Rect2(0, floorf((52.0 - h) / 2.0), 60, h))
+			_patron_picture(id, Rect2(roundf(c.x - 30), roundf(c.y - h / 2.0), 60, h))
 		elif art[id] != null:
-			cv.draw_texture_rect(art[id], Rect2(roundf(c.x - 15), roundf(c.y - 13), 30, 26), false)
+			_patron_picture(id, Rect2(roundf(c.x - 15), roundf(c.y - 13), 30, 26))
 		else:
 			_suit(PATRONS.keys().find(id) % 4, c, 10.0, Color(col, 0.85))
 	elif o.begins_with("charm/"):
@@ -9191,7 +9266,10 @@ func _draw_choices(felt: Rect2, title: String, sub: String, list: Array, prefix:
 	var w: float = minf(164.0 if host.touch else 132.0, floorf((felt.size.x - 20.0 - 6.0 * (n - 1)) / n))
 	var x0 := felt.get_center().x - (w * n + 6 * (n - 1)) / 2.0
 	var mid := Vector2(felt.get_center().x, felt.position.y + 128)
-	var th := 166.0 if n <= 4 else 186.0      # (five across are narrow: taller, so the words fit)
+	var th := 166.0 if n <= 4 else 186.0
+	# Touch choices can use the space above the sell/skip strip at y + 254.
+	if host.touch and prefix in ["pack", "offer", "sweep"]:
+		th = 202.0
 	var t := 99.0
 	var intro := 0.0
 	if prefix == "pack":
@@ -9647,7 +9725,7 @@ func _draw_shop(felt: Rect2) -> void:
 	if _hunt_table():
 		nb = "final" if round_no + 1 >= HUNT_LEN else ("mid" if HUNT_BOSSES.has(round_no + 1) else "")
 	var nname := str(FINAL_BOSSES[final_boss][0]) if nb == "final" else str(DEALERS[next_dealer][0])
-	var nsub := "FINAL BOSS" if nb == "final" else (("BOSS  /  " if nb == "mid" else "") + str(TRICK_SHORT.get(next_dealer, "Win back your name")))
+	var nsub := "FINAL BOSS" if nb == "final" else (("BOSS  /  " if nb == "mid" else "") + str(TRICK_SHORT.get(next_dealer, "Empty her purse" if _hunt_table() else "Win back your name")))
 	if nb == "final" or next_dealer == "queen":
 		nsub = "WIN A CROWN WITH FEWER THAN 3 LOSSES"
 	_dim(felt, "THE MOONLIT MARKET", "NEXT: %s  /  %s" % [nname, nsub])
@@ -9784,7 +9862,7 @@ func _draw_over(felt: Rect2) -> void:
 		var pr := Rect2(r.position.x + 14, r.position.y + 130, 60, 52)
 		cv.draw_rect(pr.grow(1), Color(tone, 0.6))
 		if art_big[mvp] != null:
-			cv.draw_texture(art_big[mvp], pr.position)
+			_patron_picture(mvp, pr)
 		if not UiFrames.nine(cv, "portrait_frame", pr.grow(4)):
 			FX.marked(cv, "portrait", pr, "gilded" if won else "glass", false, clock, 0)
 		host.wrap(Vector2(r.position.x + 82, r.position.y + 145), r.size.x - 92, str(PATRONS[mvp][0]), "label", host.IVORY, 11.0)

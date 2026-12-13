@@ -353,12 +353,6 @@ def bowerbird(p):
         p.poly([(x, y - 1), (x + 1, y), (x, y + 1), (x - 1, y)], col)
 
 
-def moonhare(p):
-    """The Moon Hare: a pale silver hare's face under a crescent moon."""
-    face(p, "#d8dcf0", "#f4f6ff", "long", "#8a7ab8", "#b8a8e8")
-    p.poly([(24, 1), (27, 3), (28, 7), (26, 10), (23, 11), (25, 7), (25, 4)], "#fff2c4")
-
-
 def echo(p):
     """The Echo Bell: a faceted silver-gold bell, its ring spreading out as nested diamonds."""
     for i, r in enumerate((13, 10)):
@@ -454,11 +448,12 @@ def fetch(p):
         p.rect(12 + ox, 18, 16 + ox, 18, dim(skin, 0.3))
 
 
+# Moon Hare uses its own animated portraits. Never overwrite its matching stills here.
 PATRONS = [("jay", jay, 0), ("weasel", weasel, 0), ("magpie", magpie, 0), ("hare", hare, 0), ("bee", bee, 0), ("fox", fox, 0), ("owl", owl, 0), ("moth", moth, 0), ("firefly", firefly, 0),
            ("squirrel", squirrel, 0), ("toad", toad, 0), ("spider", spider, 0), ("wren", wren, 0), ("mouse", mouse, 0), ("dragonfly", dragonfly, 0),
            ("crow", crow, 0), ("thorn", thorn, 1), ("wisp", wisp, 1), ("banshee", banshee, 1), ("kelpie", kelpie, 1), ("pixie", pixie, 1),
            ("redcap", redcap, 1), ("hobgoblin", hobgoblin, 1),
-           ("bowerbird", bowerbird, 0), ("fetch", fetch, 1), ("moonhare", moonhare, 0), ("echo", echo, 0), ("horn", horn, 1), ("pool", pool, 0), ("leprechaun", leprechaun, 0), ("cat", cat, 0), ("brownie", brownie, 0), ("harper", harper, 0)]
+           ("bowerbird", bowerbird, 0), ("fetch", fetch, 1), ("echo", echo, 0), ("horn", horn, 1), ("pool", pool, 0), ("leprechaun", leprechaun, 0), ("cat", cat, 0), ("brownie", brownie, 0), ("harper", harper, 0)]
 GROUNDS = {"hare": ("#2f5a3a", "#16203a"), "bee": ("#6a5a2a", "#2a2238"), "fox": ("#5a2f2a", "#1c1428"), "owl": ("#2a4d7a", "#121a30"),
            "firefly": ("#1c2a2a", "#0e1418"), "toad": ("#234a4f", "#121a24"), "spider": ("#1e1838", "#0e0a1c"), "moth": ("#3a2e3e", "#1a1422"),}
 
