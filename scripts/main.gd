@@ -216,15 +216,21 @@ func _notification(what: int) -> void:
 		save_game()
 
 
+func toggle_music() -> void:
+	music_director.on = not music_director.on
+	_save_setting("music", "on", music_director.on)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if host != null:
+			host.pad.release(host)
 		if event.keycode == KEY_F11 or (event.keycode == KEY_ENTER and event.alt_pressed):
 			set_fullscreen(not fullscreen)
 			get_viewport().set_input_as_handled()
 			return
 		if event.keycode == KEY_M:
-			music_director.on = not music_director.on
-			_save_setting("music", "on", music_director.on)
+			toggle_music()
 			get_viewport().set_input_as_handled()
 			return
 	if host != null and host.open:

@@ -147,6 +147,8 @@ func press(id: String) -> void:
 		"quit":
 			confirm("Quit Glimmerjack?", main.quit_game)
 		"resume": close()
+		"item_sell", "item_left", "item_right", "item_discard": host.pad.manage_press(host, id)
+		"music_toggle": main.toggle_music()
 		"leave":
 			stack.clear()
 			if g != null:
@@ -196,6 +198,8 @@ func draw(view: Rect2) -> void:
 				"settings": _draw_settings(view)
 				"credits": _draw_credits(view)
 				"confirm": _draw_confirm(view)
+				"manage": host.pad.draw_manage(host, view)
+				"controls": host.pad.draw_controls(host, view)
 
 
 func _btn(id: String, r: Rect2, caption: String, main_one: bool = false, enabled: bool = true) -> void:
@@ -253,7 +257,7 @@ func _draw_pause(view: Rect2) -> void:
 	if not web:
 		_btn("quit_run", Rect2(x, y + 78, w, BTN_H), "Quit" if OS.has_feature("mobile") else "Quit to desktop")
 	if not host.touch:
-		host.txt_c(r.get_center().x, r.end.y - 18, "ESC RESUME", "micro", host.MUTED)
+		host.txt_c(r.get_center().x, r.end.y - 18, "B  RESUME" if host.pad.active else "ESC RESUME", "micro", host.MUTED)
 
 
 func _draw_confirm(view: Rect2) -> void:
@@ -264,8 +268,8 @@ func _draw_confirm(view: Rect2) -> void:
 	var y := _box(r, "Are you sure?")
 	y = host.wrap(Vector2(r.position.x + 20, y), w - 40, ask, "label", host.INK)
 	y += 12
-	_btn("yes", Rect2(r.get_center().x - 96, y, 90, BTN_H), "Yes", true)
-	_btn("no", Rect2(r.get_center().x + 6, y, 90, BTN_H), "No")
+	_btn("yes", Rect2(r.get_center().x - 96, y, 90, BTN_H), "Yes", not host.pad.active)
+	_btn("no", Rect2(r.get_center().x + 6, y, 90, BTN_H), "No", host.pad.active)
 
 
 func _draw_settings(view: Rect2) -> void:
@@ -311,16 +315,24 @@ func _draw_settings(view: Rect2) -> void:
 		_btn("vol/%s/up" % which, Rect2(cx + 154, y, 40, BTN_H), "+", false, float(main.volumes[which]) < 0.999)
 		host.txt(Vector2(cx + 202, y + 4), "%d%%" % roundi(float(main.volumes[which]) * 100), "label", host.MUTED)
 		y += 26
+	if host.pad.active:
+		_btn("music_toggle", Rect2(cx, y, 140, BTN_H), "Music on" if main.music_director.on else "Music off")
 	# the keys, on the right
 	var kx := r.position.x + 386
 	var ky := r.position.y + 38
-	host.txt(Vector2(kx, ky), "Keys", "label", host.GOLD)
-	ky += 14
-	for k in [["H", "Hit"], ["S", "End turn"], ["D", "Double"], ["P", "Split"], [host.game.spell_keys(), "Spells"], ["Esc", "Pause"],
-			["M", "Music on/off"], ["F11", "Fullscreen"]]:
-		host.txt(Vector2(kx, ky), str(k[0]), "label", host.INK)
-		host.txt(Vector2(kx + 34, ky), str(k[1]), "label", host.MUTED)
-		ky += 12
+	if host.pad.active:
+		host.txt(Vector2(kx, ky), "Controller", "label", host.GOLD)
+		for line in ["D-pad / stick   Move", "A   Select", "B   Back", "X   Manage item", "Y   Controls", "LB / RB   Cycle", "LT   Actions", "RT   Inventory", "Menu   Pause"]:
+			ky += 14
+			host.txt(Vector2(kx, ky), line, "label", host.INK)
+	else:
+		host.txt(Vector2(kx, ky), "Keys", "label", host.GOLD)
+		ky += 14
+		for k in [["H", "Hit"], ["S", "End turn"], ["D", "Double"], ["P", "Split"], [host.game.spell_keys(), "Spells"], ["Esc", "Pause"],
+				["M", "Music on/off"], ["F11", "Fullscreen"]]:
+			host.txt(Vector2(kx, ky), str(k[0]), "label", host.INK)
+			host.txt(Vector2(kx + 34, ky), str(k[1]), "label", host.MUTED)
+			ky += 12
 	_btn("back", Rect2(r.get_center().x - 50, r.end.y - 30, 100, BTN_H), "Back", true)
 	if title_menu():                     # (only from the title, not in the middle of a run)
 		_btn("reset_save", Rect2(r.position.x + 20, r.end.y - 30, 100, BTN_H), "Reset save")

@@ -134,7 +134,7 @@ static func _mode(g, at: Vector2, id: String) -> void:
 		var lit: bool = h.hover == "hunt_toggle"
 		var state := 1 if k>0 else (2 if lit else 0)
 		Frames.cell(cv,"checkbox",Rect2(toggle.position+Vector2(3,6),Vector2(12,12)),state)
-		h.txt(toggle.position+Vector2(21,2),"The Hunt  [H]","body",GOLD if k>0 or lit else WHITE)
+		h.txt(toggle.position+Vector2(21,2),"The Hunt" if h.pad.active else "The Hunt  [H]","body",GOLD if k>0 or lit else WHITE)
 		h.hits.append(["hunt_toggle",toggle,true])
 	else:
 		h.txt(at+Vector2(11,287),"Win a run to unlock the Hunt.","label",COOL)

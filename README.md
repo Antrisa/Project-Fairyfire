@@ -39,6 +39,25 @@ Press **1** for Low, **2** for High or **3** for Pursuit in the Hunt.
 - Win the final table with fewer than three losing main deals to earn a crown. A split counts once by net result. Both Queen forms count together. See Grimoire > Stats.
 - Signika renders at the window's display scale. The logo, illustrations and frames retain the original pixel art. The [font licence](art/fonts/Signika-OFL.txt) ships inside the game pack.
 
+## Steam Deck and gamepads
+
+The v8 PC build includes gamepad controls and an x86-64 Linux export. The table keeps its 16:9 layout. On a 1280×800 screen it occupies 1280×720 with 40 pixels at the top and bottom. The same controls work in the Windows build. No external launcher is required.
+
+| Control | Action |
+| --- | --- |
+| D-pad or left stick | Move the highlight. Pause on an entry to read its rules. |
+| A | Select, act or advance a conversation. |
+| B | Go back, cancel a target or sale, or open the pause menu at the table. |
+| X | Manage a highlighted Patron, spell or charm. Change seat order or confirm a discard. |
+| Y or View | Open and close the control guide. |
+| LB / RB | Cycle through every available target, including high or overlapping ones. |
+| LT / RT | Return to the main actions or jump to the inventory. |
+| Menu | Pause or resume. |
+
+To sell in the market or an open pack, select a Patron or spell with **A**. The highlight moves to the sale price. Press **A** again to sell or **B** to cancel. For a charm, select the charm and then the target card. To examine the Grimoire, move from the tabs onto the tiles. Mouse or keyboard input restores desktop hints.
+
+For a local Deck test, extract the Linux archive in Desktop Mode, add the executable as a non-Steam game and use the standard **Gamepad** layout. Keep compatibility forcing off for this native Linux build. See [the Steam setup and hardware checklist](tools/dev/STEAM.md). Valve determines Steam Deck compatibility after review.
+
 ### Build and test
 
 Use Godot 4.7.2 and its matching export templates. From the project root, run the following commands. The export folders must exist before exporting.
@@ -48,11 +67,13 @@ godot --headless --import
 godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/boss_intro_check.gd
 godot --headless --audio-driver Dummy --script res://tools/dev/balance_check.gd
 godot --headless --audio-driver Dummy --script res://tools/dev/desktop_check.gd
+godot --headless --audio-driver Dummy --script res://tools/dev/controller_check.gd
+godot --headless --export-release "Linux" build/linux/Glimmerjack.x86_64
 godot --headless --export-release "Windows Desktop" build/windows/Glimmerjack.exe
 godot --headless --export-release "Web" build/web/index.html
 ```
 
-Windows x64 uses a standalone unsigned executable with an embedded pack. The Web export is single-threaded. Serve the contents of `build/web/` over HTTP or zip them with `index.html` at the archive root for itch.io.
+Linux and Windows x64 each use a single executable with an embedded pack. The Windows build is unsigned. The Web export is single-threaded. Serve the contents of `build/web/` over HTTP or zip them with `index.html` at the archive root for itch.io.
 
 ## Layout
 
@@ -70,7 +91,7 @@ Windows x64 uses a standalone unsigned executable with an embedded pack. The Web
 - `user://glimmerjack.cfg`: progress (best run, wins, decks, tips seen, the market snapshot), with a `.bak` copy.
 - `user://settings.cfg`: volumes, music on or off, fullscreen.
 
-## Keys
+## Keyboard and mouse
 
 Click a button once to act. Use H to hit, S to end your turn, D to double and P to split. Use 1–3 to bet and 1–4 for spells during your turn. The fifth key still works for a bonus dark spell or an older five-slot run. Esc pauses or closes a menu. F11 or Alt+Enter toggles fullscreen. M toggles music.
 

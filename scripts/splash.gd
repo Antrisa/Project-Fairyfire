@@ -83,9 +83,11 @@ func _play(sound: String) -> void:
 func _input(event: InputEvent) -> void:
 	if leaving >= 0.0:
 		return
+	if event is InputEventJoypadButton and event.pressed:
+		host.pad.connected(host, event.device, true)
 	if wait_click:
 		if (event is InputEventKey and event.pressed and not event.echo) or (event is InputEventMouseButton and event.pressed) \
-				or (event is InputEventScreenTouch and event.pressed):
+				or (event is InputEventScreenTouch and event.pressed) or (event is InputEventJoypadButton and event.pressed):
 			wait_click = false           # (this click lets the sound start; the splash plays from here)
 			get_viewport().set_input_as_handled()
 		return
@@ -183,5 +185,5 @@ func _draw_words() -> void:
 	var c := view.size / 2.0
 	host.txt_c(c.x, c.y - 26, "Glimmerjack", "title", host.GOLD)
 	var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() / 400.0)
-	host.txt_c(c.x, c.y + 14, "CLICK TO PLAY", "strong", Color(host.INK, pulse))
+	host.txt_c(c.x, c.y + 14, "A  PLAY" if host.pad.active else "CLICK TO PLAY", "strong", Color(host.INK, pulse))
 	host.canvas = keep

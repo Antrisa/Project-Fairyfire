@@ -3911,7 +3911,7 @@ func _draw_title(area: Rect2) -> void:
 			host.txt(p, ch, "strong", Color(Color("#d9a83e").lerp(Color("#fff2c4"), 0.35 + 0.35 * sin(t * 2.0 - i * 0.6)), fade))
 			sx += host.width(ch, "strong") + gap
 		var blink := 0.75 + 0.25 * sin(t * 4.0)
-		host.txt_c(c.x, top + 48, "Click to play", "label", Color(host.IVORY, fade * blink))
+		host.txt_c(c.x, top + 48, "A  Play" if host.pad.active else "Click to play", "label", Color(host.IVORY, fade * blink))
 		var best: int = int(host.best.get("cards", 0))
 		if best > 0:
 			host.txt_c(c.x, area.end.y - 12, "Best: %d dealer%s outlasted" % [best, "" if best == 1 else "s"], "label", Color("#c6badf", fade * 0.8))
@@ -5151,7 +5151,7 @@ func _held_box(i: int, t: Rect2) -> void:
 	if host.hover == bid:
 		cv.draw_rect(t, Color("#7fd6b4", 0.8), false, 1.0)
 		tip = "%s%s: %s %s" % ["Shadow " if bool(h["dark"]) else "", CHARMS[id][0], CHARMS[id][1],
-			"%s it, then a card in your hand." % host.click_word() if phase == "turn" and not id.begins_with("seal_") else ("Tap again to use it now. Drag it to the bin to throw it away." if host.touch else "Click to use it now. Drag it to the bin to throw it away.")]
+			"%s it, then a card in your hand." % host.click_word() if phase == "turn" and not id.begins_with("seal_") else ("Tap again to use it now. Drag it to the bin to throw it away." if host.touch else ("A to use. X to manage." if host.pad.active else "Click to use it now. Drag it to the bin to throw it away."))]
 
 func _use_charm(id: String) -> void:
 	pick_kind = id
@@ -7574,8 +7574,8 @@ func draw(area: Rect2) -> void:
 		TableButtons.draw(host, clock, "double", Rect2(bx + 108, by, 54, 20), "Double", false, _can_double())
 		TableButtons.draw(host, clock, "split", Rect2(bx + 165, by, 44, 20), "Split", false, _can_split())
 	elif phase == "insure":
-		TableButtons.draw(host, clock, "insure/1", Rect2(bx, by, 96, 20), "Insure  %d   Y" % _insure_cost(), true)
-		TableButtons.draw(host, clock, "insure/0", Rect2(bx + 100, by, 86, 20), "No thanks  N")
+		TableButtons.draw(host, clock, "insure/1", Rect2(bx, by, 96, 20), ("Insure  %d" if host.pad.active else "Insure  %d   Y") % _insure_cost(), true)
+		TableButtons.draw(host, clock, "insure/0", Rect2(bx + 100, by, 86, 20), "No thanks" if host.pad.active else "No thanks  N")
 	elif phase == "result":
 		TableButtons.draw(host, clock, "next", Rect2(bx, by, 100, 20), "Next", true)
 	elif phase == "bet":
@@ -8279,7 +8279,7 @@ func _spell_button(id: String, r: Rect2, n: int) -> void:
 		cv.draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(15, r.size.y - 2)), Color(col, 0.22 if can else 0.1))
 		_motif(id, Vector2(r.position.x + 9, r.get_center().y), 5.0, 0.95 if can else 0.4)
 	var both: bool = seal != "" and dark.has("spell/" + id)     # (two marks at the left: the words start after them)
-	host.txt(Vector2(r.position.x + (24 if both else 20), r.position.y + (r.size.y - 13) / 2.0), "%d  %s" % [n, SPELLS[id][0]], "label", host.INK if can else host.MUTED)
+	host.txt(Vector2(r.position.x + (24 if both else 20), r.position.y + (r.size.y - 13) / 2.0), str(SPELLS[id][0]) if host.pad.active else "%d  %s" % [n, SPELLS[id][0]], "label", host.INK if can else host.MUTED)
 	var rl := _rent_left("spell", id)
 	if rl > 0:
 		_rent_badge(Vector2(r.end.x - 52, r.position.y + 2), rl)
@@ -8843,6 +8843,8 @@ func _tile_step(n: int) -> Vector2:
 # for a borrowed one. Hover it for the whole rule.
 func _trick_tile(r: Rect2, id: String, title: String, body: String, edge: Color) -> void:
 	var cv: CanvasItem = host.canvas
+	if host.pad.active:
+		host.hits.append(["power/%s/%d/%d" % [id, r.position.x, r.position.y], r, false])
 	var hot := r.has_point(host.pointer())
 	if hot:
 		r.position.y -= 1.0
@@ -8917,6 +8919,8 @@ func _draw_book(felt: Rect2) -> void:
 		for i in ids.size():
 			var o := "%s/%s" % [kind, ids[i]]
 			var r := Rect2(gx + (i % per) * (cell.x + 4), felt.position.y + 74 + (i / per) * (cell.y + 4), cell.x, cell.y)
+			if host.pad.active:
+				host.hits.append(["book/" + o, r, false])
 			if _seen(o):
 				_tile_art(o, r)
 			else:
@@ -8939,7 +8943,7 @@ func _draw_book(felt: Rect2) -> void:
 	var plate := Rect2(felt.position.x + 14, nav_y - 4 - ph, pw, ph)
 	cv.draw_colored_polygon(host.cut_rect(plate, 3), Color(0.04, 0.03, 0.09, 0.94))
 	if hover_o == "":
-		host.txt_c(plate.get_center().x, plate.position.y + 10, "POINT AT A PAGE", "micro", host.MUTED)
+		host.txt_c(plate.get_center().x, plate.position.y + 10, "MOVE TO AN ENTRY TO READ IT" if host.pad.active else "POINT AT A PAGE", "micro", host.MUTED)
 	elif d.is_empty() and not _unlocked(hover_o):
 		host.txt(plate.position + Vector2(8, 3), "LOCKED", "micro", host.MUTED)
 		host.wrap(plate.position + Vector2(8, 13), pw - 16, "To unlock: " + str(UNLOCKS[hover_o]), "label", host.SCREEN_TEXT, 12.0)
@@ -9156,7 +9160,10 @@ func _draw_mountain() -> void:
 		return
 	var m := _mountain_at()
 	FeltFX.draw_stack(host.canvas, m, shown)
-	if Rect2(m - Vector2(40, 58), Vector2(84, 64)).has_point(host.pointer()):
+	var chip_area := Rect2(m - Vector2(40, 58), Vector2(84, 64))
+	if host.pad.active and phase in ["bet", "turn", "result", "insure"]:
+		host.hits.append(["chips_tip", chip_area, false])
+	if chip_area.has_point(host.pointer()):
 		tip = "Your chips: %d gold." % gold
 
 
@@ -9191,7 +9198,7 @@ func _draw_deck_view(felt: Rect2) -> void:
 		var col := Color(str(KIND_COL[kv[0]]))
 		host.txt(Vector2(x, felt.end.y - 22), "%s %d" % [str(kv[0]).to_upper(), kv[1]], "micro", col)
 		x += host.width("%s %d" % [str(kv[0]).to_upper(), kv[1]], "micro") + 12
-	host.txt_c(felt.get_center().x, felt.end.y - 10, host.click_word().to_upper() + " ANYWHERE TO GO BACK", "micro", host.MUTED)
+	host.txt_c(felt.get_center().x, felt.end.y - 10, "A OR B TO GO BACK" if host.pad.active else host.click_word().to_upper() + " ANYWHERE TO GO BACK", "micro", host.MUTED)
 
 
 # The cracks in the Gilded Queen's face: gold seams, more of them as her purse falls, and bits gone. In the

@@ -7,6 +7,7 @@ extends CanvasLayer
 const Typography = preload("res://scripts/fonts.gd")
 const Cards = preload("res://scripts/arcade_cards.gd")
 const Menus = preload("res://scripts/menus.gd")
+const Controller = preload("res://scripts/controller.gd")
 
 var CREAM := Color("#1d1830")
 var PANEL := Color("#2b2344")
@@ -47,6 +48,7 @@ var best := {}                  # the save: best run, wins, decks, tips seen, th
 var canvas: Node2D
 var hits: Array = []            # [id, Rect2, enabled] for the buttons drawn this frame
 var hover := ""
+var pad := Controller.new()
 var drag_id := ""               # a button held down that can be carried (patrons and spells)
 var drag_from := Vector2.ZERO
 var dragging := false           # ... and it has moved far enough to be a drag, not a click
@@ -59,6 +61,9 @@ signal left(from_phase: String)  # the game asked to close (Esc): main.gd decide
 
 func _ready() -> void:
 	layer = 18
+	Input.joy_connection_changed.connect(_pad_connection)
+	for id in Input.get_connected_joypads():
+		_pad_connection(id, true)
 	canvas = Node2D.new()
 	add_child(canvas)
 	canvas.draw.connect(_draw_all)
@@ -68,7 +73,21 @@ func _ready() -> void:
 	visible = false
 
 
+func _pad_connection(id: int, connected: bool) -> void:
+	pad.connected(self, id, connected)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		pad.cancel_motion()
+
+
+func _exit_tree() -> void:
+	pad.release(self)
+
+
 func start(_which: String = "cards") -> void:
+	pad.reset(self)
 	drag_id = ""
 	dragging = false
 	for ch in get_children():
@@ -112,6 +131,7 @@ func sfx(sound: String, pitch: float = 1.0, db: float = 0.0) -> void:
 func _process(delta: float) -> void:
 	if not open or game == null:
 		return
+	pad.tick(self, delta)
 	_touch_hold(delta)
 	if menu != null:
 		menu.update(delta)
@@ -125,6 +145,8 @@ func _process(delta: float) -> void:
 
 func handle_input(event: InputEvent) -> void:
 	if game == null:
+		return
+	if pad.handle(self, event):
 		return
 	if menu != null and (menu.active() or event.is_action_pressed("cancel")):
 		if _menu_input(event):
@@ -225,6 +247,7 @@ func _draw_menus() -> void:
 	hits = []
 	menu.draw(top.get_viewport_rect())
 	menu_hits = hits
+	pad.after_draw(self, menu_hits if menu.active() else table_hits)
 	canvas = table_canvas
 	hits = table_hits
 
@@ -273,7 +296,7 @@ func _confirm_first(id: String) -> bool:
 
 # "Click" for a mouse, "Tap" for a finger, in the game's how-to lines.
 func click_word() -> String:
-	return "Tap" if touch else "Click"
+	return "Select" if pad.active else ("Tap" if touch else "Click")
 
 
 func _pause_shown() -> bool:
@@ -409,6 +432,8 @@ func _park() -> void:
 # Where the pointer is, in the table's units: the mouse, or the finger (PARK when no finger is down). The game asks
 # this, not the viewport, because a lifted finger leaves the mouse where it was.
 func pointer() -> Vector2:
+	if pad.active:
+		return pad.pointer()
 	if touch:
 		return touch_pos
 	return canvas.get_local_mouse_position()
@@ -431,7 +456,9 @@ func _draw_all() -> void:
 	canvas.draw_texture(preload("res://art/arcade/enchant/frame.png"), Vector2.ZERO)    # the enchanted frame (12 Dec)
 	# the title row
 	var tx := inner.position.x + 8
-	if touch and _pause_shown():
+	if pad.active and game.phase != "title":
+		pad.header(self)
+	elif touch and _pause_shown():
 		# fingers have no Esc: in a run the name makes way for a button to the pause menu (Z 12 Dec: on-screen
 		# buttons for keys). Top left, because the dealer crystals run along the rest of this row.
 		button("touch_pause", Rect2(inner.position.x + 3, inner.position.y + 1, 64, 17), "MENU")
@@ -439,7 +466,7 @@ func _draw_all() -> void:
 		txt(Vector2(tx, inner.position.y + 2), BRAND, "strong", OCHRE)
 		tx += width(BRAND, "strong") + 6
 		txt(Vector2(tx, inner.position.y + 5), "|  " + SUB, "micro", MUTED)
-	if game.phase == "decks":
+	if game.phase == "decks" and not pad.active:
 		var hint: String = "TAP TO CHOOSE   HOLD TO READ" if touch else game.hint()
 		txt(Vector2(inner.end.x - 8 - width(hint, "micro"), inner.position.y + 5), hint, "micro", MUTED)
 	canvas.draw_rect(Rect2(inner.position.x + 6, inner.position.y + 19, inner.size.x - 12, 1), RULE)

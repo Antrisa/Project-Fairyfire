@@ -165,6 +165,8 @@ func route(g, mouse: Vector2) -> void:
 			anchor = x
 			cv.draw_rect(Rect2(x-9,21,19,1),h.GOLD)
 		var at := Rect2(x-16,3,33,19)
+		if h.pad.active and not g.deck_view:
+			h.hits.append(["route/%d" % n, at, false])
 		cv.draw_texture_rect_region(NODES,at,Rect2(state*33,kind*19,33,19))
 		if state == CURRENT or n == hot:
 			glint(cv,Vector2(x-2,9),1.0 if hot==n else pow(0.5+0.5*cos(3.7*g.clock),5))
