@@ -3,6 +3,7 @@ extends "res://tools/dev/mobile_controls.gd"
 # --script res://tools/dev/mobile_layout_check.gd. Like mobile_controls, no save I/O.
 const Layout = preload("res://scripts/mobile_layout.gd")
 const PHONE := Vector2(2340, 1080)
+const CAMERA := Rect2(84, 0, 2256, 1080)
 const LEFT := Rect2(96, 0, 2244, 1032)
 const RIGHT := Rect2(0, 0, 2244, 1032)
 var saved_run = null
@@ -72,10 +73,70 @@ func _resize(window: Vector2, safe := Rect2()) -> void:
 			_check(host.view.encloses(hit[1]), "Off-screen button %s at %s" % [hit[0], window])
 
 
+func _opening_edges() -> void:
+	for safe in [CAMERA, Rect2(0, 0, 2256, 1080), LEFT, RIGHT, Rect2()]:
+		await _resize(PHONE, safe)
+		var op = game.opening
+		var pad: Vector2 = op.overscan
+		var painted := Rect2(op.position - pad, Layout.BASE + 2.0 * pad)
+		_check(painted.encloses(host.backdrop), "Opening misses physical screen edge %s" % safe)
+		_check(host.view.encloses(Rect2(op.position, Layout.BASE)), "Title outside safe area")
+		_check(is_equal_approx(host.mobile_type.scale, host.transform.x.x), "Font scale")
+	_check(host.width("WWW", "micro") > host.width("iii", "micro"), "Mobile type metrics")
+
+
+func _read_book() -> void:
+	var patrons: Array = game._book_ids("patron")
+	var key := "patron/" + str(patrons[1])
+	game._saw("patron/" + str(patrons[0]))
+	game._saw(key)
+	await _tap("book")
+	var cell := _rect("book_entry/" + key)
+	_check(cell.size.x >= 60 and cell.size.y >= 52, "Full-sized Grimoire icon")
+	await _tap("book_entry/" + key)
+	await _frame()
+	_check(game.book_focus == key, "Grimoire keeps selected entry after release")
+	await _tap("book_leaf/1")
+	_check(game.book_page == 1 and game.book_focus == "", "Grimoire clears off-page selection")
+	for i in range(1, game.BOOK_TABS.size()):
+		await _tap("book_tab/%d" % i)
+		_check(game.book_page == 0 and game.book_tab == i, "Grimoire tab %d" % i)
+	await _tap("book_close")
+	_check(game.phase == "decks" and _rect("deck_go").has_area(), "Exit Grimoire")
+
+
+func _large_cards() -> void:
+	game.armed = 0
+	await _frame()
+	var target := _rect("hand/1")
+	_check(target == game._play_rect(1, 2) and target.size == Vector2(40, 56), "Player card hit box")
+	_check(game._play_size(true) == Vector2(35, 49), "Larger dealer cards")
+	_check(target.end.y < game._seat_rect(0).position.y, "Hand clears patron row")
+	_check(game._play_rect(5, 6, true).end.x < game._shoe_at().x, "Long dealer hand clears shoe")
+	var corner := target.end - Vector2(3, 3)
+	_finger(corner, true)
+	_finger(corner, false)
+	await _frame()
+	_check(game.held.is_empty() and game.mine[1].gilt and not game.mine[0].gilt, "Charm at enlarged corner")
+	# A long hand must still leave room for all three resting hands and Peek.
+	game.peeked = true
+	game.split_wait = [[game._sample(8, 2)], [game._sample(3, 2)]]
+	game.split_done = [{"stake": 3, "cards": [game._sample(8, 3), game._sample(10, 2)]}]
+	_check(game._play_rect(0, 6).position.x >= game.felt_at.position.x + 76, "Wager space")
+	_check(game._play_rect(5, 6).end.x <= game._player_right(), "Split hands and Peek have room")
+	game.peeked = false
+	game.split_wait = []
+	game.split_done = []
+	game.mine[1].gilt = false
+	game.card_turn.clear()
+	game.held = [{"id": "gilt", "dark": false}]
+
+
 func _run() -> void:
 	if not InputMap.has_action("cancel"):
 		InputMap.add_action("cancel")
 	_geometry(PHONE, Rect2(), Vector2(780, 360))
+	_geometry(PHONE, CAMERA, Vector2(752, 360))
 	_geometry(PHONE, LEFT, Vector2(782, 360))
 	_geometry(PHONE, RIGHT, Vector2(782, 360))
 	_geometry(Vector2(1280, 720), Rect2(), Vector2(640, 360))
@@ -96,6 +157,7 @@ func _run() -> void:
 	game._title_go()
 	host.move_child(host.top, -1)
 	host.menu.title_in = 1.0
+	await _opening_edges()
 	await _resize(PHONE, LEFT)
 	_check(host.touch and _menu_rect("new").size.y >= 40, "Touch title")
 	saved_run = {}
@@ -118,6 +180,7 @@ func _run() -> void:
 			await _tap("hunt_story")
 		_check(game.hunt_story == -1, "Finishes tutorial")
 	_check(_rect("deck_go").has_area(), "Deck screen after tutorial")
+	await _read_book()
 	game.rng.seed = 10
 	game._fresh_run()
 	game.spells = ["flip", "peek", "ward", "echo", "redraw"]
@@ -131,6 +194,7 @@ func _run() -> void:
 		_check(game.side_at.end.x == host.view.end.x - 10, "Sidebar alignment at %s" % size)
 		_check(_rect("cast/redraw").end.y < _rect("held/0").position.y, "Spell/charm separation")
 	await _resize(PHONE, LEFT)
+	await _large_cards()
 	super._finger(Vector2(5, 145), true)
 	_finger(_rect("cast/peek").get_center(), false)
 	_check(host.touch_armed == "", "Cutout cannot start a tap")
@@ -175,6 +239,9 @@ func _run() -> void:
 	game._stock()
 	await _frame()
 	_check(game.felt_at.size.x > 456 and _rect("buy/0").size.x > 94, "Wider market tiles")
+	var reroll := _rect("reroll")
+	var miss := Vector2(reroll.get_center().x, reroll.end.y + 9)
+	_check(host._finger_hit(reroll.get_center()) == "reroll" and host._finger_hit(miss) != "reroll", "Reroll needs a direct tap")
 	var price := int(game.shop_items[0].price)
 	await _tap("buy/0")
 	_check(game.gold == 100 and host.touch_armed == "buy/0", "Market selection")

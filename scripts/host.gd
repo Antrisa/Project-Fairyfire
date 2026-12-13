@@ -4,6 +4,7 @@ extends CanvasLayer
 # canvas, hits, hover, drag_id, dragging, txt/txt_c/wrap/width/lines, button, panel, cut_rect, scope, dot, sfx, best,
 # record, hide_game, main, and the fae colours. Only the fae look is kept; Belt Runner, Three in a row and the
 # datapad look stay in Echo Landing. The 640 x 360 stage gains space for the phone layout when available.
+const MobileType = preload("res://scripts/mobile_type.gd")
 const MobileLayout = preload("res://scripts/mobile_layout.gd")
 const Pad = preload("res://scripts/fonts.gd")
 const Cards = preload("res://scripts/arcade_cards.gd")
@@ -52,6 +53,7 @@ var drag_from := Vector2.ZERO
 var dragging := false           # ... and it has moved far enough to be a drag, not a click
 var view := Rect2(0, 0, 640, 360)
 var adaptive := OS.has_feature("mobile") or (OS.is_debug_build() and "--mobile-preview" in OS.get_cmdline_user_args())
+var mobile_type: MobileType
 var backdrop := Rect2()
 var _window := Vector2.ZERO
 var _safe := Rect2()
@@ -91,7 +93,12 @@ func _fit_window(size: Vector2, safe: Rect2) -> void:
 	var fit := MobileLayout.fit(size, safe)
 	view = Rect2(Vector2.ZERO, fit.size)
 	transform = fit.transform
+	if mobile_type == null:
+		mobile_type = MobileType.new()
+	mobile_type.scale = maxf(1, transform.x.x)
 	backdrop = fit.backdrop
+	if game != null and game.phase == "title" and is_instance_valid(game.opening):
+		_place_opening()
 	# Cancel an in-flight gesture if its target moved. Don't disturb the hand or a selection.
 	touch_id = ""
 	touch_t = -1.0
@@ -104,6 +111,18 @@ func _fit_window(size: Vector2, safe: Rect2) -> void:
 	menu_hits.clear()
 	canvas.queue_redraw()
 	top.queue_redraw()
+
+
+# Keep the logo aligned with the menu in the safe area. Background, fades
+# and diamond wipe extend to the farther physical edge, including the cutout.
+func _place_opening() -> void:
+	var center := ((view.size - MobileLayout.BASE) * 0.5).round()
+	var pad := (center - backdrop.position).max(backdrop.end - center - MobileLayout.BASE).ceil()
+	var op = game.opening
+	if op.position != center or op.overscan != pad:
+		op.position = center
+		op.overscan = pad
+		op.queue_redraw()
 
 
 func start(_which: String = "cards") -> void:
@@ -467,8 +486,8 @@ func _finger_hit(p: Vector2) -> String:
 			if r.has_point(p):
 				return ""  # don't redirect a tap on a disabled button to its neighbour
 			continue
-		if h[0] == "touch_confirm":
-			continue  # a near miss must never spend a charge or gold
+		if h[0] == "touch_confirm" or h[0] == "reroll":
+			continue  # keep purchases and immediate rerolls inside the visible button
 		var d := Vector2(maxf(maxf(r.position.x - p.x, p.x - r.end.x), 0.0), maxf(maxf(r.position.y - p.y, p.y - r.end.y), 0.0)).length()
 		if d <= best_d:
 			best_d = d
@@ -520,14 +539,12 @@ func _draw_all() -> void:
 	if touch_armed != "" and (not _choice_valid() or (menu != null and menu.active())):
 		_clear_touch_choice()
 	if adaptive:
+		if game.phase == "title" and is_instance_valid(game.opening):
+			_place_opening()
+			return
 		canvas.draw_texture_rect(MobileLayout.SKY, backdrop, false, Color("#8c7eb6"))
 	else:
 		view = canvas.get_viewport_rect()
-	if adaptive and game.phase == "title" and is_instance_valid(game.opening):
-		var extra := ((view.size - MobileLayout.BASE) * 0.5).round()
-		game.opening.position = extra
-		game.opening.overscan = extra
-		return
 	var r := view
 	canvas.draw_rect(r, BACK)
 	# the case: copper, flush to the window's edges, with 45-degree corners on the cream inside
@@ -595,6 +612,9 @@ const BIG_FONTS := {"read": 1.5, "story": 2.0, "headline": 1.5}
 
 
 func txt(at: Vector2, s: String, font: String, col: Color) -> void:
+	if mobile_type != null:
+		mobile_type.draw(canvas, at, s, font, col, text_shadow)
+		return
 	var zoom: float = BIG_FONTS.get(font, 1.0)
 	if zoom != 1.0:
 		font = "strong" if font == "headline" else "label"
@@ -623,6 +643,8 @@ func txt(at: Vector2, s: String, font: String, col: Color) -> void:
 
 
 func width(s: String, font: String) -> float:
+	if mobile_type != null:
+		return mobile_type.width(s, font)
 	var zoom: float = BIG_FONTS.get(font, 1.0)
 	if zoom != 1.0:
 		font = "strong" if font == "headline" else "label"

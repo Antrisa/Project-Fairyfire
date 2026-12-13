@@ -63,6 +63,10 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 	var font: String = "label"
 	if h>=28 and (id in ["hit","stand","double","split"] or host.width(word,"strong")+spacer+host.width(price,"strong")<=avail * 1.26):
 		font="strong"
+	if host.touch and id.begins_with("book_tab/"):
+		left = 6
+		avail = w - 12
+		font = "body"
 	if host.touch and host.canvas == host.top and h >= 36 and host.width(word,"headline") <= avail:
 		font="headline"
 	var total:float=host.width(word,font)+spacer+host.width(price,font)
@@ -77,7 +81,7 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 	if id=="leave_shop" and caption=="Face the Queen": symbol=4
 	var icon_space:=17 if symbol>=0 and enabled and total+17<=avail else 0
 	var scale_x:=minf(1.0,avail/maxf(total,1.0))
-	var text_y:=floori((h-(20 if font=="strong" else 18))*0.5)
+	var text_y:=floori((h-(20 if font in ["strong","body"] else 18))*0.5)
 	if font=="headline": text_y=floori((h-25)*0.5)
 	var at:=pos+Vector2(left+roundf((avail-total*scale_x-icon_space)*.5),text_y)
 	if icon_space>0:

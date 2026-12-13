@@ -25,6 +25,7 @@ extends RefCounted
 const RANKS := ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
 const COURTS := ["Spring", "Summer", "Autumn", "Winter"]
 const COURT_INK := ["#3f8a4a", "#c7742a", "#a4472f", "#3f6fa8"]
+const MobileGrimoire := preload("res://scripts/mobile_grimoire.gd")
 const DeckPicker := preload("res://scripts/deck_picker.gd")
 const TableButtons := preload("res://art/arcade/controls/table_buttons.gd")
 const FeltFX := preload("res://art/arcade/felt_fx/felt.gd")
@@ -644,6 +645,7 @@ var held: Array = []
 const CUT_AT := 12
 var shuffle_at := -10.0         # clock when she last shuffled and cut (the riffle on the table)
 var deck_view := false          # your whole deck laid out (click DECK in the side panel)
+var book_focus := ""           # current mobile Grimoire entry, never part of the run save
 var book_tab := 0               # the Grimoire's open page
 var book_page := 0              # ... and which leaf of it, when a page holds more than three rows
 var fp_depth := 0               # free play: how many dealers past the Queen
@@ -1832,7 +1834,7 @@ func _call_theirs() -> void:
 	var t := total(theirs, dl)
 	var n := theirs.size()
 	var mid := felt_at.get_center().x
-	var at := Vector2(_hand_x0(n, _dealer_span()) + (n - 1) * _card_step(n, _dealer_span()) + 15, felt_at.position.y + 132)
+	var at := Vector2(_theirs_center(n - 1).x, _play_y(true) - 6)
 	card_pop[int(theirs[n - 1]["id"])] = clock
 	var step: int = clampi(n - 2, 0, PENTA.size() - 1)
 	var note: float = minf(2.2, pow(2.0, float(PENTA[step]) / 12.0))
@@ -1987,7 +1989,7 @@ func _run(action: String) -> void:
 			if t > dl:
 				if _trick("puck") and not puck_used:
 					puck_used = true
-					_break_card(theirs[theirs.size() - 1], _theirs_center(theirs.size() - 1))
+					_break_card(theirs[theirs.size() - 1], _theirs_center(theirs.size() - 1), true)
 					theirs.pop_back()
 					_draw_theirs()
 					message = "Puck swaps his last card."
@@ -3963,7 +3965,7 @@ func _card_spots() -> Array:
 	var px := _hand_x0(mine.size())
 	var pstep := _card_step(mine.size())
 	for i in mine.size():
-		out.append(Vector2(px + i * pstep + 15, felt_at.position.y + 208))
+		out.append(Vector2(px + i * pstep + _play_size().x * 0.5, _play_y()))
 	return out
 
 
@@ -5955,31 +5957,100 @@ func music_mood() -> String:
 	return "table"
 
 
-# How far apart the cards of a hand sit: 34 apart while eight fit, then closer, overlapping like a fanned hand, so a
-# long hand never runs off the felt (Zachary, 12 Dec). `_hand_x0` is the first card's left edge.
+# Main table cards use the original 30 x 42 art. The same bounds drive the
+# drawing, dealing, flips, effects, totals and touch targets. Previews in
+# the deck browser, Peek, packs and inactive split hands keep their own sizes.
 const HAND_SPAN := 268.0
+const CARD_SIZE := Vector2(30, 42)
 
 
-func _card_step(n: int, span: float = HAND_SPAN) -> float:
-	return minf(34.0, (span - 30.0) / maxf(1.0, n - 1.0))
+# On phones the space between the two hands is also the result row.
+# Leave the left end for the payout badge, and the right end for Peek.
+func _table_message(felt: Rect2, say: String) -> void:
+	var cv: CanvasItem = host.canvas
+	var mid := felt.get_center().x
+	var left := felt.position.x
+	var right := felt.end.x
+	var face := "label"
+	var y := felt.position.y + 187
+	var offset := 1
+	var height := 17
+	if host.touch:
+		var compact := not mine.is_empty()
+		if compact and phase == "result":
+			left += 134
+		if compact and peeked:
+			right -= 64
+		for option in (["body", "label", "micro"] if compact else ["read", "body", "label", "micro"]):
+			face = option
+			if host.width(say, face) + 16 <= right - left:
+				break
+		height = 17 if compact else 21
+		y = felt.position.y + (182 if compact else 185)
+		offset = {"read": 0, "body": -1, "label": 0, "micro": 1}[face] + (0 if compact or face == "read" else 2)
+	var text_w: float = host.width(say, face)
+	var w := text_w + 16
+	if host.touch:
+		w = minf(w, right - left)
+		mid = clampf(mid, left + w * 0.5, right - w * 0.5)
+	cv.draw_rect(Rect2(mid - w * 0.5, y, w, height), Color(0.04, 0.03, 0.09, 0.8))
+	if host.touch and text_w > w - 8:
+		cv.draw_set_transform(Vector2(mid, y + offset), 0, Vector2((w - 8) / text_w, 1))
+		host.txt_c(0, 0, say, face, host.IVORY)
+		cv.draw_set_transform(Vector2.ZERO)
+	else:
+		host.txt_c(mid, y + offset, say, face, host.IVORY)
 
 
-func _hand_x0(n: int, span: float = HAND_SPAN) -> float:
-	return felt_at.get_center().x - ((n - 1) * _card_step(n, span) + 30.0) / 2.0
+func _play_size(house_row: bool = false) -> Vector2:
+	if not host.touch:
+		return CARD_SIZE
+	return Vector2(35, 49) if house_row else Vector2(40, 56)
 
 
-# The dealer's row stops short of the shoe and its count (Zachary, 12 Dec: "make the dealer border the shoe numbers
-# and then they stack up before they hit that border").
-func _dealer_span() -> float:
-	return minf(HAND_SPAN, 2.0 * (_shoe_at().x - 34.0 - 4.0 - 24.0 - felt_at.get_center().x))   # (room for her total between)
+func _play_y(house_row: bool = false) -> float:
+	if house_row:
+		return felt_at.position.y + (132 if host.touch else 138)
+	return felt_at.position.y + (200 if host.touch else 208)
+
+
+# Leave space on the right for split hands, the total and Peek.
+func _player_right() -> float:
+	var count := split_wait.size() + split_done.size()
+	var spare := (64 if peeked else 0) + (maxi(66, 39 * count) if count > 0 else 0)
+	return felt_at.end.x - 44 - spare
+
+
+func _card_step(n: int, house_row: bool = false) -> float:
+	var w := _play_size(house_row).x
+	var span := HAND_SPAN
+	if house_row:
+		# Her last card and its total must stay clear of the shoe.
+		span = minf(span, 2.0 * (_shoe_at().x - 62.0 - felt_at.get_center().x))
+	elif host.touch:
+		span = minf(span, _player_right() - felt_at.position.x - 76)
+	return minf(w + 4.0, (span - w) / maxf(1.0, n - 1.0))
+
+
+func _hand_x0(n: int, house_row: bool = false) -> float:
+	var span := maxi(0, n - 1) * _card_step(n, house_row) + _play_size(house_row).x
+	var x := felt_at.get_center().x - span * 0.5
+	return minf(x, _player_right() - span) if host.touch and not house_row else x
+
+
+func _play_rect(i: int, n: int, house_row: bool = false) -> Rect2:
+	var x := _hand_x0(n, house_row) + i * _card_step(n, house_row)
+	return Rect2(Vector2(x, _play_y(house_row)), _play_size(house_row))
 
 
 func _hand_at() -> Vector2:
-	return Vector2(felt_at.get_center().x, felt_at.position.y + 229)
+	var n := mine.size()
+	var first := _play_rect(0, n).get_center()
+	return first.lerp(_play_rect(maxi(0, n - 1), n).get_center(), 0.5)
 
 
 func _house_at() -> Vector2:
-	return Vector2(felt_at.get_center().x, felt_at.position.y + 159)
+	return Vector2(felt_at.get_center().x, _play_y(true) + _play_size(true).y * 0.5)
 
 
 # Your chips on the felt, bottom left: where winnings land and bets come from.
@@ -6374,25 +6445,24 @@ func _af_ambient(felt: Rect2) -> void:
 
 # Break a card where it lies (shadow cards go up in smoke, gilded ones in gilt, the rest shatter like glass); the
 # rules have already taken it out of the hand. art/arcade/flourish/deck/<finish>_<court>_<rank>.png
-func _break_card(c: Dictionary, center: Vector2) -> void:
+func _break_card(c: Dictionary, center: Vector2, house_row: bool = false) -> void:
 	if bool(c["star"]) or bool(c.get("die", false)) or c.has("opts"):
 		return                           # (no sheet for the trick cards)
 	var finish := "smoke" if bool(c["neg"]) else ("gilt" if bool(c["gilt"]) else "glass")
 	var tex := _texture("res://art/arcade/flourish/deck/%s_%d_%d.png" % [finish, int(c["suit"]), int(c["rank"])])
 	if tex == null:
 		return
-	fx.append({"kind": "break", "tex": tex, "at": center, "t": 0.0, "life": 1.6})
+	fx.append({"kind": "break", "tex": tex, "at": center, "t": 0.0, "life": 1.6, "scale": _play_size(house_row).x / CARD_SIZE.x})
 	host.sfx("gt_af_" + finish, 1.0, -3.0)
 
 
 # Where a card sits now: the middle of card i of your hand or hers.
 func _mine_center(i: int) -> Vector2:
-	return Vector2(_hand_x0(mine.size()) + i * _card_step(mine.size()) + 15, felt_at.position.y + 208 + 21)
+	return _play_rect(i, mine.size()).get_center()
 
 
 func _theirs_center(i: int) -> Vector2:
-	var n := theirs.size()
-	return Vector2(_hand_x0(n, _dealer_span()) + i * _card_step(n, _dealer_span()) + 15, felt_at.position.y + 138 + 21)
+	return _play_rect(i, theirs.size(), true).get_center()
 
 
 func _coins(from: Vector2, to: Vector2, n: int, amount: int = 0) -> void:
@@ -6478,7 +6548,7 @@ func _draw_fx() -> void:
 		var b := Rect2(felt_at.get_center().x + 46, felt_at.position.y + 56, bw, bh)
 		if host.touch:
 			# The longest tutorial bubbles grow upwards, leaving the cards visible.
-			b.position.y = maxf(felt_at.position.y + 3, minf(b.position.y, felt_at.position.y + 133 - bh))
+			b.position.y = maxf(felt_at.position.y + 3, minf(b.position.y, felt_at.position.y + 129 - bh))
 		var fade := clampf(said_t * 3.0, 0.0, 1.0)
 		cv.draw_colored_polygon(host.cut_rect(b.grow(1), 3), Color(0.08, 0.06, 0.14, fade))
 		cv.draw_colored_polygon(host.cut_rect(b, 3), Color(1.0, 0.96, 0.86, fade))
@@ -6501,12 +6571,15 @@ func _draw_fx() -> void:
 		var fade := clampf((stamp_life - stamp_age) * 3.0, 0.0, 1.0) * land
 		if hand_fx == "win" and tally_sum > 0:
 			# Z's Payout Fire pack: one badge right of your cards, flame by the hand's winnings
-			var right_edge := _hand_x0(mine.size()) + maxi(0, mine.size() - 1) * _card_step(mine.size()) + 30
+			var right_edge := _play_rect(maxi(0, mine.size() - 1), mine.size()).end.x
 			var split_layout := not split_done.is_empty() or not split_wait.is_empty()
 			HandPayout.stamp(host, felt_at, stamp, stamp_col, _pay_shown(), clock, fade, right_edge, split_layout)
 		else:
 			var sw: float = host.width(stamp, "strong") + 16.0
-			cv.draw_set_transform(Vector2(felt_at.get_center().x, felt_at.position.y + 261), 0.0, Vector2(size, size))
+			var stamp_at := Vector2(felt_at.get_center().x, felt_at.position.y + 261)
+			if host.touch:
+				stamp_at = felt_at.position + Vector2(66, 196)
+			cv.draw_set_transform(stamp_at, 0.0, Vector2(size, size))
 			cv.draw_colored_polygon(host.cut_rect(Rect2(-sw / 2.0 - 1, -10, sw + 2, 20), 3), Color(stamp_col, fade))
 			cv.draw_colored_polygon(host.cut_rect(Rect2(-sw / 2.0, -9, sw, 18), 3), Color(0.07, 0.05, 0.13, fade))
 			host.txt(Vector2(-sw / 2.0 + 8, -7), stamp, "strong", Color(stamp_col, fade))
@@ -6519,7 +6592,8 @@ func _draw_fx() -> void:
 			"break":                     # a card breaking up (Z's After Dark pack): 48 frames of 112 x 112 at 30 a second
 				var n := mini(47, int(float(f["t"]) * 30.0))
 				var at: Vector2 = Vector2(f["at"]).round()
-				cv.draw_texture_rect_region(f["tex"], Rect2(at - Vector2(56, 56), Vector2(112, 112)), Rect2((n % 8) * 112, (n / 8) * 112, 112, 112))
+				var size := Vector2(112, 112) * float(f.get("scale", 1))
+				cv.draw_texture_rect_region(f["tex"], Rect2(at - size * 0.5, size), Rect2((n % 8) * 112, (n / 8) * 112, 112, 112))
 			"spark":
 				var p: Vector2 = f["p"]
 				var a := clampf(float(f["life"]) * 2.5, 0.0, 1.0)
@@ -6568,7 +6642,8 @@ func _hand_shift(i: int) -> Vector2:
 	match hand_fx:
 		"win":
 			if t < 1.3:
-				return Vector2(0, -roundf(5.0 * maxf(0.0, sin(t * 9.0 - i * 0.8))))
+				var lift := 2.0 if host.touch and message != "" else 5.0
+				return Vector2(0, -roundf(lift * maxf(0.0, sin(t * 9.0 - i * 0.8))))
 		"bust":
 			if t < 0.45:
 				return Vector2(rng.randi_range(-2, 2), rng.randi_range(-1, 1))
@@ -6594,7 +6669,7 @@ func _slide(c: Dictionary, to: Vector2) -> Vector2:
 			if int(m["id"]) == int(c["id"]):
 				mine_card = true
 	var from: Vector2 = _shoe_at() + DealRoute.SLOT if mine_card else Vector2(felt_at.get_center().x + 14, felt_at.position.y + 118)
-	return (from - Vector2(15, 21)).lerp(to, 1.0 - (1.0 - k) * (1.0 - k))
+	return (from - _play_size(not mine_card) * 0.5).lerp(to, 1.0 - (1.0 - k) * (1.0 - k))
 
 
 func update(delta: float) -> void:
@@ -6718,6 +6793,10 @@ func press(id: String) -> void:
 			host.sfx("gt_pack_shake", 1.2, -8.0)
 		return
 	if phase == "book":
+		if id.begins_with("book_entry/"):
+			book_focus = id.trim_prefix("book_entry/")
+			return
+		book_focus = ""
 		if id.begins_with("book_tab/"):
 			book_tab = id.substr(9).to_int()
 			book_page = 0
@@ -7164,7 +7243,10 @@ func draw(area: Rect2) -> void:
 		_fireflies(felt)
 	else:
 		host.scope(felt)
-	var mid := felt.get_center().x
+	if phase == "book" and host.touch:
+		# The book owns both panes. Nothing behind it should take a tap.
+		MobileGrimoire.draw(self, felt, side_at)
+		return
 	if phase == "dying":
 		pass
 	elif dealer == "queen":
@@ -7201,10 +7283,11 @@ func draw(area: Rect2) -> void:
 				short + ("  (borrowed from %s)" % DEALERS[id][0] if lent else ""), str(DEALERS[id][1]), Color("#e889b8") if lent else host.GOLD)
 	if phase in ["bet", "deal", "insure", "turn", "dealer", "result", "farewell"]:
 		_draw_mountain()  # Bet labels and cards stay in front of the stacks.
-	var dy := felt.position.y + 138
+	var dy := _play_y(true)
+	var ds := _play_size(true)
 	var shown_cards: int = theirs.size()
-	var dx := _hand_x0(shown_cards, _dealer_span())
-	var dstep := _card_step(shown_cards, _dealer_span())
+	var dx := _hand_x0(shown_cards, true)
+	var dstep := _card_step(shown_cards, true)
 	var h_cards: int = host.hits.size()
 	for i in theirs.size():
 		if i == 0 and hidden and not glam_extra.is_empty():
@@ -7212,39 +7295,40 @@ func draw(area: Rect2) -> void:
 			var pair: Array = [theirs[0], glam_extra[0]]
 			if int(pair[0]["id"]) > int(pair[1]["id"]):
 				pair.reverse()
-			_draw_card(pair[0], _slide(pair[0], Vector2(dx, dy - 22)), false)
-			_draw_card(pair[1], _slide(pair[1], Vector2(dx, dy)), false)
+			var reveal := 26 if host.touch else 22
+			_draw_play_card(pair[0], _slide(pair[0], Vector2(dx, dy - reveal)), true)
+			_draw_play_card(pair[1], _slide(pair[1], Vector2(dx, dy)), true)
 			if switch_pick:
 				# Switch: either card can be clicked (the top one only where it shows above the other)
 				var glow := Color("#5ad0d0", 0.6 + 0.4 * sin(clock * 6.0))
 				for q in 2:
-					var cr := Rect2(Vector2(dx, dy - 22 + 22 * q), Vector2(30, 42 if q == 1 else 22))
-					cv.draw_rect(Rect2(Vector2(dx, dy - 22 + 22 * q), Vector2(30, 42)).grow(1), glow, false, 1.0)
+					var cr := Rect2(Vector2(dx, dy - reveal + reveal * q), ds)
+					cv.draw_rect(cr.grow(1), glow, false, 1.0)
+					if q == 0:
+						cr.size.y = reveal
 					host.hits.append(["glam/%d" % (0 if pair[q] == theirs[0] else 1), cr, true])
 			continue
 		var turn := (clock - flip_at) / TURN_OVER
 		if i == 1 and turn >= 0.0 and turn < 1.0:
 			# her hidden card turns over: it narrows to its edge, back up, then widens, face up
 			var wide := maxf(0.06, absf(1.0 - 2.0 * turn))
-			cv.draw_set_transform(Vector2(dx + i * dstep + 15.0 * (1.0 - wide), dy - 6.0 * sin(turn * PI)), 0.0, Vector2(wide, 1.0))
-			_draw_card(theirs[i], Vector2.ZERO, turn < 0.5)
-			cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			_draw_play_card(theirs[i], Vector2(dx + i * dstep, dy - 6.0 * sin(turn * PI)), true, turn < 0.5, wide)
 			continue
 		var their_at := _slide(theirs[i], Vector2(dx + i * dstep, dy)) + _pop(theirs[i])
 		if clock - house_bust_at < 0.45:
 			their_at += Vector2(rng.randi_range(-2, 2), rng.randi_range(-1, 1))
-		_draw_card(theirs[i], their_at, _face_down(i))
+		_draw_play_card(theirs[i], their_at, true, _face_down(i))
 		if not _face_down(i) and _card_tip(theirs[i]) != "":
-			host.hits.append(["look/t%d" % i, Rect2(their_at, Vector2(30, 42)), true])
+			host.hits.append(["look/t%d" % i, Rect2(their_at, ds), true])
 		if house_bust_at > 0.0 and phase == "result":
-			cv.draw_colored_polygon(host.cut_rect(Rect2(their_at, Vector2(30, 42)), 3), Color(0.88, 0.2, 0.3, 0.28))
+			cv.draw_colored_polygon(host.cut_rect(Rect2(their_at, ds), 3), Color(0.88, 0.2, 0.3, 0.28))
 	if not theirs.is_empty():
 		var shown := "?" if hidden or _shades_dark() else str(total(theirs, _dealer_limit()))
-		var total_x := dx + (shown_cards - 1) * dstep + 34
+		var total_x := dx + (shown_cards - 1) * dstep + ds.x + 4
 		var tag_width: float = host.width(shown, "strong" if host.touch else "micro") + 8
 		if total_x + tag_width > _shoe_at().x - 36:
 			total_x = dx - tag_width - 4
-		_tag(Vector2(total_x, dy + 14), shown, host.SCREEN_TEXT, "strong" if host.touch else "micro")
+		_tag(Vector2(total_x, dy + ds.y * 0.5 - 7), shown, host.SCREEN_TEXT, "strong" if host.touch else "micro")
 	var say := message
 	if phase == "bet":
 		say = "Place your bet. Bankrupt her to win back your name." if dealer == "queen" else "Place your bet. Empty her stack before game %d for a big prize." % GAMES
@@ -7253,17 +7337,9 @@ func draw(area: Rect2) -> void:
 		if _hunt_game():
 			say = "The horn sounds: this game is the Hunt. Bets doubled."
 	if say != "":
-		var face := "label"
-		if host.touch:
-			for option in ["read", "body"]:
-				if host.width(say, option) + 16 <= felt.size.x:
-					face = option
-					break
-		var mw: float = host.width(say, face) + 16
-		var top := felt.position.y + (185 if host.touch else 187)
-		cv.draw_rect(Rect2(mid - mw / 2.0, top, mw, 21 if host.touch else 17), Color(0.04, 0.03, 0.09, 0.8))
-		host.txt_c(mid, top + (0 if host.touch else 1), say, face, host.IVORY)
-	var py := felt.position.y + 208
+		_table_message(felt, say)
+	var py := _play_y()
+	var ps := _play_size()
 	var px := _hand_x0(mine.size())
 	var pstep := _card_step(mine.size())
 	var lift_i := -1
@@ -7274,39 +7350,47 @@ func draw(area: Rect2) -> void:
 		if turn_k >= 0.0 and turn_k < 1.0:
 			# a charm turns it over: it narrows to its edge, back up, and opens out changed, with a glow
 			var wide := maxf(0.06, absf(cos(turn_k * PI)))
-			cv.draw_colored_polygon(host.cut_rect(Rect2(card_at, Vector2(30, 42)).grow(3), 4), Color("#7fd6b4", 0.5 * (1.0 - turn_k)))
-			cv.draw_set_transform(card_at + Vector2(15.0 * (1.0 - wide), -6.0 * sin(turn_k * PI)), 0.0, Vector2(wide, 1.0))
-			_draw_card(mine[i], Vector2.ZERO, turn_k < 0.5)
-			cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			cv.draw_colored_polygon(host.cut_rect(Rect2(card_at, ps).grow(3), 4), Color("#7fd6b4", 0.5 * (1.0 - turn_k)))
+			_draw_play_card(mine[i], card_at - Vector2(0, 6.0 * sin(turn_k * PI)), false, turn_k < 0.5, wide)
 			continue
 		if host.hover == "look/m%d" % i or host.hover == "hand/%d" % i:
 			lift_i = i                   # drawn once, lifted, after the rest (Z, 12 Dec: the card showed under it)
 			lift_at = card_at
 		else:
-			_draw_card(mine[i], card_at, false)
+			_draw_play_card(mine[i], card_at)
 		if not (armed >= 0 and phase == "turn") and _card_tip(mine[i]) != "":
-			host.hits.append(["look/m%d" % i, Rect2(card_at, Vector2(30, 42)), true])
+			host.hits.append(["look/m%d" % i, Rect2(card_at, ps), true])
 		if armed >= 0 and phase == "turn":
 			# a charm is waiting: every card in your hand lights up to be picked
-			var lit_r := Rect2(card_at, Vector2(30, 42))
+			var lit_r := Rect2(card_at, ps)
 			host.hits.append(["hand/%d" % i, lit_r, true])
 			var glow := 0.5 + 0.5 * sin(clock * 6.0)
 			var e: PackedVector2Array = host.cut_rect(lit_r.grow(2), 3)
 			e.append(e[0])
 			cv.draw_polyline(e, Color("#7fd6b4", 0.5 + 0.5 * glow) if host.hover != "hand/%d" % i else Color.WHITE, 1.0 if host.hover != "hand/%d" % i else 2.0)
 		if hand_fx == "bust" or hand_fx == "lose":         # a lost hand goes dim (a bust, red)
-			cv.draw_colored_polygon(host.cut_rect(Rect2(card_at, Vector2(30, 42)), 3), Color(0.88, 0.2, 0.3, 0.28) if hand_fx == "bust" else Color(0.04, 0.03, 0.09, 0.35))
+			cv.draw_colored_polygon(host.cut_rect(Rect2(card_at, ps), 3), Color(0.88, 0.2, 0.3, 0.28) if hand_fx == "bust" else Color(0.04, 0.03, 0.09, 0.35))
 	if lift_i >= 0 and lift_i < mine.size():
 		# the card under the pointer comes up out of the fan, on top of its neighbours
-		_draw_card(mine[lift_i], lift_at + Vector2(0, -5), false)
-		cv.draw_polyline(_closed(host.cut_rect(Rect2(lift_at + Vector2(0, -5), Vector2(30, 42)).grow(1), 3)), Color("#f0cc60", 0.8), 1.0)
+		lift_at.y -= 1 if host.touch and say != "" else 5
+		_draw_play_card(mine[lift_i], lift_at)
+		cv.draw_polyline(_closed(host.cut_rect(Rect2(lift_at, ps).grow(1), 3)), Color("#f0cc60", 0.8), 1.0)
 	if not mine.is_empty():
 		var t := _my_total()
-		_tag(Vector2(px + (mine.size() - 1) * pstep + 34, py + 14), str(t), host.RED if t > _limit() else host.GOLD, "strong" if host.touch else "micro")
+		var label_y := py + ps.y * 0.5 - 7
+		_tag(Vector2(px + (mine.size() - 1) * pstep + ps.x + 4, label_y), str(t), host.RED if t > _limit() else host.GOLD, "strong" if host.touch else "micro")
 		var bet := "BET %d%s%s%s" % [stake, "  WARD" if warded else "", "  TITHE" if tithed else "",
 			("  +" + str(WAGERS[wager_on][0]).to_upper()) if wager_paid > 0 else ""]
 		var bet_face := "body" if host.touch and host.width(bet, "body") <= px - felt.position.x - 16 else "micro"
-		_tag(Vector2(px - 12 - host.width(bet, bet_face), py + 14), bet, host.SCREEN_TEXT, bet_face)
+		if host.touch and host.width(bet, bet_face) > px - felt.position.x - 16:
+			# In a long hand, wrap wager and spell labels beside the cards.
+			var space := px - felt.position.x - 16
+			var lines: int = host.lines(space, bet, "micro")
+			var br := Rect2(felt.position.x + 4, py + (ps.y - lines * 12) / 2, space + 8, lines * 12 + 2)
+			cv.draw_rect(br, Color(0.04, 0.03, 0.09, 0.82))
+			host.wrap(br.position + Vector2(4, 0), space, bet, "micro", host.SCREEN_TEXT, 12)
+		else:
+			_tag(Vector2(px - 12 - host.width(bet, bet_face), label_y), bet, host.SCREEN_TEXT, bet_face)
 	# the other hands of a split, off to the right: those already played, then those waiting their turn
 	var others: Array = []
 	for i in split_done.size():
@@ -7314,7 +7398,7 @@ func draw(area: Rect2) -> void:
 		others.append([split_done[i]["cards"], ("FIRST HAND %d" % ct) if split_done.size() + split_wait.size() == 1 else str(ct), ct > _limit(split_done[i]["cards"])])
 	for h in split_wait:
 		others.append([h, "NEXT", false])
-	var ox := px + (mine.size() - 1) * pstep + 74
+	var ox := px + (mine.size() - 1) * pstep + ps.x + 44
 	_hits_on_top(h_cards)        # (overlapping cards: the one drawn on top answers the pointer)
 	for hit in host.hits.slice(h_cards):
 		var hid := str(hit[0])
@@ -7324,19 +7408,24 @@ func draw(area: Rect2) -> void:
 			tip = _card_tip(mine[hid.substr(5).to_int()])
 	# Keep every inactive hand compact so its label clears the message strip.
 	var sc := 0.7
+	var slot := (felt.end.x - ox - 6 - (64 if peeked else 0)) / maxi(1, others.size())
 	for o in others:
 		var cards: Array = o[0]
 		if cards == mine:
 			continue
 		for i in cards.size():
-			var at := Vector2(ox + i * 20 * sc, py + (42.0 * (1.0 - sc)))
+			var step := minf(20 * sc, (slot - 4 - 30 * sc) / maxi(1, cards.size() - 1)) if host.touch else 20 * sc
+			var at := Vector2(ox + i * step, py + ps.y - 42.0 * sc)
 			if others.size() == 1:
 				at += _pop(cards[i])
 			host.canvas.draw_set_transform(at, 0.0, Vector2(sc, sc))
 			_draw_card(cards[i], Vector2.ZERO, false)
 			host.canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		_tag(Vector2(ox, py - 13 + (42.0 * (1.0 - sc))), str(o[1]), host.RED if bool(o[2]) else host.SCREEN_TEXT)
-		ox += maxf((30.0 + 20.0 * (cards.size() - 1)) * sc, host.width(str(o[1]), "micro") + 8.0) + 8.0
+		var label := str(o[1])
+		if host.touch and host.width(label, "micro") + 8 > slot:
+			label = label.trim_prefix("FIRST HAND ")
+		_tag(Vector2(ox, py - 13 + ps.y - 42.0 * sc), label, host.RED if bool(o[2]) else host.SCREEN_TEXT)
+		ox += slot if host.touch else maxf((30.0 + 20.0 * (cards.size() - 1)) * sc, host.width(str(o[1]), "micro") + 8.0) + 8.0
 	# Preserve the original row and leave the rightmost 228+ area for patrons.
 	var action_h := 44 if host.touch else 20
 	if host.touch and phase == "bet" and not wagers.is_empty():
@@ -7567,6 +7656,44 @@ func _fireflies(felt: Rect2) -> void:
 		host.dot(p, 1.5, Color(0.75, 1.0, 0.72, 0.35 + 0.65 * absf(sin(t * 2.1))))
 
 
+func _draw_play_card(c: Dictionary, at: Vector2, house_row: bool = false, face_down: bool = false, fold: float = 1.0) -> void:
+	if not host.touch and fold == 1:
+		_draw_card(c, at, face_down)
+		return
+	var cv: CanvasItem = host.canvas
+	var size := _play_size(house_row)
+	var origin := at + Vector2(size.x * 0.5 * (1.0 - fold), 0)
+	cv.draw_set_transform(origin, 0, size / CARD_SIZE * Vector2(fold, 1))
+	if host.mobile_type != null:
+		host.mobile_type.zoom = size.y / CARD_SIZE.y
+	_draw_card_face(c, Vector2.ZERO, face_down)
+	if not face_down:
+		if host.mobile_type != null and not c.star and not c.get("die", false) and not c.has("opts"):
+			_play_rank(c)
+		_card_marks(c, Vector2.ZERO, host.touch)
+	if host.mobile_type != null:
+		host.mobile_type.zoom = 1.0
+	cv.draw_set_transform(Vector2.ZERO)
+
+
+# The regular cards have a tiny rank baked into their top-left corner.
+# Give it a clean paper inset while retaining the suit and all enchantment art.
+func _play_rank(c: Dictionary) -> void:
+	var rank := int(c.rank)
+	var court := rank >= 11
+	var neg := bool(c.neg)
+	var text := ("-" if neg else "") + str(RANKS[rank])
+	var paper := Color("#2a2238") if neg else Color("#f2efe7")
+	var ink := Color(COURT_INK[int(c.suit)])
+	ink = ink.lightened(0.55) if neg else ink.darkened(0.29)
+	var glyphs: float = host.width(text, "rank")
+	var w := maxf(7.0 if court else (13.0 if rank == 10 else 8.0), glyphs + 1)
+	var r := Rect2(1.5 if court else 2.0, 1.5 if court else 2.0, w, 8.5 if court else 9)
+	host.canvas.draw_rect(r, paper)
+	var at := Vector2(r.get_center().x - glyphs * 0.5, r.position.y - 1.0)
+	host.mobile_type.draw(host.canvas, at, text, "rank", ink, false)
+
+
 func _draw_card(c: Dictionary, at: Vector2, face_down: bool = false, back: String = "") -> void:
 	_draw_card_face(c, at, face_down, back)
 	if not face_down:
@@ -7620,27 +7747,31 @@ func _card_tip(c: Dictionary) -> String:
 	return title + ": " + " ".join(PackedStringArray(bits))
 
 
-func _card_marks(c: Dictionary, at: Vector2) -> void:
+func _card_marks(c: Dictionary, at: Vector2, large: bool = false) -> void:
 	var cv: CanvasItem = host.canvas
 	var hk := _hk(c)
 	if HOUSE_KINDS.has(hk):                  # a house card: a band in its colour across the foot, with its name
 		var col := Color(str(HOUSE_KINDS[hk][2]))
 		cv.draw_rect(Rect2(at + Vector2(1, 31), Vector2(28, 9)), Color(0.05, 0.03, 0.1, 0.9))
 		var word: String = {"spindle": "SPIN", "flame": "FLAME", "mirror": "COPY"}.get(hk, str(HOUSE_KINDS[hk][0]).to_upper())
-		host.txt_c(at.x + 15, at.y + 31, word, "micro", col.lightened(0.2))
+		var badge := "mark" if host.mobile_type != null and host.width(word, "micro") > 26 else "micro"
+		host.txt_c(at.x + 15, at.y + (31 if badge == "mark" or host.mobile_type == null else 30), word, badge, col.lightened(0.2))
 		var rim: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
 		rim.append(rim[0])
 		cv.draw_polyline(rim, col, 1.0)
 	if bool(c.get("rainbow", false)):        # a Rainbow-sealed card: a band of colours down its left edge
 		var cols := ["#e0607a", "#f0cc60", "#7fd6b4", "#8fd0ff", "#b995e8"]
+		# Keep the rank legible above the seal on phone hands.
+		var step := 5 if large else 7
 		for j in cols.size():
-			cv.draw_rect(Rect2(at + Vector2(1, 4 + j * 7), Vector2(3, 7)), Color(cols[j]))
+			cv.draw_rect(Rect2(at + Vector2(1, (12 if large else 4) + j * step), Vector2(3, step)), Color(cols[j]))
 	if bool(c.get("frozen", false)):         # the Cailleach's frozen card: frost at the corners
 		cv.draw_colored_polygon(host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3), Color("#a8e0ff", 0.3))
 		var ice: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
 		ice.append(ice[0])
 		cv.draw_polyline(ice, Color("#8fd8ff"), 2.0)
-		for q in [at + Vector2(6, 6), at + Vector2(24, 36)]:
+		var flake := Vector2(24, 13) if large else Vector2(6, 6)
+		for q in [at + flake, at + Vector2(24, 36)]:
 			cv.draw_circle(q, 4.5, Color(0.05, 0.1, 0.2, 0.7))
 			for d in [Vector2(4, 0), Vector2(0, 4), Vector2(3, 3), Vector2(3, -3)]:
 				cv.draw_line(q - d, q + d, Color("#e8fbff"), 1.0)
@@ -7672,6 +7803,13 @@ func _card_marks(c: Dictionary, at: Vector2) -> void:
 			cv.draw_rect(Rect2(f + d - Vector2(1, 1), Vector2(2, 2)), Color("#ff8ac8"))
 		cv.draw_rect(Rect2(f - Vector2(1, 1), Vector2(2, 2)), Color("#ffe08a"))
 		host.txt(at + Vector2(14, 31), "+%d" % bloom, "micro", Color("#d0408a"))
+
+
+func _special_label(at: Vector2, word: String, ink: Color) -> void:
+	if host.mobile_type != null:
+		host.txt_c(at.x + 15, at.y, word, "micro", ink)
+	else:
+		host.txt(at + Vector2(4, 0), word, "micro", ink)
 
 
 func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: String = "") -> void:
@@ -7721,13 +7859,14 @@ func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: 
 		cv.draw_polyline(edge, Color("#d8aa3f"), 1.0)
 	if star:
 		_suit(1, r.get_center() + Vector2(0, 4), 9.0, Color("#d8aa3f"))
-		host.txt(at + Vector2(4, 2), "NAME" if bool(c.get("name", false)) else "WILD", "micro", Color("#7a3fa0") if bool(c.get("name", false)) else Color("#a45736"))
+		var named := bool(c.get("name", false))
+		_special_label(at + Vector2(0, 2), "NAME" if named else "WILD", Color("#7a3fa0") if named else Color("#a45736"))
 		return
 	var col := Color(str(COURT_INK[int(c["suit"])]))
 	if neg:
 		col = col.lightened(0.45)
 	if bool(c.get("die", false)):
-		host.txt(at + Vector2(4, 1), "DIE", "micro", col)
+		_special_label(at + Vector2(0, 1), "DIE", col)
 		if c.has("pick"):
 			host.txt_c(r.get_center().x, at.y + 14, ("-" if neg else "") + str(int(c["pick"])), "strong", col)
 		else:
@@ -7735,11 +7874,13 @@ func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: 
 		return
 	if c.has("opts"):
 		var nums: Array = c["opts"]
-		host.txt(at + Vector2(4, 1), "EVEN" if int(nums[0]) == 2 else "ODD", "micro", col)
+		_special_label(at + Vector2(0, 1), "EVEN" if int(nums[0]) == 2 else "ODD", col)
 		if c.has("pick"):
 			host.txt_c(r.get_center().x, at.y + 14, ("-" if neg else "") + str(int(c["pick"])), "strong", col)
 		else:
-			host.txt_c(r.get_center().x, at.y + 15, ("-" if neg else "") + "%d %d %d" % [int(nums[0]), int(nums[1]), int(nums[2])], "label", col)
+			var choices := ("-" if neg else "") + "%d %d %d" % [int(nums[0]), int(nums[1]), int(nums[2])]
+			var face_key := "micro" if host.mobile_type != null and host.width(choices, "label") > 26 else "label"
+			host.txt_c(r.get_center().x, at.y + 15, choices, face_key, col)
 		return
 	host.txt(at + Vector2(3, 1), ("-" if neg else "") + str(RANKS[int(c["rank"])]), "strong", col)
 	_suit(int(c["suit"]), r.get_center() + Vector2(2, 7), 6.0, col)
@@ -8515,25 +8656,29 @@ func _draw_stats(felt: Rect2) -> void:
 		["DEEPEST FREE PLAY", str(st.get("free_play", 0))],
 		["MINUS TWENTY-ONES", str(host.best.get("minus21", 0))],
 	]
-	var l := Rect2(felt.position.x + 14, felt.position.y + 74, 226, 146)
+	var step := 17 if host.touch else 14
+	var face := "body" if host.touch else "micro"
+	var l := Rect2(felt.position.x + 14, felt.position.y + (86 if host.touch else 74), 226, 178 if host.touch else 146)
 	var r := Rect2(l.end.x + 8, l.position.y, felt.end.x - 14 - l.end.x - 8, l.size.y)
 	for b in [l, r]:
 		cv.draw_colored_polygon(host.cut_rect(b, 3), Color(0.06, 0.05, 0.12, 0.92))
 	for i in rows.size():
-		var y := l.position.y + 6 + 14 * i
-		host.txt(Vector2(l.position.x + 8, y), str(rows[i][0]), "micro", Color("#b995e8"))
-		host.txt(Vector2(l.end.x - 8 - host.width(str(rows[i][1]), "micro"), y), str(rows[i][1]), "micro", host.IVORY)
-	host.txt(Vector2(r.position.x + 8, r.position.y + 6), "DECK", "micro", host.GOLD)
-	host.txt(Vector2(r.end.x - 8 - host.width("BEST OATH", "micro"), r.position.y + 6), "BEST OATH", "micro", host.GOLD)
+		var y := l.position.y + (3 if host.touch else 6) + step * i
+		host.txt(Vector2(l.position.x + 8, y), str(rows[i][0]), face, Color("#b995e8"))
+		host.txt(Vector2(l.end.x - 8 - host.width(str(rows[i][1]), face), y), str(rows[i][1]), face, host.IVORY)
+	host.txt(Vector2(r.position.x + 8, r.position.y + 6), "DECK", face, host.GOLD)
+	host.txt(Vector2(r.end.x - 8 - host.width("BEST OATH", face), r.position.y + 6), "BEST OATH", face, host.GOLD)
 	var ids: Array = DECKS.keys()
 	for i in ids.size():
 		var id := str(ids[i])
-		var y := r.position.y + 22 + 14 * i
+		var y := r.position.y + 22 + step * i
 		var open := _deck_open(id)
-		host.txt(Vector2(r.position.x + 8, y), str(DECKS[id][0]).to_upper() if open else "? ? ?", "micro", host.IVORY if open else host.MUTED)
+		var deck_word := str(DECKS[id][0]).to_upper() if open else "? ? ?"
 		var won := _oath_won(id)
 		var v := "-" if won < 0 else ("WON" if won == 0 else "%d  %s" % [won, str(OATHS[mini(won, OATHS.size() - 1)][0]).to_upper()])
-		host.txt(Vector2(r.end.x - 8 - host.width(v, "micro"), y), v, "micro", host.TEAL if won >= 0 else host.MUTED)
+		var row_face := face if host.width(deck_word + v, face) <= r.size.x - 22 else "micro"
+		host.txt(Vector2(r.position.x + 8, y), deck_word, row_face, host.IVORY if open else host.MUTED)
+		host.txt(Vector2(r.end.x - 8 - host.width(v, row_face), y), v, row_face, host.TEAL if won >= 0 else host.MUTED)
 
 
 func _saw(o: String) -> void:
