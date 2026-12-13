@@ -316,7 +316,7 @@ func _draw_settings(view: Rect2) -> void:
 	var ky := r.position.y + 38
 	host.txt(Vector2(kx, ky), "Keys", "label", host.GOLD)
 	ky += 14
-	for k in [["H", "Hit"], ["S", "End turn"], ["D", "Double"], ["P", "Split"], ["1-5", "Spells"], ["Esc", "Pause"],
+	for k in [["H", "Hit"], ["S", "End turn"], ["D", "Double"], ["P", "Split"], [host.game.spell_keys(), "Spells"], ["Esc", "Pause"],
 			["M", "Music on/off"], ["F11", "Fullscreen"]]:
 		host.txt(Vector2(kx, ky), str(k[0]), "label", host.INK)
 		host.txt(Vector2(kx + 34, ky), str(k[1]), "label", host.MUTED)

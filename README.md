@@ -5,7 +5,13 @@ A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as 
 
 ## Experimental PC build
 
-This branch shares the v5 rules with `experimental-mobile` and keeps the desktop table, mouse controls and keyboard shortcuts.
+This branch shares the v6 rules with `experimental-mobile` and keeps the desktop table, mouse controls and keyboard shortcuts.
+
+New runs have **four spell slots**. Crowded Table removes one, leaving three on every deck. Puck’s Bones keeps Flip, Peek and Redraw. Dark spells do not use a slot. Continuing a run preserves its saved capacity.
+
+Aurelith sets her standard opening purse to one fifth of your gold on arrival, with a minimum of 330 and a maximum of 660 before deck and patron effects. Her Shadow form keeps the same bonus above the usual rising stakes. The first winning deal can take at most half of each form’s full purse. This includes Double, 21, −21 and both hands of a split. You still get the full payout.
+
+All ten boss entrances use [Cinzel](art/fonts/Cinzel-OFL.txt), the original pixel art and time-based effects. Place a bet to fade out the title early.
 
 Sorrel explains Pursuit at the first Hunt table. With a 10-gold minimum and no modifiers, the three bets work as follows.
 
@@ -23,7 +29,7 @@ Press **1** for Low, **2** for High or **3** for Pursuit in the Hunt.
 
 - Hover over a market offer to see its rules, the gold you would have left and an estimate of how many low bets that covers. Borrowed powers can change the next bet.
 - In the Hunt, taking Fairy Gold after a win from deal 10 onward also drains up to one low bet from the dealer.
-- Your first ordinary win against a final boss drains up to half their full purse. You still get the full payout. A winning double or 21 bypasses the guard. Each Queen form starts with a guard.
+- The Hunt’s final bosses still guard the first winning hand. A winning double, 21 or −21 breaks that guard.
 - Win the final table with fewer than three losing main deals to earn a crown. A split counts once by net result. Both Queen forms count together. See Grimoire > Stats.
 - Signika renders at the window's display scale. The logo, illustrations and frames retain the original pixel art. The [font licence](art/fonts/Signika-OFL.txt) ships inside the game pack.
 
@@ -33,6 +39,7 @@ Use Godot 4.7.2 and its matching export templates. From the project root, run th
 
 ```sh
 godot --headless --import
+godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/boss_intro_check.gd
 godot --headless --audio-driver Dummy --script res://tools/dev/balance_check.gd
 godot --headless --audio-driver Dummy --script res://tools/dev/desktop_check.gd
 godot --headless --export-release "Windows Desktop" build/windows/Glimmerjack.exe
@@ -59,7 +66,7 @@ Windows x64 uses a standalone unsigned executable with an embedded pack. The Web
 
 ## Keys
 
-Click a button once to act. Use H to hit, S to end your turn, D to double and P to split. Use 1–3 to bet and 1–5 for spells during your turn. Esc pauses or closes a menu. F11 or Alt+Enter toggles fullscreen. M toggles music.
+Click a button once to act. Use H to hit, S to end your turn, D to double and P to split. Use 1–3 to bet and 1–4 for spells during your turn. The fifth key still works for a bonus dark spell or an older five-slot run. Esc pauses or closes a menu. F11 or Alt+Enter toggles fullscreen. M toggles music.
 
 ## Menus
 
