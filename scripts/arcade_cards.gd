@@ -734,7 +734,8 @@ var sheet_at := 0.0             # when it started (clock)
 var sheets := {}                # dealer id -> table.png sheet, or null
 var sheet_frame := 0            # which frame of its clip the sheet is on
 var unmask_tex: Texture2D = null
-var boss_title_art := {}           # the bosses' title cards (art/arcade/ui/boss_titles), or null until they land
+var boss_title_art: Texture2D       # the finished plate for the current entrance
+var boss_hide_at := INF              # fade early when the player starts dealing
 var stages := {}                # setting id -> {"bg", "amb", "table"} (Z's table and background pack, 11 Dec), or {}
 var twitch_t := 0.0
 var mood_t := 0.0
@@ -1599,6 +1600,8 @@ func _bet(i: int) -> void:
 	gold -= fee
 	actions = 3 - (1 if fee > 0 and _trick("winter_king") else 0)
 	stake = mini(b, available)
+	if af_kind == "encounter":
+		boss_hide_at = clock
 	_coins(_mountain_at() + Vector2(0, -10), _hand_at() + Vector2(-64, 2), 2 + 2 * i, stake)   # chips pushed out to the bet
 	for k in 2 + 2 * i:                  # chips set down: a few for the low bet, a stack for the high one
 		sounds_due.append([0.05 * k, "gt_chip", 0.9 + 0.05 * k + rng.randf_range(-0.03, 0.03), -5.0 - (0.0 if k == 0 else 3.0)])
@@ -6140,6 +6143,9 @@ func _af_farewell(who: String) -> void:
 
 
 func _af_encounter(k: int, after: float = 0.0) -> void:
+	# Load the one plate before the reveal. Drawing never has to load a sprite sheet.
+	boss_title_art = _texture("res://art/arcade/ui/boss_titles/title_%s.png" % AF_CAST[k])
+	boss_hide_at = INF
 	af_k = k
 	af_kind = "encounter"
 	af_at = clock + after
@@ -6278,43 +6284,53 @@ func _draw_af_farewell(felt: Rect2) -> void:
 		host.txt_c(c.x, box.position.y + 12, tag, "label", Color(host.IVORY, cover))
 
 
-# Aurelith takes her seat (k 10), or the Shadow Queen steps out of her (k 11): her name, framed, over the table.
+# Reveal the original pixels on a continuous clock. Two soft, moving edges meet
+# in the centre and travel outwards. The text never resizes or changes layers.
+func _boss_plate(c: Vector2, progress: float, alpha: float, tint: Color) -> void:
+	if progress <= 0.0 or alpha <= 0.0:
+		return
+	var cv: CanvasItem = host.canvas
+	var size := boss_title_art.get_size()
+	var at := (c - Vector2(size.x * 0.5, 1)).round()
+	var ink := Color(1, 1, 1, alpha)
+	if progress >= 1.0:
+		cv.draw_texture(boss_title_art, at, ink)
+		return
+	var half_w := int(size.x) / 2
+	var feather := 10
+	var reach := (half_w + feather) * smoothstep(0.0, 1.0, progress)
+	var solid := maxi(0, floori(reach) - feather)
+	if solid > 0:
+		var src := Rect2(half_w - solid, 0, 2 * solid, size.y)
+		cv.draw_texture_rect_region(boss_title_art, Rect2(at + src.position, src.size), src, ink)
+	# Partial coverage keeps the leading edge moving between whole pixels at any frame rate.
+	for i in range(solid, mini(half_w, ceili(reach))):
+		ink.a = alpha * smoothstep(0.0, float(feather), reach - i)
+		for x in [half_w - 1 - i, half_w + i]:
+			var src := Rect2(x, 0, 1, size.y)
+			cv.draw_texture_rect_region(boss_title_art, Rect2(at + src.position, src.size), src, ink)
+	var light := alpha * sin(PI * progress)
+	for side in [-1, 1]:
+		var edge := at + Vector2(half_w + side * maxf(0, reach - feather * 0.5), size.y * 0.5)
+		_af_spark(edge, 3.0, tint, light)
+		_af_spark(edge + Vector2(0, -17), 1.5, tint, light * 0.8)
+		_af_spark(edge + Vector2(0, 17), 1.5, tint, light * 0.8)
+
+
+# Aurelith and each Hunt boss share the same three-second entrance.
 func _draw_af_encounter(felt: Rect2) -> void:
 	var t := clock - af_at
-	if af_kind != "encounter" or t >= 3.0:
+	if af_kind != "encounter" or t < 0.0 or t >= 3.0 or clock >= boss_hide_at + 0.18:
 		return
 	var col := Color(str(AF_TONES[af_k]))
 	var u := clampf((t - 0.05) / 0.72, 0.0, 1.0)
-	var out := 1.0 - clampf((t - 2.4) / 0.6, 0.0, 1.0)
-	out = out * out * (3.0 - 2.0 * out)                  # (eased, so it doesn't drop off at the end)
+	var out := 1.0 - smoothstep(2.4, 3.0, t)
+	if clock >= boss_hide_at:
+		out *= 1.0 - smoothstep(0.0, 0.18, clock - boss_hide_at)
 	var c := Vector2(felt.get_center().x, felt.position.y + 170)
 	var x := roundf(170.0 * u)
-	var id := "queen" if af_k == 10 else ("shadow_queen" if af_k == 11 else _skin(dealer))
-	if not boss_title_art.has(id):
-		boss_title_art[id] = _texture("res://art/arcade/ui/boss_titles/title_%s.png" % id)   # Z's title cards, when they land
-	var art: Texture2D = boss_title_art[id]
-	if not boss_title_art.has(id + "_in"):
-		boss_title_art[id + "_in"] = _texture("res://art/arcade/ui/boss_titles/title_%s_in.png" % id)   # 8 frames sweeping in
-	var strip: Texture2D = boss_title_art[id + "_in"]
-	# 12 fps, then it holds on the finished card. Each frame dissolves into the next and the first fades up, so the
-	# sweep reads smooth rather than stepping (Z, 12 Dec: "a little choppy not smooth").
-	var ft := maxf(0.0, t - 0.05) * 12.0
-	var tf := int(ft)
-	if art != null and strip != null and tf < 8 and out > 0.02:
-		var r := Rect2(c.x - 160, c.y - 1, 320, 72)
-		var blend := ft - tf
-		var a0 := out * (clampf(ft / 0.6, 0.0, 1.0) if tf == 0 else 1.0)
-		host.canvas.draw_texture_rect_region(strip, r, Rect2(tf * 320, 0, 320, 72), Color(1, 1, 1, a0))
-		var nxt := Rect2((tf + 1) * 320, 0, 320, 72) if tf < 7 else Rect2()
-		if tf < 7 and blend > 0.0:
-			host.canvas.draw_texture_rect_region(strip, r, nxt, Color(1, 1, 1, out * blend * blend * (3.0 - 2.0 * blend)))
-		elif tf == 7 and blend > 0.0:
-			host.canvas.draw_texture_rect(art, Rect2(r.position, art.get_size()), false, Color(1, 1, 1, out * blend))
-	elif art != null and out > 0.02:
-		var w := roundf(art.get_width() * (u if strip == null else 1.0) / 2.0)    # wiped in from the middle (no strip)
-		if w > 1:
-			var r := Rect2(c.x - w, c.y - 1, w * 2, art.get_height())
-			host.canvas.draw_texture_rect_region(art, r, Rect2(art.get_width() / 2.0 - w, 0, w * 2, art.get_height()), Color(1, 1, 1, out))
+	if boss_title_art != null:
+		_boss_plate(c, u, out, col)
 	elif x > 5 and out > 0.02:
 		_af_frame(Rect2(c.x - x, c.y, x * 2, 70), Color(col, out))
 		if x >= 160:
@@ -7200,10 +7216,12 @@ func draw(area: Rect2) -> void:
 			say = "Place your bet. Bankrupt %s to move on." % ("the boss" if boss != "" else "her")
 		if _hunt_game():
 			say = "The horn sounds: this game is the Hunt. Bets doubled."
-	if say != "":
+	# Bring back the hint as the nameplate clears the felt.
+	var hint_alpha := smoothstep(2.85, 3.15, clock - af_at) if af_kind == "encounter" and phase == "bet" else 1.0
+	if say != "" and hint_alpha > 0.0:
 		var mw: float = host.width(say, "label") + 16
-		cv.draw_rect(Rect2(mid - mw / 2.0, felt.position.y + 187, mw, 17), Color(0.04, 0.03, 0.09, 0.8))
-		host.txt_c(mid, felt.position.y + 188, say, "label", host.IVORY)
+		cv.draw_rect(Rect2(mid - mw / 2.0, felt.position.y + 187, mw, 17), Color(0.04, 0.03, 0.09, 0.8 * hint_alpha))
+		host.txt_c(mid, felt.position.y + 188, say, "label", Color(host.IVORY, hint_alpha))
 	var py := felt.position.y + 208
 	var px := _hand_x0(mine.size())
 	var pstep := _card_step(mine.size())
