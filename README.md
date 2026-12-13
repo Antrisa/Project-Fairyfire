@@ -1,6 +1,6 @@
 # Glimmerjack: Fae Casino
 
-A roguelike blackjack game in a fae casino, built in Godot 4.6. It started as a mini-game in Echo Landing
+A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
 ## Layout

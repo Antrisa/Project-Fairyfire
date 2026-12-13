@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
-      GODOT_VERSION: "4.6"
+      GODOT_VERSION: "4.7.2"
     steps:
       - uses: actions/checkout@v4
 
@@ -31,7 +31,7 @@ jobs:
             -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           mkdir -p "$HOME/.config/godot"
           printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' \
-            "$ANDROID_SDK_ROOT" "$JAVA_HOME_17_X64" "$HOME/debug.keystore" > "$HOME/.config/godot/editor_settings-4.6.tres"
+            "$ANDROID_SDK_ROOT" "$JAVA_HOME_17_X64" "$HOME/debug.keystore" > "$HOME/.config/godot/editor_settings-4.7.tres"
 
       - name: Import and export
         run: |
