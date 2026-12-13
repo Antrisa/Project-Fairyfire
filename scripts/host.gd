@@ -293,7 +293,7 @@ func _touch_input(event: InputEventMouse) -> void:
 			sfx("gt_hover", 0.8, -8.0)
 		elif touch_reading:
 			var was := hover
-			hover = _hit_at(p)                    # sliding a held finger reads the next thing
+			hover = _finger_hit(p)                    # sliding a held finger reads the next thing
 			if hover != "" and hover != was:
 				sfx("gt_hover", randf_range(0.94, 1.08), -12.0)
 		return
@@ -304,7 +304,7 @@ func _touch_input(event: InputEventMouse) -> void:
 		touch_t = 0.0
 		touch_at = p
 		touch_reading = false
-		touch_id = _hit_at(p)
+		touch_id = _finger_hit(p)
 		if touch_id != "touch_pause" and game.waymarks.has_route(game) and p.y < 24:
 			touch_id = ""                         # (a crystal being read never dismisses a hand result)
 		if touch_id != "" and game.has_method("draggable") and game.draggable(touch_id):
@@ -329,7 +329,7 @@ func _touch_input(event: InputEventMouse) -> void:
 		hover = touch_armed
 		_park()
 		return
-	var now := _hit_at(p)
+	var now := _finger_hit(p)
 	if now != "touch_pause" and game.waymarks.has_route(game) and p.y < 24:
 		_park()
 		return
@@ -362,6 +362,27 @@ func _touch_input(event: InputEventMouse) -> void:
 	game.press(now)
 	hover = ""
 	_park()
+
+
+# What a finger at p means: the button under it, or else the nearest one within FINGER_SLOP (13 Dec, Z on the S22:
+# "all the buttons are a bit small"). A fingertip is wider than most of the table's buttons, so a near miss counts.
+const FINGER_SLOP := 12.0
+
+
+func _finger_hit(p: Vector2) -> String:
+	var id := _hit_at(p)
+	if id != "":
+		return id
+	var best_d := FINGER_SLOP
+	for h in hits:
+		if not bool(h[2]):
+			continue
+		var r: Rect2 = h[1]
+		var d := Vector2(maxf(maxf(r.position.x - p.x, p.x - r.end.x), 0.0), maxf(maxf(r.position.y - p.y, p.y - r.end.y), 0.0)).length()
+		if d <= best_d:
+			best_d = d
+			id = str(h[0])
+	return id
 
 
 func _touch_hold(delta: float) -> void:
