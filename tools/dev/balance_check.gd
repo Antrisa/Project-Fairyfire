@@ -325,17 +325,153 @@ func _checkpoints() -> void:
 	_check(g.phase == "shop" and g.gold == 100, "Market checkpoint still loads")
 
 
-func _hunt_rewards() -> void:
-	_table()
-	g.game_no = 10
-	_check(g._purse_damage() == 0, "Classic tables never use the Hunt reward")
+func _moon_hare() -> void:
+	var folder := "res://art/arcade/"
+	for item in [["patrons/moonhare_idle", 420, 26], ["patrons/moonhare_idle_big", 840, 52], ["seasonal/moonhare", 576, 48]]:
+		var tex: Texture2D = load(folder + item[0] + ".png")
+		_check(tex != null and tex.get_size() == Vector2(item[1], item[2]), "Moon Hare strip " + item[0])
+	_table(["moonhare"])
+	g._pay("win", "", false, false)
+	_check(g.gold == 106 and g.moon_run == 1 and not g.tally.any(func(step): return step.has("moon_bound")), "First win starts the streak")
+	g._pay("push", "", false, false)
+	_check(g.moon_run == 1, "Push holds the streak")
+	g._pay("win", "", false, false)
+	_check(g.gold == 115 and g.moon_run == 2, "Second win pays x1.5")
+	g._pay("lose", "", false, false)
+	_check(g.moon_run == 0, "Loss clears Moon Hare")
+	# Two Spring cards, a prior win and Pursuit at a three-gold table.
+	_table(["moonhare", "hare"])
 	g.oath = 1
-	g.game_no = 9
-	_check(g._purse_damage() == 0, "No change for the first nine deals")
+	g.round_no = 2
+	g.gold = 39
+	g.stake = 9
+	g.pursuit_unit = 3
+	g.moon_run = 1
+	g.dealer_stack = 33
+	g.mine = [g._sample(8, 0), g._sample(6, 1), g._sample(7, 0)]
+	g.theirs = [g._sample(3, 2), g._sample(10, 3), g._sample(7, 1)]
+	g._finish()
+	_check(g.gold == 63 and g.dealer_stack == 0, "Two hares take 33 and pay 24 on Pursuit")
+	g._tally_tick(2.0)
+	for id in ["hare", "moonhare"]:
+		_check(g.fx.any(func(effect): return effect.get("id", "") == id), "Both hares animate " + id)
+	var start := Vector2(290, 310)
+	var hand := Vector2(238, 238)
+	var before: int = g.rng.state
+	var point: Vector2 = g._moon_bound(start, hand, 0.5)[0]
+	_check(point.y < hand.y - 100 and absf(point.x - hand.x) < 10, "Clear the cards and payout")
+	_check(g.rng.state == before, "Motion leaves the next deal alone")
+
+
+func _late_hunt() -> void:
+	for deal in [9, 10, 20]:
+		for mode in [0, 1, 2]:
+			_table()
+			g.oath = 1 if mode > 0 else 0
+			g.house_broken = mode == 2
+			g.game_no = deal
+			var extra: int = g._bets()[0] if mode == 1 and deal >= 10 else 0
+			g._finish()
+			_check(g.gold == 106 and g.dealer_stack == 94 - extra, "Only the Hunt drains on a late win")
+	for ranks in [[10, 10], [10, 8], [9, 9], [8, 8]]:
+		_table()
+		g.oath = 1
+		g.game_no = 10
+		g.dealer_stack = 70
+		_split(ranks[0], ranks[1])
+		var net: int = (ranks[0] + ranks[1] - 18) * 6
+		var extra: int = g._bets()[0] if net > 0 else 0
+		_check(g.gold == 100 + net and g.dealer_stack == 70 - net - extra, "At most one drain per net win")
+	_table()
+	g.oath = 1
 	g.game_no = 10
-	_check(g._purse_damage() == g._bets()[0], "A long Hunt table loses one low bet")
-	g.house_broken = true
-	_check(g._purse_damage() == 0, "No damage in Free Play")
+	g.dealer_stack = 7
+	g._finish()
+	g._tally_skip()
+	_check(g.dealer_stack == 0 and g.gold == 106, "Drain stops at zero without paying extra")
+	g._after_game()
+	_check(g.phase == "farewell", "Drain can finish the table")
+	g.clock = g.af_at + Game.AF_EXIT_SECONDS
+	g.update(0.05)
+	_check(g.phase == "reward", "Drain earns just the dealer prize")
+	_table()
+	g.oath = 1
+	g.boss = "final"
+	g.first_guard = true
+	g.stake = 50
+	g.game_no = 10
+	g._finish()
+	_check(g.dealer_stack == 50 and g.gold == 150, "No late drain through the guard")
+
+
+func _exit_dealer() -> void:
+	g.phase = "result"
+	g.dealer_stack = 0
+	g._after_game()
+	_check(g.phase == "farewell", "Bankrupt dealers get a farewell before their prize")
+	g.clock = g.af_at + Game.AF_EXIT_SECONDS
+	g.update(0.05)
+
+
+func _dealer_rewards() -> void:
+	for mode in [0, 1]:
+		for won in [true, false]:
+			_table()
+			g.oath = mode
+			g.game_no = 10 if mode == 1 else 2
+			g.phase = "result"
+			g.won_last = won
+			g._after_game()
+			_check(g.phase == "bet" and g.gold == 100 and g.dealer_stack == 100, "No per-hand prize or extra purse damage")
+			_check(g.game_no == (11 if mode == 1 else 3), "Move to the next deal")
+	# A real win still pays the bet. A dealer who still has gold at the limit gives no prize.
+	_table()
+	g.game_no = Game.GAMES
+	g._finish()
+	g._tally_skip()
+	_check(g.gold == 106 and g.dealer_stack == 94, "Winning hand still pays in full")
+	g._after_game()
+	_check(g.phase == "result" and g.outlast_said, "Survival line is shown once")
+	g._after_game()
+	_check(g.phase == "shop" and g.gold == 106, "Survive five games to shop, even after a win")
+	# A fifth-game clear, including a split decided by the first hand.
+	for pick in ["gold", "spell", "skip"]:
+		_table()
+		g.game_no = Game.GAMES
+		g.won_last = pick != "skip"
+		_exit_dealer()
+		_check(g.phase == "reward" and g.offers.has("gold"), "One prize for the dealer")
+		var choices: Array = g.offers.duplicate()
+		g._continue_result()
+		_check(g.phase == "reward" and choices == g.offers, "No second roll on repeated input")
+		var gain: int = g._reward_gold() if pick == "gold" else 0
+		if pick == "skip":
+			g.press("skip")
+		elif pick == "spell":
+			var spell: String = g.offers[0].trim_prefix("spell/")
+			g._take_reward(0)
+			_check(g.spells.has(spell), "Keep the offered spell")
+		else:
+			g._take_reward(g.offers.find("gold"))
+		g._take_reward(g.offers.find("gold"))
+		_check(g.phase == "shop" and g.gold == 100 + gain, "Prize resolves once before market")
+		g = Game.new(host)
+		_check(g.phase == "shop" and g.gold == 100 + gain, "Continue at the market without a second prize")
+	# A sweep gives a pack instead of the usual reward, with its original bounty.
+	for free_play in [false, true]:
+		_table()
+		g.house_broken = free_play
+		g.oath = 1 if free_play else 0
+		g.game_no = Game.GAMES - 2
+		g.won_last = true
+		var bonus: int = 8 * g._bets()[0]
+		_exit_dealer()
+		g._continue_result()
+		_check(g.phase == "sweep" and g.gold == 100 + bonus, "One Classic sweep bounty")
+		g.press("sweep/1")
+		_check(g.phase == "pack" and g.pack_left == 1, "Free regular patron pack")
+		g._pack_pick(0)
+		_check(g.phase == "shop" and g.patrons.size() == 1, "No additional choice after the pack")
 	for kind in ["", "mid", "final"]:
 		_table()
 		g.oath = 1
@@ -346,17 +482,34 @@ func _hunt_rewards() -> void:
 		g.af_kind = ""
 		g.won_last = true
 		g.game_no = 10
-		g._offer_rewards()
-		g.dealer_stack = 1
-		var gain: int = g._reward_gold()
-		g._take_reward(g.offers.find("gold"))
-		_check(g.phase == "farewell" and g.dealer_stack == 0 and g.gold == 100 + gain, "Purse finishes " + kind)
-		g.clock = g.af_at + Game.AF_EXIT_SECONDS
-		g.update(0.05)
-		var destination: String = {"": "shop", "mid": "sweep", "final": "won"}[kind]
-		_check(g.phase == destination and not g.purse_finished, "One reward before " + destination)
+		var low: int = g._bets()[0]
+		_exit_dealer()
+		if kind == "mid":
+			_check(g.phase == "sweep" and g.gold == 100 + 6 * low, "Just the miniboss pack and bounty")
+			g.press("sweep/2")
+			g.press("skip")
+		else:
+			_check(g.phase == "reward", "Hunt dealer prize")
+			g._take_reward(g.offers.find("gold"))
+			_check(g.gold == 102 + low, "Only the chosen purse")
+		_check(g.phase == ("won" if kind == "final" else "shop"), "Hunt leaves table after one prize " + kind)
 		if kind == "final":
-			_check(g._wins() == 1 and g._stats().crowns == 1, "A reward can finish a crowned Hunt")
+			_check(g._wins() == 1 and g._stats().crowns == 1, "Claiming the prize preserves the crown")
+	_final()
+	g.won_last = true
+	g.game_no = 2
+	g.phase = "result"
+	g.dealer_stack = 0
+	g._queen_check()
+	g._after_game()
+	_check(g.phase == "bet" and g._shadow() and g.dealer_stack > 0, "No prize between Queen forms")
+	g.phase = "result"
+	g.dealer_stack = 0
+	g._queen_check()
+	g._after_game()
+	_check(g.phase == "reward", "One prize for Aurelith")
+	g.press("skip")
+	_check(g.phase == "dying" and g.house_broken, "Go straight to the ending")
 
 
 func _market() -> void:
@@ -632,7 +785,9 @@ func _initialize() -> void:
 	_queen_deals()
 	_bosses()
 	_checkpoints()
-	_hunt_rewards()
+	_moon_hare()
+	_late_hunt()
+	_dealer_rewards()
 	_market()
 	_spinner()
 	g = null

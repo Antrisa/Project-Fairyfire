@@ -5,7 +5,14 @@ A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as 
 
 ## Experimental PC build
 
-This branch shares the v6 rules with `experimental-mobile` and keeps the desktop table, mouse controls and keyboard shortcuts.
+This branch shares the v7 rules with `experimental-mobile` and keeps the desktop table, mouse controls and keyboard shortcuts.
+
+**Winning hands pay gold. Empty a dealer’s purse for one prize.** In Classic, lasting five games with gold still in the dealer’s purse opens the Moonlit Market without a free choice. In the Hunt you must clear every table. Aurelith’s two forms count as one dealer.
+
+- A regular clear offers one pick from the available spells, charms and gold. You can skip it.
+- A Classic sweep before game five or a Hunt miniboss gives a pack as the prize, plus the existing gold bounty. Hedgehog still works on packs.
+- From deal 10 at a Hunt table, a net win on the main deal also drains one Low bet from the dealer. It adds no player gold, triggers at most once across a split and respects the first-win guard. Side bets do not count.
+- Moon Hare now blinks, flicks its ears and leaps over the table when a streak multiplies a win. The first win starts the streak, then the next pays ×1.5, then ×2. A push holds it and a loss clears it. Spring Hare and Moon Hare can both trigger.
 
 New runs have **four spell slots**. Crowded Table removes one, leaving three on every deck. Puck’s Bones keeps Flip, Peek and Redraw. Dark spells do not use a slot. Continuing a run preserves its saved capacity.
 
@@ -28,7 +35,6 @@ While a pack is open, click one of your seated patrons or a spell in the sidebar
 Press **1** for Low, **2** for High or **3** for Pursuit in the Hunt.
 
 - Hover over a market offer to see its rules, the gold you would have left and an estimate of how many low bets that covers. Borrowed powers can change the next bet.
-- In the Hunt, taking Fairy Gold after a win from deal 10 onward also drains up to one low bet from the dealer.
 - The Hunt’s final bosses still guard the first winning hand. A winning double, 21 or −21 breaks that guard.
 - Win the final table with fewer than three losing main deals to earn a crown. A split counts once by net result. Both Queen forms count together. See Grimoire > Stats.
 - Signika renders at the window's display scale. The logo, illustrations and frames retain the original pixel art. The [font licence](art/fonts/Signika-OFL.txt) ships inside the game pack.
