@@ -104,7 +104,7 @@ func cancel() -> bool:
 		return false
 	if str(g.phase) == "title":
 		if title_menu() and not main.is_web():     # (no Quit in a browser)
-			confirm("Quit Glimmerjack?", func(): main.quit_game())
+			confirm("Quit Glimmerjack?", main.quit_game)
 			return true
 		return false
 	if str(g.phase) in ["decks", "book"]:
@@ -135,7 +135,7 @@ func press(id: String) -> void:
 				main.continue_run()
 		"new":
 			if main.saved_run != null:
-				confirm("Start a new run? Your saved run will be lost.", func(): main.new_run())
+				confirm("Start a new run? Your saved run will be lost.", main.new_run)
 			else:
 				main.new_run()
 		"grimoire":
@@ -145,14 +145,14 @@ func press(id: String) -> void:
 		"settings": open("settings")
 		"credits": open("credits")
 		"quit":
-			confirm("Quit Glimmerjack?", func(): main.quit_game())
+			confirm("Quit Glimmerjack?", main.quit_game)
 		"resume": close()
 		"leave":
 			stack.clear()
 			if g != null:
 				g.cancel()               # the run is kept (saved) and the title comes back
 		"quit_run":
-			confirm(("Quit?" if OS.has_feature("mobile") else "Quit to desktop?") + " Your run is saved at the start of this hand.", func(): main.quit_game())
+			confirm(("Quit?" if OS.has_feature("mobile") else "Quit to desktop?") + " Your run is saved at the start of this hand.", main.quit_game)
 		"yes":
 			var yes := ask_yes
 			close()
@@ -165,7 +165,7 @@ func press(id: String) -> void:
 		"scale_up": main.set_window_scale(main.window_scale + 1)
 		"credits_next": credits_page = 1 - credits_page
 		"reset_save":
-			confirm("Reset your save? All wins, decks and stats are lost.", func(): main.reset_save())
+			confirm("Reset your save? All wins, decks and stats are lost.", main.reset_save)
 		_:
 			if id.begins_with("vol/"):
 				var p := id.split("/")
@@ -219,16 +219,19 @@ func _draw_title_menu(view: Rect2) -> void:
 	if title_in <= 0.01:
 		return
 	var has_run: bool = main.saved_run != null
-	var w := 118.0
-	var gap := 6.0
+	var w := minf(190, floorf(view.size.x * 0.25)) if host.touch else 118.0
+	var gap := 9.0 if host.touch else 6.0
 	var x0 := roundf(view.get_center().x - (3 * w + 2 * gap) / 2.0)
-	var button_h := 31.0 if host.touch else BTN_H
-	var y := 267.0 if host.touch else 280.0 + roundf(8.0 * (1.0 - title_in))
+	var button_h := BTN_H
+	var y := 280.0 + roundf(8.0 * (1.0 - title_in))
+	if host.touch:
+		y = view.get_center().y + 83
+		button_h = minf(46, floorf((view.end.y - y - (25 if has_run else 12)) / 2))
 	# (no dark panel behind the buttons: Z, 12 Dec)
 	_btn("continue", Rect2(x0, y, w, button_h), "Continue", has_run, has_run)
 	_btn("new", Rect2(x0 + w + gap, y, w, button_h), "New run", not has_run)
 	_btn("grimoire", Rect2(x0 + 2 * (w + gap), y, w, button_h), "Grimoire")
-	y += button_h + 6
+	y += button_h + (4 if host.touch else 6)
 	if main.is_web():                    # (no Quit in a browser: the two left are centred under the three)
 		_btn("settings", Rect2(x0 + (w + gap) / 2.0, y, w, button_h), "Settings")
 		_btn("credits", Rect2(x0 + (w + gap) * 1.5, y, w, button_h), "Credits")
@@ -238,7 +241,10 @@ func _draw_title_menu(view: Rect2) -> void:
 		_btn("quit", Rect2(x0 + 2 * (w + gap), y, w, button_h), "Quit")
 	if has_run:
 		var s: String = main.saved_run_line()
-		host.txt_c(view.get_center().x, y + button_h + 6, s, "label", host.MUTED)
+		if host.touch:
+			host.txt_c(view.get_center().x, y + button_h - 1, s, "read", host.IVORY)
+		else:
+			host.txt_c(view.get_center().x, y + button_h + 6, s, "label", host.MUTED)
 
 
 func _draw_pause(view: Rect2) -> void:
@@ -261,13 +267,15 @@ func _draw_pause(view: Rect2) -> void:
 
 
 func _draw_confirm(view: Rect2) -> void:
-	var w := 300.0
+	var w := 390.0 if host.touch else 300.0
 	var button_h := 38.0 if host.touch else BTN_H
-	var lines: int = host.lines(w - 40, ask, "label")
-	var r := Rect2(roundf(view.get_center().x - w / 2), 0, w, 38 + lines * 11 + 14 + button_h + 14)
+	var face := "read" if host.touch else "label"
+	var gap := 17 if host.touch else 11
+	var lines: int = host.lines(w - 40, ask, face)
+	var r := Rect2(roundf(view.get_center().x - w / 2), 0, w, 38 + lines * gap + 14 + button_h + 14)
 	r.position.y = roundf(view.get_center().y - r.size.y / 2)
 	var y := _box(r, "Are you sure?")
-	y = host.wrap(Vector2(r.position.x + 20, y), w - 40, ask, "label", host.INK)
+	y = host.wrap(Vector2(r.position.x + 20, y), w - 40, ask, face, host.INK, gap)
 	y += 12
 	_btn("yes", Rect2(r.get_center().x - 96, y, 90, button_h), "Yes", true)
 	_btn("no", Rect2(r.get_center().x + 6, y, 90, button_h), "No")
@@ -280,27 +288,34 @@ func _draw_settings(view: Rect2) -> void:
 	var button_h := 30.0 if host.touch else BTN_H
 	var lx := r.position.x + 20
 	var cx := r.position.x + 130
-	# display
-	host.txt(Vector2(lx, y + 4), "Display", "label", host.INK)
-	_btn("fullscreen", Rect2(cx, y, 94, button_h), "Fullscreen", main.fullscreen)
-	_btn("windowed", Rect2(cx + 100, y, 94, button_h), "Window", not main.fullscreen)
-	y += button_h + 8
-	if main.is_web():                    # (in a browser the page sets the size)
-		host.txt(Vector2(lx, y + 4), "Window size", "label", host.MUTED)
-		host.txt(Vector2(cx, y + 4), "Set by your browser", "label", host.MUTED)
-		y += 34
+	var face := "read" if host.adaptive else "label"
+	if host.adaptive:
+		host.txt(Vector2(lx, y + 4), "Display", face, host.INK)
+		host.txt(Vector2(cx, y + 4), "Auto fit", face, host.GOLD)
+		y += 52
+		button_h = 36
 	else:
-		host.txt(Vector2(lx, y + 4), "Window size", "label", host.INK if not main.fullscreen else host.MUTED)
-		var can: bool = not main.fullscreen
-		_btn("scale_down", Rect2(cx, y, 40, button_h), "-", false, can and main.window_scale > 1)
-		var size_s := "%dx   %d x %d" % [main.window_scale, 640 * main.window_scale, 360 * main.window_scale]
-		host.txt_c(cx + 97, y + 4, size_s, "label", host.INK if can else host.MUTED)
-		_btn("scale_up", Rect2(cx + 154, y, 40, button_h), "+", false, can and main.window_scale < main.max_window_scale())
-		y += button_h + 14
+		# display
+		host.txt(Vector2(lx, y + 4), "Display", "label", host.INK)
+		_btn("fullscreen", Rect2(cx, y, 94, button_h), "Fullscreen", main.fullscreen)
+		_btn("windowed", Rect2(cx + 100, y, 94, button_h), "Window", not main.fullscreen)
+		y += button_h + 8
+		if main.is_web():                    # (in a browser the page sets the size)
+			host.txt(Vector2(lx, y + 4), "Window size", "label", host.MUTED)
+			host.txt(Vector2(cx, y + 4), "Set by your browser", "label", host.MUTED)
+			y += 34
+		else:
+			host.txt(Vector2(lx, y + 4), "Window size", "label", host.INK if not main.fullscreen else host.MUTED)
+			var can: bool = not main.fullscreen
+			_btn("scale_down", Rect2(cx, y, 40, button_h), "-", false, can and main.window_scale > 1)
+			var size_s := "%dx   %d x %d" % [main.window_scale, 640 * main.window_scale, 360 * main.window_scale]
+			host.txt_c(cx + 97, y + 4, size_s, "label", host.INK if can else host.MUTED)
+			_btn("scale_up", Rect2(cx + 154, y, 40, button_h), "+", false, can and main.window_scale < main.max_window_scale())
+			y += button_h + 14
 	# sound
 	for row in [["master", "Master volume"], ["music", "Music"], ["sounds", "Sounds"]]:
 		var which: String = row[0]
-		host.txt(Vector2(lx, y + 4), str(row[1]), "label", host.INK)
+		host.txt(Vector2(lx, y + 4), str(row[1]), face, host.INK)
 		_btn("vol/%s/down" % which, Rect2(cx, y, 40, button_h), "-", false, float(main.volumes[which]) > 0.001)
 		var on := roundi(float(main.volumes[which]) * VOL_STEPS)
 		var bx := cx + 46
@@ -315,14 +330,14 @@ func _draw_settings(view: Rect2) -> void:
 				if over:
 					host.canvas.draw_rect(cell, host.IVORY, false, 1.0)
 		_btn("vol/%s/up" % which, Rect2(cx + 154, y, 40, button_h), "+", false, float(main.volumes[which]) < 0.999)
-		host.txt(Vector2(cx + 202, y + 4), "%d%%" % roundi(float(main.volumes[which]) * 100), "label", host.MUTED)
+		host.txt(Vector2(cx + 202, y + 4), "%d%%" % roundi(float(main.volumes[which]) * 100), face, host.MUTED)
 		y += button_h + 6
 	# the keys, on the right
 	var kx := r.position.x + 386
 	var ky := r.position.y + 38
 	if host.touch:
-		host.txt(Vector2(kx, ky), "Touch", "label", host.GOLD)
-		host.wrap(Vector2(kx, ky + 16), 120, "Hold to read. Tap a spell or purchase, then tap it again or press Confirm. Tap empty felt to cancel.", "label", host.INK, 13)
+		host.txt(Vector2(kx, ky), "Touch", face, host.GOLD)
+		host.wrap(Vector2(kx, ky + 22), 124, "Hold to read. Tap a spell or purchase, then tap it again or press Confirm. Tap empty felt to cancel.", face, host.INK, 17)
 	else:
 		_draw_keys(kx, ky)
 	_btn("back", Rect2(r.get_center().x - 50, r.end.y - 10 - button_h, 100, button_h), "Back", true)

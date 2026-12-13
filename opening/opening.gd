@@ -21,6 +21,7 @@ const CUTS := [0,66,83,96,113,130,147,164,181,198,215,280]
 var time := 0.0
 var tex: Array[Texture2D] = []
 var capture := false
+var overscan := Vector2.ZERO  # only background layers extend beyond the authored 640 x 360
 var data := PackedFloat32Array()
 var paused := false
 signal hunt_revealed
@@ -143,6 +144,11 @@ func op(i:int,x:float,y:float,w:float,h:float,angle:float,c:Color,sx:float=0,sy:
         draw_set_transform(Vector2.ZERO)
 
 func box(x:float,y:float,w:float,h:float,c:Color,alpha:float=1.0) -> void:
+    if overscan != Vector2.ZERO and x == 0 and y == 0 and w == 640 and h == 360:
+        x -= overscan.x
+        y -= overscan.y
+        w += overscan.x * 2
+        h += overscan.y * 2
     op(-1,roundf(x),roundf(y),roundf(w),roundf(h),0,Color(c,alpha))
 
 func ln(x:float,y:float,u:float,v:float,c:Color,alpha:float=1.0) -> void:
@@ -151,6 +157,13 @@ func ln(x:float,y:float,u:float,v:float,c:Color,alpha:float=1.0) -> void:
 func pic(i:int,x:float,y:float,k:float=1,alpha:float=1,c:Color=Color.WHITE,ang:float=0) -> void:
     if alpha<=0 or k<=0: return
     var size := (tex[i].get_size()*k).round()
+    if overscan != Vector2.ZERO and i in [0, 2, 3, 5, 18]:
+        size.x += 2 * overscan.x
+        if i in [0, 18]:
+            size.y += 2 * overscan.y
+        else:
+            size.y += overscan.y
+            y += overscan.y / 2.0
     var center := (Vector2(x,y)-size/2).round()+size/2
     op(i,center.x,center.y,size.x,size.y,ang,Color(c,alpha))
 
@@ -349,12 +362,12 @@ func aperture(t:float) -> void:
     var a := 1.0-fade(t,6.65,7.85)
     if t<3.48: box(0,0,640,360,INK)
     elif t<7.51:
-        var size := roundi(12+502*t0)
-        for j in 360:
-            var x := maxi(0,320-size+absi(j-185))
+        var size := roundi(12+(502+overscan.x+overscan.y)*t0)
+        for j in range(-int(overscan.y), 360 + int(overscan.y)):
+            var x := maxi(0,320+int(overscan.x)-size+absi(j-185))
             if x>0:
-                box(0,j,x,1,INK)
-                box(640-x,j,x,1,INK)
+                box(-overscan.x,j,x,1,INK)
+                box(640+overscan.x-x,j,x,1,INK)
         gem(320,185,size,GOLD,a*0.9)
         gem(320,185,size+5,LILAC,a*0.5)
     if a<=0: return

@@ -3248,7 +3248,16 @@ func _story_say() -> void:
 func _draw_hunt_story(felt: Rect2) -> void:
 	var cv: CanvasItem = host.canvas
 	cv.draw_rect(felt, Color(0.04, 0.02, 0.08, 0.72))
-	var r := Rect2(felt.get_center() - Vector2(190, 74), Vector2(380, 148)).abs()
+	var face := "story" if host.touch else "label"
+	var gap := 23.0 if host.touch else 13.0
+	var size := Vector2(380, 148)
+	if host.touch:
+		size.x = minf(felt.size.x - 36, 600)
+		# Size the plate once for the longest page so Next stays under the finger.
+		size.y = 188
+		for line in story_lines:
+			size.y = maxf(size.y, 74 + gap * host.lines(size.x - 140, str(line), face))
+	var r := Rect2(felt.get_center() - size * 0.5, size)
 	r.position = r.position.round()
 	# (Z: "can it have the art like the rest of the UI") the run record's gem-cornered frame, her picture in a
 	# gold rim, and her name on a plate cut from the button art
@@ -3265,11 +3274,12 @@ func _draw_hunt_story(felt: Rect2) -> void:
 		cv.draw_texture_rect_region(pic, pr, Rect2(cell * 128, Vector2(128, 128)))
 	UiFrames.nine(cv, "portrait_frame", pr.grow(4))         # (Z's portrait frame over the gold rim)
 	TableButtons._part(cv, Vector2(pr.get_center().x - 36, pr.end.y + 6), int(TableButtons.ORIGINS[72]), 0, 72, 20)
-	host.txt_c(pr.get_center().x, pr.end.y + 7, "Sorrel", "label", host.GOLD)
-	host.wrap(Vector2(r.position.x + 122, r.position.y + 16), r.size.x - 136, str(story_lines[hunt_story]), "label", host.IVORY, 13.0)
+	host.txt_c(pr.get_center().x, pr.end.y + (5 if host.touch else 7), "Sorrel", "read" if host.touch else "label", host.GOLD)
+	host.wrap(Vector2(r.position.x + 122, r.position.y + 16), r.size.x - (140 if host.touch else 136), str(story_lines[hunt_story]), face, host.IVORY, gap)
 	for i in story_lines.size():
 		cv.draw_rect(Rect2(Vector2(r.position.x + 122 + i * 10, r.end.y - 16), Vector2(6, 2)), host.GOLD if i <= hunt_story else host.MUTED)
-	TableButtons.draw(host, clock, "hunt_story", Rect2(r.end.x - 112, r.end.y - 12 - (34 if host.touch else 20), 100, 34 if host.touch else 20), "Next" if hunt_story < story_lines.size() - 1 else story_end, true)
+	var button := Vector2(144, 40) if host.touch else Vector2(100, 20)
+	TableButtons.draw(host, clock, "hunt_story", Rect2(r.end - Vector2(12, 12) - button, button), "Next" if hunt_story < story_lines.size() - 1 else story_end, true)
 
 
 # Which cell of a dealer's portrait sheet (128 x 128, same rows and timing as her table sheet) to show, t seconds
@@ -4906,7 +4916,9 @@ func _grow_bloom(c: Dictionary) -> void:
 # Your charm slots, under the spells: each charm's little picture; a shadow copy edged in purple.
 func _draw_held(r: Rect2) -> void:
 	var cv: CanvasItem = host.canvas
-	host.txt(Vector2(r.position.x, r.position.y), "CHARMS %d/%d%s" % [_held_used(), _charm_slots(), "  2 GOLD EACH" if has("fetch") else ""], "micro", host.MUTED)
+	var caption := "CHARMS %d/%d%s" % [_held_used(), _charm_slots(), "  2 GOLD EACH" if has("fetch") else ""]
+	var large: bool = host.touch and host.width(caption, "body") <= r.size.x
+	host.txt(r.position - Vector2(0, 5 if large else 0), caption, "body" if large else "micro", host.MUTED)
 	# 30-wide boxes side by side while four fit; past that they overlap like the spells, the hovered one lifted on top
 	# (Zachary, 12 Dec: "same with charms ... create 2 more boxes then start overlapping")
 	var n := maxi(held.size(), _charm_slots())
@@ -4953,7 +4965,7 @@ func _held_box(i: int, t: Rect2) -> void:
 	if host.hover == bid:
 		cv.draw_rect(t, Color("#7fd6b4", 0.8), false, 1.0)
 		tip = "%s%s: %s %s" % ["Shadow " if bool(h["dark"]) else "", CHARMS[id][0], CHARMS[id][1],
-			"%s it, then a card in your hand." % host.click_word() if phase == "turn" and not id.begins_with("seal_") else ("Tap again or press Confirm to use. Drag to the bin to discard." if host.touch else "Click to use it now. Drag it to the bin to throw it away.")]
+			"%s it, then a card in your hand." % host.click_word() if phase == "turn" and not id.begins_with("seal_") else ("Drag to the bin to discard." if host.touch else "Click to use it now. Drag it to the bin to throw it away.")]
 
 func _use_charm(id: String) -> void:
 	pick_kind = id
@@ -6422,7 +6434,8 @@ func _fx_tick(delta: float) -> void:
 	stack_shown = move_toward(stack_shown, float(dealer_stack), maxf(10.0, absf(dealer_stack - stack_shown) * 5.0) * delta)
 	flash = maxf(0.0, flash - delta)
 	cast_t = maxf(0.0, cast_t - delta)
-	said_t = maxf(0.0, said_t - delta)
+	if not host.touch or (not host.touch_reading and host.touch_armed == ""):
+		said_t = maxf(0.0, said_t - delta)
 	mood_t = maxf(0.0, mood_t - delta)
 	pose_t = maxf(0.0, pose_t - delta)
 	twitch_t = maxf(0.0, twitch_t - delta)
@@ -6456,16 +6469,21 @@ func _draw_fx() -> void:
 	var cv: CanvasItem = host.canvas
 	if flash > 0.0:
 		cv.draw_rect(felt_at, Color(flash_col, minf(0.3, flash)))
-	if said_t > 0.0 and not waymarks.inspecting(self,host.pointer()) and phase in ["bet", "deal", "insure", "turn", "dealer", "result", "dying"]:
+	if said_t > 0.0 and host.touch_armed == "" and not waymarks.inspecting(self,host.pointer()) and phase in ["bet", "deal", "insure", "turn", "dealer", "result", "dying"]:
 		# the dealer's words: a bubble to the right of their head, its tail pointing back at them
-		var bw := minf(150.0, host.width(said, "label") + 14.0)
-		var bh: float = 12.0 * host.lines(bw - 12.0, said, "label") + 8.0
+		var face := "read" if host.touch else "label"
+		var gap := 17.0 if host.touch else 12.0
+		var bw := minf(176.0 if host.touch else 150.0, host.width(said, face) + 14.0)
+		var bh: float = gap * host.lines(bw - 12.0, said, face) + 8.0
 		var b := Rect2(felt_at.get_center().x + 46, felt_at.position.y + 56, bw, bh)
+		if host.touch:
+			# The longest tutorial bubbles grow upwards, leaving the cards visible.
+			b.position.y = maxf(felt_at.position.y + 3, minf(b.position.y, felt_at.position.y + 133 - bh))
 		var fade := clampf(said_t * 3.0, 0.0, 1.0)
 		cv.draw_colored_polygon(host.cut_rect(b.grow(1), 3), Color(0.08, 0.06, 0.14, fade))
 		cv.draw_colored_polygon(host.cut_rect(b, 3), Color(1.0, 0.96, 0.86, fade))
 		cv.draw_colored_polygon(PackedVector2Array([Vector2(b.position.x + 1, b.position.y + 8), Vector2(b.position.x - 8, b.position.y + 14), Vector2(b.position.x + 1, b.position.y + 15)]), Color(1.0, 0.96, 0.86, fade))
-		host.wrap(Vector2(b.position.x + 6, b.position.y + 4), bw - 12.0, said, "label", Color(0.16, 0.11, 0.24, fade), 12.0)
+		host.wrap(Vector2(b.position.x + 6, b.position.y + (2 if host.touch else 4)), bw - 12.0, said, face, Color(0.16, 0.11, 0.24, fade), gap)
 		waymarks.corner(cv,b,_look_id(),fade)
 	# (her code-drawn name banner, _draw_queen_names, is off: the pack's name card, _draw_af_encounter, says it. Z, 12 Dec)
 	var stamp_age := clock - hand_fx_at
@@ -6856,7 +6874,7 @@ func _spell_strip(id: String, inner: Rect2, moving: bool, alpha: float) -> void:
 	var w := minf(inner.size.x, 130.0)
 	# The source animation still has 19px frames even on a taller phone button.
 	var h := minf(inner.size.y, 17.0)
-	var to := Rect2(inner.position + Vector2(0, floorf((inner.size.y - h) / 2)), Vector2(w, h))
+	var to := Rect2(inner.position + Vector2(inner.size.x - w, floorf((inner.size.y - h) / 2)), Vector2(w, h))
 	var frames: int = maxi(1, (tex as Texture2D).get_height() / 19)
 	if not moving or frames == 1:
 		host.canvas.draw_texture_rect_region(tex, to, Rect2(1, 1, w, h), Color(1, 1, 1, alpha))
@@ -6997,8 +7015,15 @@ func key(code: int) -> void:
 func draw(area: Rect2) -> void:
 	var cv: CanvasItem = host.canvas
 	tip = ""
-	var side := 150.0
-	var felt := Rect2(area.position.x + 2, area.position.y + 2, area.size.x - side - 14, area.size.y - 4)
+	# Keep the authored 456 x 319 stage intact. Give spare width to the
+	# sidebar and share it with the market only when its overlay is up.
+	var extra: float = host.MobileLayout.shop_extra(phase, host.view.size.x)
+	var side := 150.0 + maxf(0, area.size.x - 620.0)
+	var felt := Rect2(area.position.x + 2, area.position.y + 2, area.size.x - side - 14, 319)
+	var taller := maxf(0, area.size.y - 323.0)
+	if taller > 0:
+		cv.draw_texture_rect(host.MobileLayout.SKY, area, false, Color("#776b97"))
+		felt.position.y += floorf(taller * 0.5)
 	felt_at = felt
 	side_at = Rect2(felt.end.x + 12, area.position.y, side, area.size.y)
 	if phase == "title":
@@ -7146,18 +7171,21 @@ func draw(area: Rect2) -> void:
 		_draw_queen_bar(felt)
 	else:
 		var trick := str(DEALERS[dealer][1])
-		var tiles_y := 15.0
+		var tiles_y := 20.0 if host.touch else 15.0
 		if boss != "":
 			_draw_boss_bar(felt)                 # the Hunt's bosses: a health bar like the Queen's
 			tiles_y = 31.0 if _big_bar() else 23.0
 		else:
-			cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 12)), Color(0.04, 0.03, 0.09, 0.72))
+			cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 17 if host.touch else 12)), Color(0.04, 0.03, 0.09, 0.72))
 			var who := "DEALER %d   GAME %d OF %d   %s%s" % [round_no, game_no, GAMES, _name().to_upper(), ("   FREE PLAY %d" % fp_depth) if house_broken else ""]
 			if _hunt_table():
 				who = "TABLE %d OF %d   GAME %d   %s" % [round_no, HUNT_LEN, game_no, _name().to_upper()]
-			host.txt(Vector2(felt.position.x + 8, felt.position.y + 1), who, "micro", host.GOLD if trick != "" else host.SCREEN_TEXT)
 			var stack := "HER GOLD %d" % roundi(stack_shown)
-			host.txt(Vector2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1), stack, "micro", host.GOLD)
+			var large: bool = host.touch and host.width(who + stack, "body") <= felt.size.x - 32
+			var face := "body" if large else "micro"
+			var row := felt.position.y + (-2 if large else 1)
+			host.txt(Vector2(felt.position.x + 8, row), who, face, host.GOLD if trick != "" else host.SCREEN_TEXT)
+			host.txt(Vector2(felt.end.x - 8 - host.width(stack, face), row), stack, face, host.GOLD)
 		# her powers as tiles along the top (Zachary, 11 Dec: "patron squares ... without a bunch of text always on
 		# screen"): her own trick first, then the borrowed ones; hover one to read it
 		var powers: Array = []
@@ -7213,10 +7241,10 @@ func draw(area: Rect2) -> void:
 	if not theirs.is_empty():
 		var shown := "?" if hidden or _shades_dark() else str(total(theirs, _dealer_limit()))
 		var total_x := dx + (shown_cards - 1) * dstep + 34
-		var tag_width: float = host.width(shown, "micro") + 8
+		var tag_width: float = host.width(shown, "strong" if host.touch else "micro") + 8
 		if total_x + tag_width > _shoe_at().x - 36:
 			total_x = dx - tag_width - 4
-		_tag(Vector2(total_x, dy + 14), shown, host.SCREEN_TEXT)
+		_tag(Vector2(total_x, dy + 14), shown, host.SCREEN_TEXT, "strong" if host.touch else "micro")
 	var say := message
 	if phase == "bet":
 		say = "Place your bet. Bankrupt her to win back your name." if dealer == "queen" else "Place your bet. Empty her stack before game %d for a big prize." % GAMES
@@ -7225,9 +7253,16 @@ func draw(area: Rect2) -> void:
 		if _hunt_game():
 			say = "The horn sounds: this game is the Hunt. Bets doubled."
 	if say != "":
-		var mw: float = host.width(say, "label") + 16
-		cv.draw_rect(Rect2(mid - mw / 2.0, felt.position.y + 187, mw, 17), Color(0.04, 0.03, 0.09, 0.8))
-		host.txt_c(mid, felt.position.y + 188, say, "label", host.IVORY)
+		var face := "label"
+		if host.touch:
+			for option in ["read", "body"]:
+				if host.width(say, option) + 16 <= felt.size.x:
+					face = option
+					break
+		var mw: float = host.width(say, face) + 16
+		var top := felt.position.y + (185 if host.touch else 187)
+		cv.draw_rect(Rect2(mid - mw / 2.0, top, mw, 21 if host.touch else 17), Color(0.04, 0.03, 0.09, 0.8))
+		host.txt_c(mid, top + (0 if host.touch else 1), say, face, host.IVORY)
 	var py := felt.position.y + 208
 	var px := _hand_x0(mine.size())
 	var pstep := _card_step(mine.size())
@@ -7267,10 +7302,11 @@ func draw(area: Rect2) -> void:
 		cv.draw_polyline(_closed(host.cut_rect(Rect2(lift_at + Vector2(0, -5), Vector2(30, 42)).grow(1), 3)), Color("#f0cc60", 0.8), 1.0)
 	if not mine.is_empty():
 		var t := _my_total()
-		_tag(Vector2(px + (mine.size() - 1) * pstep + 34, py + 14), str(t), host.RED if t > _limit() else host.GOLD)
+		_tag(Vector2(px + (mine.size() - 1) * pstep + 34, py + 14), str(t), host.RED if t > _limit() else host.GOLD, "strong" if host.touch else "micro")
 		var bet := "BET %d%s%s%s" % [stake, "  WARD" if warded else "", "  TITHE" if tithed else "",
 			("  +" + str(WAGERS[wager_on][0]).to_upper()) if wager_paid > 0 else ""]
-		_tag(Vector2(px - 12 - host.width(bet, "micro"), py + 14), bet, host.SCREEN_TEXT)
+		var bet_face := "body" if host.touch and host.width(bet, "body") <= px - felt.position.x - 16 else "micro"
+		_tag(Vector2(px - 12 - host.width(bet, bet_face), py + 14), bet, host.SCREEN_TEXT, bet_face)
 	# the other hands of a split, off to the right: those already played, then those waiting their turn
 	var others: Array = []
 	for i in split_done.size():
@@ -7335,6 +7371,10 @@ func draw(area: Rect2) -> void:
 			TableButtons.draw(host, clock, wid, wr, "%s  %d" % [WAGERS[w][0], _wager_cost()], wager_on == w, gold > _wager_cost())
 			if host.hover == wid:
 				tip = "Side bet, %s. %s %s %s to turn it %s." % ["ON" if wager_on == w else "off", WAGERS[w][1], _wager_pay_text(w), host.click_word(), "off" if wager_on == w else "on"]
+	if extra > 0:
+		felt.size.x += extra
+		side -= extra
+		felt_at = felt
 	var panel := Rect2(felt.end.x + 12, area.position.y, side, area.size.y)
 	side_at = panel
 	_draw_side(panel)
@@ -7367,13 +7407,12 @@ func draw(area: Rect2) -> void:
 		_draw_dice(felt)
 	# If extra spell rows push down the charms, fit the notice beside the bin.
 	var notice_panel := panel
-	if held_y + 42 > panel.position.y + 246:
-		notice_panel.position.y += 32
-		notice_panel.size.x -= 25
+	if host.touch:
+		notice_panel.position.y += clampf(held_y + 46 - (panel.position.y + 246), 0, 32)
+		if notice_panel.position.y + 286 >= panel.end.y - 34:
+			notice_panel.size.x -= 25
 	waymarks.notice(host, notice_panel, tip == "" and host.touch_armed == "" and not deck_view and phase not in ["over","won","decks","book","title"] and not host.dragging)
-	if host.touch_armed != "" and not host.touch_reading:
-		_draw_touch_choice(panel)
-	elif tip != "":
+	if not host.touch and tip != "":
 		# the tip sits above the BEST line; a long one grows upward on its own plate (over the charm slots if it must),
 		# so it never runs past the bottom (Zachary, 10 Dec: "charm text going past bottom")
 		var tw: float = side - 50
@@ -7391,33 +7430,50 @@ func draw(area: Rect2) -> void:
 		return
 	_draw_fx()
 	_draw_af_encounter(felt)
+	if host.touch and not deck_view:
+		if host.touch_reading and tip != "":
+			_draw_touch_tip()
+		elif host.touch_armed != "" and not host.touch_reading:
+			_draw_touch_choice(panel)
 	if deck_view:
 		_draw_deck_view(felt)
 	_draw_carried()
 
 
 # Keep the picked item and the other spell and charm targets uncovered.
+# While a finger is held down, show the full description clear of the finger.
+# The host treats this as reading even when the finger slides to another tile.
+func _draw_touch_tip() -> void:
+	var view: Rect2 = host.view
+	var w := minf(view.size.x - 48, maxf(300, minf(540, host.width(tip, "story") + 2)))
+	var h: float = host.lines(w, tip, "story") * 23 + 20
+	var box := Rect2(roundf(view.get_center().x - w / 2 - 12), 29, w + 24, h)
+	if host.pointer().y < view.get_center().y:
+		box.position.y = view.end.y - h - 12
+	if not UiFrames.nine(host.canvas, "small_frame", box):
+		host.panel(box)
+	host.wrap(box.position + Vector2(12, 8), w, tip, "story", host.INK, 23)
+
+
 func _draw_touch_choice(panel: Rect2) -> void:
 	var button := Rect2(panel.position.x + 9, panel.end.y - 45, panel.size.x - 18, 38)
 	TableButtons.draw(host, clock, "touch_confirm", button, "Confirm " + host.choice_label, true)
 	if tip == "":
 		return
-	var w := button.size.x - 6
-	var y := held_y + 44
-	if y + host.lines(w, tip, "label") * 12 > button.position.y - 5:
-		# Use the stats area for a longer tip, keeping the balance visible.
-		while host.lines(w, tip, "label") > 4 and w < 350:
-			w += 32
-		var box := Rect2(button.end.x - w - 9, panel.position.y + 1, w + 16, 69)
-		if not UiFrames.nine(host.canvas, "small_frame", box):
-			host.panel(box)
-		host.txt(box.position + Vector2(7, 5), "GOLD %d" % gold, "micro", host.GOLD)
-		host.txt(box.position + Vector2(box.size.x - 75, 5), "OR TAP AGAIN", "micro", host.TEAL)
-		y = box.position.y + 16
-		for hit in host.hits:
-			if hit[0] == "deckview":
-				hit[2] = false
-	host.wrap(Vector2(button.end.x - w - 2, y), w, tip, "label", host.INK, 12.0)
+	# Temporarily replace the stats, never a spell, a charm or the action buttons.
+	# Widen the plate for a long seal or purchase description.
+	var w := maxf(220, panel.size.x - 26)
+	while host.lines(w, tip, "read") > 3 and w < panel.end.x - 44:
+		w = minf(w + 32, panel.end.x - 44)
+	var box := Rect2(panel.end.x - w - 22, panel.position.y + 1, w + 18, 78)
+	if not UiFrames.nine(host.canvas, "small_frame", box):
+		host.panel(box)
+	host.txt(box.position + Vector2(9, 2), "GOLD %d" % gold, "body", host.GOLD)
+	host.txt(Vector2(box.end.x - 9 - host.width("OR TAP AGAIN", "body"), box.position.y + 2), "OR TAP AGAIN", "body", host.TEAL)
+	host.wrap(box.position + Vector2(9, 19), w, tip, "read", host.INK, 17)
+	for hit in host.hits:
+		if hit[0] == "deckview":
+			hit[2] = false
 
 
 func _spell_list() -> Array:
@@ -7497,10 +7553,11 @@ func _draw_numbers(felt: Rect2, c: Dictionary) -> void:
 	TableButtons.draw(host, clock, "die_ok", Rect2(r.get_center().x - 45, r.position.y + 102, 90, 38 if host.touch else 20), "Confirm", true, picked != 0)
 
 
-func _tag(at: Vector2, s: String, col: Color) -> void:
-	var w: float = host.width(s, "micro") + 8
-	host.canvas.draw_rect(Rect2(at.x, at.y, w, 13), Color(0.04, 0.03, 0.09, 0.78))
-	host.txt(Vector2(at.x + 4, at.y), s, "micro", col)
+func _tag(at: Vector2, s: String, col: Color, face: String = "micro") -> void:
+	var w: float = host.width(s, face) + 8
+	var extra := 0 if face == "micro" else 3
+	host.canvas.draw_rect(Rect2(at.x, at.y - extra, w, 13 + extra * 2), Color(0.04, 0.03, 0.09, 0.78))
+	host.txt(Vector2(at.x + 4, at.y - extra), s, face, col)
 
 
 func _fireflies(felt: Rect2) -> void:
@@ -7988,12 +8045,24 @@ func _spell_button(id: String, r: Rect2, n: int) -> void:
 		cv.draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(15, r.size.y - 2)), Color(col, 0.22 if can else 0.1))
 		_motif(id, Vector2(r.position.x + 9, r.get_center().y), 5.0, 0.95 if can else 0.4)
 	var both: bool = seal != "" and dark.has("spell/" + id)     # (two marks at the left: the words start after them)
-	host.txt(Vector2(r.position.x + (24 if both else 20), r.position.y + (r.size.y - 13) / 2.0), "%d  %s" % [n, SPELLS[id][0]], "label", host.INK if can else host.MUTED)
+	var caption := "%d  %s" % [n, SPELLS[id][0]]
+	var face := "label"
+	if host.touch:
+		var room := r.size.x - (68 if both else 62)
+		if host.width(caption, "strong") <= room:
+			face = "strong"
+		elif host.width(caption, "body") <= room:
+			face = "body"
+	host.txt(Vector2(r.position.x + (24 if both else 20), r.get_center().y - (6.5 if face == "label" else 10.0)), caption, face, host.INK if can else host.MUTED)
 	var rl := _rent_left("spell", id)
 	if rl > 0:
 		_rent_badge(Vector2(r.end.x - 52, r.position.y + 2), rl)
 	var left := "TIED" if id == tied else "SPUN" if id == spun else ("ANY" if seal == "glass" else str(int(charges.get(id, 0))))
-	host.txt(Vector2(r.end.x - 5 - host.width(left, "micro"), r.position.y + floorf((r.size.y - 13) / 2)), left, "micro", host.RED if id == tied or id == spun else (host.GOLD if can else host.MUTED))
+	var counter := "body" if host.touch and r.size.x >= 174 else "micro"
+	var count_w: float = host.width(left, counter)
+	if host.touch:
+		cv.draw_rect(Rect2(r.end.x - count_w - 7, r.get_center().y - 8, count_w + 5, 16), Color(0.05, 0.03, 0.1, 0.82))
+	host.txt(Vector2(r.end.x - 5 - count_w, r.get_center().y - (10.0 if counter == "body" else 6.5)), left, counter, host.RED if id == tied or id == spun else (host.GOLD if can else host.MUTED))
 	if seal != "" and not finished:
 		var s := Vector2(r.end.x - 34, r.get_center().y)
 		var sc := Color("#e889b8") if seal == "red" else (Color("#ffd75a") if seal == "gold" else Color("#c8f0ff"))
@@ -8033,10 +8102,13 @@ func _draw_side(p: Rect2) -> void:
 	FX.sidebar(host.canvas, p)
 	var x := p.position.x + 9
 	var y := p.position.y + 8
-	host.txt(Vector2(x, y), "FAIRY GOLD", "micro", host.MUTED)
+	var wide := p.size.x >= 196
+	var stat_x := x + floorf(p.size.x * 0.5) - 1
+	var stat_face := "body" if wide else "micro"
+	host.txt(Vector2(x, y - (4 if wide else 0)), "FAIRY GOLD", stat_face, host.MUTED)
 	host.txt(Vector2(x, y + 9), str(roundi(gold_shown)), "strong", host.GOLD)
-	host.txt(Vector2(x + 74, y), "DEALERS", "micro", host.MUTED)
-	host.txt(Vector2(x + 74, y + 9), str(rounds_done), "strong", host.INK)
+	host.txt(Vector2(stat_x, y - (4 if wide else 0)), "DEALERS", stat_face, host.MUTED)
+	host.txt(Vector2(stat_x, y + 9), str(rounds_done), "strong", host.INK)
 	# (the coin bag beside your gold is off: Z, 12 Dec "it just doesn't fit")
 	y += 34
 	var negs := 0
@@ -8051,11 +8123,13 @@ func _draw_side(p: Rect2) -> void:
 	if host.hover == "deckview":
 		host.canvas.draw_rect(deck_r, host.PANEL_HOVER)
 		tip = "See your whole deck."
-	host.txt(Vector2(x, y), "DECK %d CARDS  (VIEW)" % deck.size(), "micro", host.TEAL if host.hover == "deckview" else host.MUTED)
-	host.txt(Vector2(x, y + 10), "SHADOW %d  TRICK %d  GILT %d" % [negs, stars, gilts], "micro", host.MUTED)
+	host.txt(Vector2(x, y - (4 if wide else 0)), "DECK %d CARDS  (VIEW)" % deck.size(), stat_face, host.TEAL if host.hover == "deckview" else host.MUTED)
+	var counts := "SHADOW %d  TRICK %d  GILT %d" % [negs, stars, gilts]
+	host.txt(Vector2(x, y + (9 if wide else 10)), counts, stat_face if host.width(counts, stat_face) <= p.size.x - 16 else "micro", host.MUTED)
 	y += 24
 	y += 6                               # (no rule here: the sidebar art has its gold inset)
-	host.txt(Vector2(x, y), "SPELLS %d/%d  ONCE A ROUND" % [_spells_used(), max_spells], "micro", host.MUTED)
+	if host.touch_armed == "":
+		host.txt(Vector2(x, y - (4 if wide else 0)), "SPELLS %d/%d  ONCE A ROUND" % [_spells_used(), max_spells], stat_face, host.MUTED)
 	y += 11
 	# more spells than slots (dark ones take none) overlap like Balatro's jokers, in the same five-slot space, and the
 	# one under the pointer comes out on top (Zachary, 12 Dec: "slightly overlap ... but hovering brings them out")
@@ -8082,7 +8156,7 @@ func _draw_side(p: Rect2) -> void:
 	_draw_held(Rect2(x, held_y, p.size.x - 18, 44))
 	if host.touch_armed != "":
 		return  # reserve the footer for Confirm
-	host.txt(Vector2(x, p.end.y - 18), "BEST  %d DEALERS" % int(host.best.get("cards", 0)), "micro", host.TEAL)
+	host.txt(Vector2(x, p.end.y - (22 if wide else 18)), "BEST  %d DEALERS" % int(host.best.get("cards", 0)), stat_face, host.TEAL)
 	_draw_trash(Rect2(p.end.x - 30, p.end.y - 34, 22, 28))
 
 
@@ -8178,27 +8252,39 @@ func _tile(r: Rect2, n: int, o: String, btn_id: String, btn: String, can: bool, 
 		if host.width(word, "strong") > inner:
 			tf = "label"
 			tgap = 12.0
-	var words_h: float = tgap * host.lines(inner, str(d[1]), tf) + (0.0 if brief else 12.0 * host.lines(inner, str(d[2]), "label") + 4.0)
+	var desc_face := "label"
+	var gap := 12.0
+	if host.touch:
+		desc_face = "read" if inner >= 110 else "body"
+		for word in str(d[2]).split(" "):
+			if host.width(word, desc_face) > inner:
+				desc_face = "body" if host.width(word, "body") <= inner else "label"
+		gap = 17.0 if desc_face == "read" else (15.0 if desc_face == "body" else 12.0)
+	var name_h: float = tgap * host.lines(inner, str(d[1]), tf)
+	var words_h: float = name_h + (0.0 if brief else gap * host.lines(inner, str(d[2]), desc_face) + 4.0)
 	var y: float = r.position.y + 18
 	var button_h := 34 if host.touch else 20
 	var button_y := r.end.y - 7 - button_h
 	var room: float = minf(58.0, button_y - 4 - y - words_h - 4)
+	if host.touch and not brief and button_y - y - name_h >= 40 + 2 * gap:
+		# Preserve the illustration as well as at least two lines of the description.
+		room = maxf(room, 28)
 	if room >= 28.0:
 		_tile_art(o, Rect2(r.position.x + 7, y, inner, room))
 		y += room + 4
 	y = host.wrap(Vector2(r.position.x + 7, y), inner, str(d[1]), tf, host.INK if tf == "strong" else host.GOLD, tgap)
 	if not brief:
 		# as many lines as fit above the button; a longer one ends in "..." (the whole of it is in the tip on hover)
-		var room_lines := int(floorf((button_y - 4 - (y + 3)) / 12.0))
+		var room_lines := int(floorf((button_y - 4 - (y + 3)) / gap))
 		var desc := str(d[2])
-		if room_lines >= 1 and host.lines(inner, desc, "label") > room_lines:
+		if room_lines >= 1 and host.lines(inner, desc, desc_face) > room_lines:
 			var words := desc.split(" ")
-			while words.size() > 1 and host.lines(inner, " ".join(words) + "...", "label") > room_lines:
+			while words.size() > 1 and host.lines(inner, " ".join(words) + "...", desc_face) > room_lines:
 				words.remove_at(words.size() - 1)
 			desc = " ".join(words) + "..."
 		if room_lines >= 1:
-			host.wrap(Vector2(r.position.x + 7, y + 3), inner, desc, "label", host.INK, 12.0)    # (Z, 12 Dec: the lilac was hard to read)
-	if host.hover == btn_id or r.has_point(host.pointer()):
+			host.wrap(Vector2(r.position.x + 7, y + 3), inner, desc, desc_face, host.INK, gap)    # (Z, 12 Dec: the lilac was hard to read)
+	if host.hover == btn_id or (r.has_point(host.pointer()) and (host.touch_armed == "" or host.touch_reading)):
 		tip = "%s: %s" % [d[1], d[2]]     # (anywhere on the tile, not just its button)
 	TableButtons.draw(host, clock, btn_id, Rect2(r.position.x + 7, button_y, r.size.x - 14, button_h), btn, lit, can)
 
@@ -8383,8 +8469,10 @@ func _charm_art(id: String, a: Rect2) -> void:
 func _dim(felt: Rect2, title: String, sub: String) -> void:
 	host.canvas.draw_rect(felt, Color(0.04, 0.03, 0.09, 0.78))
 	host.canvas.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 44)), Color(0.04, 0.03, 0.09))      # (over the dealer's name and trick)
-	host.txt_c(felt.get_center().x, felt.position.y + 12, title, "strong", host.GOLD)
-	host.txt_c(felt.get_center().x, felt.position.y + 31, sub, "micro", host.SCREEN_TEXT)
+	var large: bool = host.touch and host.width(title, "headline") < felt.size.x - 100
+	var readable: bool = host.touch and host.width(sub, "body") < felt.size.x - 50
+	host.txt_c(felt.get_center().x, felt.position.y + (3 if large else 12), title, "headline" if large else "strong", host.GOLD)
+	host.txt_c(felt.get_center().x, felt.position.y + (25 if readable else 31), sub, "body" if readable else "micro", host.SCREEN_TEXT)
 
 
 # The Grimoire (Zachary, 10 Dec: a collection book): every patron, spell, charm, wager and dealer you've come across,
@@ -8616,7 +8704,7 @@ func _draw_choices(felt: Rect2, title: String, sub: String, list: Array, prefix:
 	_dim(felt, title, sub)
 	var cv: CanvasItem = host.canvas
 	var n: int = maxi(1, list.size())
-	var w: float = minf(132.0, floorf((felt.size.x - 20.0 - 6.0 * (n - 1)) / n))
+	var w: float = minf(164.0 if host.touch else 132.0, floorf((felt.size.x - 20.0 - 6.0 * (n - 1)) / n))
 	var x0 := felt.get_center().x - (w * n + 6 * (n - 1)) / 2.0
 	var mid := Vector2(felt.get_center().x, felt.position.y + 128)
 	var th := 166.0 if n <= 4 else 186.0      # (five across are narrow: taller, so the words fit)
@@ -8760,15 +8848,16 @@ func _draw_shoe(felt: Rect2) -> void:
 	var num := "%d LEFT" % pile.size()
 	var ink: Color = host.RED if pile.size() < _cut_at() else host.SCREEN_TEXT
 	var kinds := _shoe_kinds(pile)
-	var w: float = host.width(num, "micro")
+	var face := "body" if host.touch else "micro"
+	var w: float = host.width(num, face)
 	var show_kinds := w
 	for kv in kinds:
 		show_kinds += 11.0 + host.width(str(kv[1]), "micro")
 	var inline := show_kinds <= 82.0
 	var plate := maxf(62, (show_kinds if inline else w) + 8)
 	var x := s.x - (show_kinds if inline else w) * 0.5
-	cv.draw_colored_polygon(host.cut_rect(Rect2(s.x - plate * 0.5, s.y + 22, plate, 14), 2), Color("#150f24"))
-	host.txt(Vector2(x, s.y + 24), num, "micro", ink)
+	cv.draw_colored_polygon(host.cut_rect(Rect2(s.x - plate * 0.5, s.y + 22, plate, 17 if host.touch else 14), 2), Color("#150f24"))
+	host.txt(Vector2(x, s.y + (20 if host.touch else 24)), num, face, ink)
 	x += w
 	if inline:
 		for kv in kinds:
@@ -8776,7 +8865,7 @@ func _draw_shoe(felt: Rect2) -> void:
 			cv.draw_rect(Rect2(x + 4, s.y + 27, 4, 4), col)
 			host.txt(Vector2(x + 10, s.y + 24), str(kv[1]), "micro", col)
 			x += 11 + host.width(str(kv[1]), "micro")
-	var r := Rect2(s.x - 46, s.y - 22, 92, 58)
+	var r := Rect2(s.x - 46, s.y - 22, 92, 61 if host.touch else 58)
 	host.hits.append(["shoe_tip", r, false])
 	if r.has_point(host.pointer()):
 		var words: Array = []
@@ -9020,7 +9109,7 @@ func _draw_shop(felt: Rect2) -> void:
 	var nsub := "FINAL BOSS" if nb == "final" else (("BOSS  /  " if nb == "mid" else "") + str(TRICK_SHORT.get(next_dealer, "Win back your name")))
 	_dim(felt, "THE MOONLIT MARKET", "NEXT: %s  /  %s" % [nname, nsub])
 	_trick_tile(Rect2(felt.position + Vector2(8, 6), Vector2(26, 26)), next_dealer, nname, str(FINAL_BOSSES[final_boss][2]) if nb == "final" else str(DEALERS[next_dealer][1]), host.GOLD)
-	var w := 108.0
+	var w := 108.0 + floorf((felt.size.x - 456) / 4.0)
 	var x0 := felt.get_center().x - (w * shop_items.size() + 6 * (shop_items.size() - 1)) / 2.0
 	for i in shop_items.size():
 		var item: Dictionary = shop_items[i]
@@ -9043,13 +9132,24 @@ func _draw_shop(felt: Rect2) -> void:
 	elif sell_what.begins_with("spell/") and spells.has(sell_what.substr(6)):
 		TableButtons.draw(host, clock, "sell", Rect2(x + 86, y, 170, shop_h), "Sell %s  +%d" % [SPELLS[sell_what.substr(6)][0], SELL_SPELL])
 	else:
-		host.txt(Vector2(x + 90, y + shop_h / 2 - 6), host.click_word().to_upper() + " A PATRON OR A SPELL TO SELL IT", "micro", host.SCREEN_TEXT)
+		if host.touch:
+			host.txt(Vector2(x + 90, y), "Hold to read", "body", host.GOLD)
+			host.txt(Vector2(x + 90, y + 13), "Tap a patron or spell to sell it", "body", host.SCREEN_TEXT)
+		else:
+			host.txt(Vector2(x + 90, y + shop_h / 2 - 6), host.click_word().to_upper() + " A PATRON OR A SPELL TO SELL IT", "micro", host.SCREEN_TEXT)
 	if dealer == "sorrel" and not host.best.has("cards_tip_market_done"):
 		# Sorrel's parting words, the first time you reach the market, on a plate under the stalls
 		var nw := _seat_rect(0).position.x - felt.position.x - 20    # (left of your patron seats)
-		var note := Rect2(felt.position.x + 12, y + shop_h + (4 if host.touch else 8), nw, 12.0 * host.lines(nw - 12, MARKET_LESSON, "label") + 10)
+		var lesson := MARKET_LESSON
+		var face := "label"
+		var gap := 12.0
+		if host.touch:
+			lesson = "Sorrel: Patrons help every hand. Spells refresh each dealer. Find charms in packs."
+			face = "read" if host.lines(nw - 12, lesson, "read") <= 3 else "body"
+			gap = 17.0 if face == "read" else 14.0
+		var note := Rect2(felt.position.x + 12, y + shop_h + (4 if host.touch else 8), nw, gap * host.lines(nw - 12, lesson, face) + 10)
 		host.canvas.draw_colored_polygon(host.cut_rect(note, 3), Color(1.0, 0.96, 0.86, 0.95))
-		host.wrap(note.position + Vector2(6, 5), note.size.x - 12, MARKET_LESSON, "label", Color(0.16, 0.11, 0.24), 12.0)
+		host.wrap(note.position + Vector2(6, 3 if host.touch else 5), note.size.x - 12, lesson, face, Color(0.16, 0.11, 0.24), gap)
 	TableButtons.draw(host, clock, "leave_shop", Rect2(felt.end.x - 12 - 100, y, 100, shop_h), ("Final Boss" if _hunt() else "Face the Queen") if (rounds_done >= (HUNT_LEN - 1 if _hunt() else RUN_LEN) and not house_broken) else ("Face the Boss" if _hunt_table() and HUNT_BOSSES.has(round_no + 1) else "Next Dealer"), true)
 
 

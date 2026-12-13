@@ -92,7 +92,12 @@ func _ready() -> void:
 	music_director.host = host
 	menu = Menus.new(host, self)
 	host.menu = menu
-	get_tree().root.size_changed.connect(_fit_scale)
+	if host.adaptive:
+		# The host scales the safe area as a single unit and maps touch positions back.
+		# Avoid a second 16:9 fit by the root viewport.
+		get_tree().root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	else:
+		get_tree().root.size_changed.connect(_fit_scale)
 	_apply_window()
 	_fit_scale()
 	if Splash.shown:
@@ -300,6 +305,8 @@ func max_window_scale() -> int:
 
 
 func _apply_window() -> void:
+	if OS.has_feature("mobile"):
+		return  # the operating system owns the app window
 	if DisplayServer.get_name() == "headless":
 		return
 	if Engine.is_embedded_in_editor():
@@ -325,6 +332,8 @@ func _apply_window() -> void:
 # and the text stays crisp. When a whole multiple would leave a wide black border (Z, 12 Dec: "full screen is not full
 # screen": 1228 x 691 only fits 1x), it is scaled to fill instead.
 func _fit_scale() -> void:
+	if host.adaptive:
+		return
 	if web:                              # (the browser's own Esc or F11 may have left fullscreen)
 		fullscreen = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 	var root := get_tree().root

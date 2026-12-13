@@ -3,7 +3,8 @@ extends CanvasLayer
 # arcade cabinet (Project-Deneb scripts/arcade.gd, art24) and keeps the same names, so the game script runs unchanged:
 # canvas, hits, hover, drag_id, dragging, txt/txt_c/wrap/width/lines, button, panel, cut_rect, scope, dot, sfx, best,
 # record, hide_game, main, and the fae colours. Only the fae look is kept; Belt Runner, Three in a row and the
-# datapad look stay in Echo Landing. Drawn in the base 640 x 360 canvas (the window shows it at a whole multiple).
+# datapad look stay in Echo Landing. The 640 x 360 stage gains space for the phone layout when available.
+const MobileLayout = preload("res://scripts/mobile_layout.gd")
 const Pad = preload("res://scripts/fonts.gd")
 const Cards = preload("res://scripts/arcade_cards.gd")
 const Menus = preload("res://scripts/menus.gd")
@@ -50,6 +51,11 @@ var drag_id := ""               # a button held down that can be carried (patron
 var drag_from := Vector2.ZERO
 var dragging := false           # ... and it has moved far enough to be a drag, not a click
 var view := Rect2(0, 0, 640, 360)
+var adaptive := OS.has_feature("mobile") or (OS.is_debug_build() and "--mobile-preview" in OS.get_cmdline_user_args())
+var backdrop := Rect2()
+var _window := Vector2.ZERO
+var _safe := Rect2()
+var _inset_check := 0.0
 var menu = null                # scripts/menus.gd: the main menu, Settings, pause, credits (main.gd makes it)
 var top: Node2D                 # where the menus draw: above the table and above the opening scene
 
@@ -67,7 +73,43 @@ func _ready() -> void:
 	visible = false
 
 
+# A rotation can move the camera cutout without changing the window dimensions.
+func _sync_layout(delta: float) -> void:
+	var size := get_viewport().get_visible_rect().size
+	_inset_check -= delta
+	if _window == size and _inset_check > 0:
+		return
+	_inset_check = 0.25
+	var safe := Rect2(DisplayServer.get_display_safe_area()) if OS.has_feature("mobile") else Rect2()
+	if _window != size or _safe != safe:
+		_fit_window(size, safe)
+
+
+func _fit_window(size: Vector2, safe: Rect2) -> void:
+	_window = size
+	_safe = safe
+	var fit := MobileLayout.fit(size, safe)
+	view = Rect2(Vector2.ZERO, fit.size)
+	transform = fit.transform
+	backdrop = fit.backdrop
+	# Cancel an in-flight gesture if its target moved. Don't disturb the hand or a selection.
+	touch_id = ""
+	touch_t = -1.0
+	touch_reading = false
+	drag_id = ""
+	dragging = false
+	touch_pos = PARK
+	hover = touch_armed
+	hits.clear()
+	menu_hits.clear()
+	canvas.queue_redraw()
+	top.queue_redraw()
+
+
 func start(_which: String = "cards") -> void:
+	if adaptive:
+		touch = true
+		_sync_layout(0)
 	_clear_touch_choice()
 	drag_id = ""
 	dragging = false
@@ -112,6 +154,8 @@ func sfx(sound: String, pitch: float = 1.0, db: float = 0.0) -> void:
 func _process(delta: float) -> void:
 	if not open or game == null:
 		return
+	if adaptive:
+		_sync_layout(delta)
 	_touch_hold(delta)
 	if menu != null:
 		menu.update(delta)
@@ -126,6 +170,11 @@ func _process(delta: float) -> void:
 func handle_input(event: InputEvent) -> void:
 	if game == null:
 		return
+	# Some backends emit stationary mouse events each frame. They must not
+	# cancel a touch selection or start a drag under a held finger.
+	if event is InputEventMouseMotion and not _from_finger(event):
+		if touch_t >= 0 or (touch_armed != "" and (adaptive or event.relative.is_zero_approx())):
+			return
 	if touch_armed != "" and (event.is_action_pressed("cancel") or event is InputEventKey or (event is InputEventMouse and not _from_finger(event))):
 		_clear_touch_choice()
 		if event.is_action_pressed("cancel"):
@@ -139,7 +188,7 @@ func handle_input(event: InputEvent) -> void:
 		_touch_input(event)
 		return
 	if event is InputEventMouse:
-		touch = OS.has_feature("mobile")  # keep phone geometry stable with an external mouse
+		touch = adaptive  # keep phone geometry stable with an external mouse
 	if event is InputEventMouseMotion:
 		var was := hover
 		hover = _hit_at(canvas.get_local_mouse_position())
@@ -201,7 +250,7 @@ func _menu_input(event: InputEvent) -> bool:
 			sfx("gt_hover", randf_range(0.94, 1.08), -12.0)
 		return true
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var id := _menu_hit_at(event.position if _from_finger(event) else top.get_local_mouse_position())
+		var id := _menu_hit_at(transform.affine_inverse() * event.position if _from_finger(event) else top.get_local_mouse_position())
 		if id != "":
 			sfx(menu.press_sound(id))
 			menu.press(id)
@@ -229,7 +278,7 @@ func _draw_menus() -> void:
 	var table_hits := hits
 	canvas = top
 	hits = []
-	menu.draw(top.get_viewport_rect())
+	menu.draw(view)
 	menu_hits = hits
 	canvas = table_canvas
 	hits = table_hits
@@ -290,19 +339,19 @@ func _pause_shown() -> bool:
 
 func _touch_input(event: InputEventMouse) -> void:
 	touch = true
-	var p: Vector2 = event.position       # (already in the 640 x 360 table's units)
+	var p := transform.affine_inverse() * event.position
 	if event is InputEventMouseMotion:
 		if touch_t < 0.0:
 			return
 		touch_pos = p
-		if drag_id != "" and not dragging and p.distance_to(drag_from) > 6.0:
+		if drag_id != "" and not dragging and not touch_reading and p.distance_to(drag_from) > 6.0:
 			dragging = true                       # carried, not tapped
 			touch_reading = false
 			hover = ""
 			sfx("gt_hover", 0.8, -8.0)
 		elif touch_reading:
 			var was := hover
-			hover = _finger_hit(p)                    # sliding a held finger reads the next thing
+			hover = _reading_hit(p)
 			if hover != "" and hover != was:
 				sfx("gt_hover", randf_range(0.94, 1.08), -12.0)
 		return
@@ -310,6 +359,9 @@ func _touch_input(event: InputEventMouse) -> void:
 		return
 	touch_pos = p
 	if event.pressed:
+		if not view.has_point(p):
+			_park()
+			return
 		touch_t = 0.0
 		touch_at = p
 		touch_reading = false
@@ -321,7 +373,19 @@ func _touch_input(event: InputEventMouse) -> void:
 			drag_from = p
 			dragging = false
 		return
-	# the finger lifted
+	# Ignore a release after a resize, or a press that began outside the safe area.
+	if touch_t < 0.0:
+		_park()
+		return
+	if event.is_canceled() or not view.has_point(p):
+		touch_t = -1.0
+		touch_id = ""
+		drag_id = ""
+		dragging = false
+		touch_reading = false
+		hover = touch_armed
+		_park()
+		return
 	var id := touch_id
 	var carried := dragging
 	var read := touch_reading
@@ -376,6 +440,7 @@ func _touch_input(event: InputEventMouse) -> void:
 			choice_phase = game.phase
 			choice_label = label
 			hover = now
+			_park()
 			sfx("gt_hover", 1.1, -6.0)
 			Input.vibrate_handheld(15)
 			return
@@ -411,6 +476,14 @@ func _finger_hit(p: Vector2) -> String:
 	return id
 
 
+# A spent spell can still be read. This never enables its tap action.
+func _reading_hit(p: Vector2) -> String:
+	for hit in hits:
+		if (hit[1] as Rect2).has_point(p):
+			return str(hit[0])
+	return _finger_hit(p)
+
+
 func _touch_hold(delta: float) -> void:
 	if touch_t < 0.0:
 		return
@@ -418,7 +491,7 @@ func _touch_hold(delta: float) -> void:
 	if touch_reading or dragging or touch_t < HOLD_TIME:
 		return
 	touch_reading = true
-	hover = touch_id
+	hover = _reading_hit(touch_pos)
 	Input.vibrate_handheld(20)
 	if touch_id != "":
 		sfx("gt_hover", 1.0, -10.0)
@@ -446,7 +519,15 @@ func _draw_all() -> void:
 		return
 	if touch_armed != "" and (not _choice_valid() or (menu != null and menu.active())):
 		_clear_touch_choice()
-	view = canvas.get_viewport_rect()
+	if adaptive:
+		canvas.draw_texture_rect(MobileLayout.SKY, backdrop, false, Color("#8c7eb6"))
+	else:
+		view = canvas.get_viewport_rect()
+	if adaptive and game.phase == "title" and is_instance_valid(game.opening):
+		var extra := ((view.size - MobileLayout.BASE) * 0.5).round()
+		game.opening.position = extra
+		game.opening.overscan = extra
+		return
 	var r := view
 	canvas.draw_rect(r, BACK)
 	# the case: copper, flush to the window's edges, with 45-degree corners on the cream inside
@@ -455,7 +536,7 @@ func _draw_all() -> void:
 	canvas.draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(r.size.x - 2, 1)), COPPER_LIT)
 	var inner := r.grow(-4)
 	canvas.draw_colored_polygon(cut_rect(inner, 4), CREAM)
-	canvas.draw_texture(preload("res://art/arcade/enchant/frame.png"), Vector2.ZERO)    # the enchanted frame (12 Dec)
+	MobileLayout.frame(canvas, view.size, MobileLayout.shop_extra(game.phase, view.size.x))
 	# the title row
 	var tx := inner.position.x + 8
 	if touch and _pause_shown():
@@ -508,8 +589,18 @@ func _advance(font: String, idx: int) -> int:
 # (text_shadow is set at the top: the fae look always has it)
 
 
+# Scaled faces retain the original bitmap outlines. Measure and paint with
+# the same advances, including when a shop tile itself is being animated.
+const BIG_FONTS := {"read": 1.5, "story": 2.0, "headline": 1.5}
+
+
 func txt(at: Vector2, s: String, font: String, col: Color) -> void:
+	var zoom: float = BIG_FONTS.get(font, 1.0)
+	if zoom != 1.0:
+		font = "strong" if font == "headline" else "label"
+		at.y -= 5.0 * (zoom - 1.0) # five blank rows at the top of each glyph
 	var f: Dictionary = Pad.FONTS[font]
+	var cell := Vector2(f.cw, f.ch) * zoom
 	var atlas: Texture2D = CRISP[font] if CRISP.has(font) else Pad.TEXTURES["f_" + font]
 	# (Zachary, 10 Dec: "the text is still kinda hard to read everywhere"): in the fae look, light words sit on a
 	# one-pixel dark shadow, down and to the right, so they stand off the busy felt and the patterned panels
@@ -520,22 +611,25 @@ func txt(at: Vector2, s: String, font: String, col: Color) -> void:
 			var si := clampi(s.unicode_at(i) - 32, 0, 94)
 			if si != 0:
 				var sa := Rect2((si % 16) * int(f.cw), floori(si / 16.0) * int(f.ch), int(f.cw), int(f.ch))
-				canvas.draw_texture_rect_region(atlas, Rect2(roundf(sx) + 1, roundf(at.y) + 1, int(f.cw), int(f.ch)), sa, sh)
-			sx += _advance(font, si)
+				canvas.draw_texture_rect_region(atlas, Rect2(Vector2(sx, at.y).round() + Vector2.ONE, cell), sa, sh)
+			sx += _advance(font, si) * zoom
 	var x := at.x
 	for i in s.length():
 		var idx := clampi(s.unicode_at(i) - 32, 0, 94)
 		if idx != 0:
 			var area := Rect2((idx % 16) * int(f.cw), floori(idx / 16.0) * int(f.ch), int(f.cw), int(f.ch))
-			canvas.draw_texture_rect_region(atlas, Rect2(roundf(x), roundf(at.y), int(f.cw), int(f.ch)), area, col)
-		x += _advance(font, idx)
+			canvas.draw_texture_rect_region(atlas, Rect2(Vector2(x, at.y).round(), cell), area, col)
+		x += _advance(font, idx) * zoom
 
 
 func width(s: String, font: String) -> float:
+	var zoom: float = BIG_FONTS.get(font, 1.0)
+	if zoom != 1.0:
+		font = "strong" if font == "headline" else "label"
 	var w := 0.0
 	for i in s.length():
 		w += _advance(font, clampi(s.unicode_at(i) - 32, 0, 94))
-	return w
+	return w * zoom
 
 
 func txt_c(center_x: float, y: float, s: String, font: String, col: Color) -> void:
@@ -610,7 +704,8 @@ func button(id: String, r: Rect2, label: String, main_one: bool = false, enabled
 	canvas.draw_rect(r.grow(-1), ORANGE if lit else (PANEL if enabled else BTN_OFF))
 	canvas.draw_rect(Rect2(r.position + Vector2(1, 1), Vector2(r.size.x - 2, 1)), BTN_LIT_TOP if lit else HILITE)
 	canvas.draw_rect(Rect2(r.position.x + 1, r.end.y - 2, r.size.x - 2, 1), BTN_LIT_BOT if lit else SHADE)
-	txt_c(r.get_center().x, r.position.y + (r.size.y - 13) / 2.0, label, "label", IVORY if lit else (INK if enabled else MUTED))
+	var large := touch and id == "touch_pause"
+	txt_c(r.get_center().x, r.get_center().y - (10 if large else 6.5), label, "strong" if large else "label", IVORY if lit else (INK if enabled else MUTED))
 
 
 # A small octagon-ish dot (no circles): a cross of two rects.

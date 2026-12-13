@@ -71,8 +71,12 @@ const CLEARED := 1
 const CURRENT := 2
 const NEXT := 3
 const LEFT := 193
-const RIGHT := 610
 var portraits := {}
+
+
+func _right(g) -> int:
+	return roundi(g.host.view.size.x) - 30
+
 
 func has_route(g) -> bool:
 	return g.phase not in ["title", "book", "decks"]
@@ -129,8 +133,8 @@ func inspecting(g, mouse: Vector2) -> bool:
 		return false
 	if g.host.menu != null and g.host.menu.active():
 		return false
-	var half := 0.5*(RIGHT-LEFT)/(float(g.HUNT_LEN-1) if g._hunt() else float(g.RUN_LEN))
-	return mouse.y>=3 and mouse.y<23 and mouse.x>=LEFT-half and mouse.x<RIGHT+half
+	var half := 0.5*(_right(g)-LEFT)/(float(g.HUNT_LEN-1) if g._hunt() else float(g.RUN_LEN))
+	return mouse.y>=3 and mouse.y<23 and mouse.x>=LEFT-half and mouse.x<_right(g)+half
 
 func route(g, mouse: Vector2) -> void:
 	if not has_route(g):
@@ -143,7 +147,7 @@ func route(g, mouse: Vector2) -> void:
 	# Scroll through free play, retaining the original crown in the history.
 	if g.house_broken and g.phase != "won":
 		start = maxi(1,g.round_no-length+3)
-	var step := float(RIGHT-LEFT)/(length-1)
+	var step := float(_right(g)-LEFT)/(length-1)
 	var can_hover := inspecting(g,mouse)
 	var hot := -1
 	var anchor := 0
@@ -207,9 +211,14 @@ func _hover_panel(g, n: int, x: int, finish: int) -> void:
 	var tw := 172 if id!="" else 145
 	var margin := 73 if portrait != null else 9
 	var row := 33 if name!="" else 18
-	var height := maxi(74 if portrait != null else 0,row+11*h.lines(tw,body,"label")+9)
+	var face_name := "read" if h.touch else "label"
+	var gap := 17 if h.touch else 11
+	if h.touch:
+		tw = 278
+		row += 6
+	var height := maxi(74 if portrait != null else 0,row+gap*h.lines(tw,body,face_name)+9)
 	var width := margin+tw+9
-	var left := clampi(x-roundi(width*0.5),8,632-width)
+	var left := clampi(x-roundi(width*0.5),8,roundi(h.view.size.x)-8-width)
 	var box := Rect2(left,27,width,height)
 	cv.draw_colored_polygon(h.cut_rect(box.grow(2),6),Color("#0f0b19"))
 	cv.draw_colored_polygon(h.cut_rect(box,5),tint)
@@ -226,7 +235,7 @@ func _hover_panel(g, n: int, x: int, finish: int) -> void:
 	h.txt(Vector2(tx,33),kicker,"micro",tint)
 	if name!="":
 		h.txt(Vector2(tx,44),name,"strong" if h.width(name,"strong")<=tw else "label",h.IVORY)
-	h.wrap(Vector2(tx,27+row),tw,body,"label",h.INK,11)
+	h.wrap(Vector2(tx,27+row),tw,body,face_name,h.INK,gap)
 
 func notice(h, p: Rect2, can_show: bool) -> void:
 	visible_last_frame = can_show

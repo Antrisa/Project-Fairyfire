@@ -77,7 +77,8 @@ static func _tile(g, at: Vector2, i: int, id: String, wins: int) -> void:
 		_shine(cv, pos + Vector2(29, 1), GOLD, fposmod(g.clock + i*0.4, 2.8))
 		_shine(cv, at + Vector2(13, 52), tint, fposmod(g.clock + i*0.4 + 1.3, 2.8))
 	var title: String = str(g.DECKS[id][0]).trim_suffix(" Deck") if active else "Locked"
-	h.txt_c(at.x+36, at.y+87, title, "label", GOLD if picked else (WHITE if active else COOL))
+	var large: bool = h.touch and h.width(title,"body") <= 66
+	h.txt_c(at.x+36, at.y+(84 if large else 87), title, "body" if large else "label", GOLD if picked else (WHITE if active else COOL))
 	var text := "Select"
 	if not active:
 		var left := i - wins
@@ -90,28 +91,45 @@ static func _tile(g, at: Vector2, i: int, id: String, wins: int) -> void:
 		text = "Won"
 	if picked:
 		cv.draw_colored_polygon(h.cut_rect(Rect2(at + Vector2(5, 107), Vector2(62, 18)), 3), Color("#55331e"))
-	h.txt_c(at.x+36, at.y+106, text, "label", GOLD if picked else (tint if active else WHITE))
+	large = h.touch and h.width(text, "body") <= 60
+	h.txt_c(at.x+36, at.y+(105 if large else 106), text, "body" if large else "label", GOLD if picked else (tint if active else WHITE))
 
 
-static func _panel(g, pos: Vector2, badge: int, title: String, rules: String, color: Color) -> void:
+# Extend only the flat middle of each decorative panel.
+static func _widen(cv: CanvasItem, tex: Texture2D, at: Vector2, extra: float) -> void:
+	if extra == 0:
+		cv.draw_texture(tex, at)
+		return
+	var size := tex.get_size()
+	var middle := size.x / 2
+	cv.draw_texture_rect_region(tex, Rect2(at, Vector2(middle, size.y)), Rect2(0, 0, middle, size.y))
+	cv.draw_texture_rect_region(tex, Rect2(at + Vector2(middle, 0), Vector2(extra, size.y)), Rect2(middle, 0, 1, size.y))
+	cv.draw_texture_rect_region(tex, Rect2(at + Vector2(middle + extra, 0), Vector2(middle, size.y)), Rect2(middle, 0, middle, size.y))
+
+
+static func _panel(g, pos: Vector2, badge: int, title: String, rules: String, color: Color, extra: float) -> void:
 	var h = g.host
 	var cv: CanvasItem = h.canvas
-	cv.draw_texture(Details, pos)
+	_widen(cv, Details, pos, extra)
 	cv.draw_texture_rect_region(Badges, Rect2(pos+Vector2(6, 3), Vector2(24, 24)), Rect2(badge*24, 0, 24, 24))
-	h.txt(pos + Vector2(35, 5), title, "strong" if h.width(title,"strong") <= (248 if badge == 0 else 135) else "label", color)
+	h.txt(pos + Vector2(35, 5), title, "strong" if h.width(title,"strong") <= extra + (248 if badge == 0 else 135) else "label", color)
 	var rows := rules.split("\n", false)
-	# (Z, 12 Dec: "text hard to read here") the hand-drawn label font, not the cramped body one
 	var face := "label"
+	var w := 276.0 + extra
+	# Prefer a larger face, but leave room for all of the unlocked oath rules.
+	if h.touch:
+		rows = PackedStringArray([rules.replace("\n", " ")])
+		face = "read" if h.lines(w, rows[0], "read") <= 3 else "body"
 	var n := 0
 	for row in rows:
-		n += h.lines(276, row, face)
+		n += h.lines(w, row, face)
 	var y := pos.y + (34.0 if n < 3 else 29.0)
 	for row in rows:
 		var note := row.begins_with("Includes Oath")
-		y = h.wrap(Vector2(pos.x+12, y), 276.0, row, "label" if note else face, COOL if note else WHITE, 15.0)
+		y = h.wrap(Vector2(pos.x+12, y), w, row, "label" if note else face, COOL if note else WHITE, 17.0 if h.touch else 15.0)
 
 
-static func _mode(g, at: Vector2, id: String) -> void:
+static func _mode(g, at: Vector2, id: String, extra: float) -> void:
 	var h = g.host
 	var cv: CanvasItem = h.canvas
 	var top: int = g._oath_open(id)
@@ -120,10 +138,10 @@ static func _mode(g, at: Vector2, id: String) -> void:
 	var desc: String = OATH_TEXT[k] if k < OATH_TEXT.size() else str(g.OATHS[k][1])
 	if k >= 2:
 		desc += "\nIncludes Oath 1." if k == 2 else "\nIncludes Oaths 1-%d." % (k-1)
-	var pos := at+Vector2(312, 188)
-	_panel(g,pos,1 if k == 0 else 2,title,desc,Color("#ffa480") if k else GOLD)
+	var pos := at+Vector2(312+extra, 188)
+	_panel(g,pos,1 if k == 0 else 2,title,desc,Color("#ffa480") if k else GOLD, extra)
 	if k > 0:
-		var l := pos + Vector2(178, 5)
+		var l := pos + Vector2(178+extra, 5)
 		Buttons.draw(h,g.clock,"oath_down",Rect2(l-Vector2(8,3),Vector2(40,26)) if h.touch else Rect2(l,Vector2(32,20)),"<",false,k>1)
 		Buttons.draw(h,g.clock,"oath_up",Rect2(l+Vector2(82,-3),Vector2(40,26)) if h.touch else Rect2(l+Vector2(82,0),Vector2(32,20)),">",false,k<top)
 		h.txt_c(l.x+57,l.y-2,"Oath %d" % k,"label",GOLD)
@@ -134,38 +152,39 @@ static func _mode(g, at: Vector2, id: String) -> void:
 		var lit: bool = h.hover == "hunt_toggle"
 		var state := 1 if k>0 else (2 if lit else 0)
 		Frames.cell(cv,"checkbox",Rect2(toggle.position+Vector2(3,6),Vector2(12,12)),state)
-		h.txt(toggle.position+Vector2(21,2),"The Hunt  [H]","body",GOLD if k>0 or lit else WHITE)
+		h.txt(toggle.position+Vector2(21,2),"The Hunt" if h.touch else "The Hunt  [H]","body",GOLD if k>0 or lit else WHITE)
 		h.hits.append(["hunt_toggle",toggle.grow(6) if h.touch else toggle,true])
 	else:
-		h.txt(at+Vector2(11,287),"Win a run to unlock the Hunt.","label",COOL)
+		h.txt(at+Vector2(11,287),"Win to unlock the Hunt." if h.touch else "Win a run to unlock the Hunt.","body" if h.touch else "label",COOL)
 
 
 static func draw(g, area: Rect2) -> void:
 	var h = g.host
 	var cv: CanvasItem = h.canvas
-	var at := (area.get_center()-Vector2(310,161.5)).round()
-	cv.draw_texture(Backdrop,at)
+	var extra := floorf((area.size.x - 620) / 2)
+	var at := (area.get_center()-Vector2(310+extra,161.5)).round()
+	_widen(cv, Backdrop, at, 2*extra)
 	var ids: Array = g.DECKS.keys()
 	var wins: int = g._wins()
 	var count := mini(ids.size(),wins+1)
-	h.txt_c(at.x+310,at.y+6,"CHOOSE YOUR DECK","strong",GOLD)
+	h.txt_c(at.x+310+extra,at.y+6,"CHOOSE YOUR DECK","strong",GOLD)
 	var sub := "Win a run to unlock the next deck." if count<ids.size() else "All %d decks unlocked" % count
-	h.txt_c(at.x+310,at.y+25,sub,"label",WHITE)
+	h.txt_c(at.x+310+extra,at.y+23 if h.touch else at.y+25,sub,"read" if h.touch else "label",WHITE)
 	var show: String = g.deck_sel
 	for i in ids.size():
 		var id := str(ids[i])
 		if h.hover == "deck/%d"%i and g._deck_open(id):
 			show = id
-		_tile(g,at+Vector2(8+i*76,48),i,id,wins)
+		_tile(g,at+Vector2(8+i*76+roundf(extra*2*i/(ids.size()-1)),48),i,id,wins)
 	var caption: String = str(g.DECKS[show][0])
 	if show != g.deck_sel:
 		caption += "  (preview)"
-	_panel(g,at+Vector2(8,188),0,caption,str(RULES.get(show,g.DECKS[show][1])),Color(TINTS[maxi(0,THEMES.find(show))]))
-	_mode(g,at,g.deck_sel)
-	var button_size := Vector2(118, 36 if h.touch else 20)
+	_panel(g,at+Vector2(8,188),0,caption,str(RULES.get(show,g.DECKS[show][1])),Color(TINTS[maxi(0,THEMES.find(show))]),extra)
+	_mode(g,at,g.deck_sel,extra)
+	var button_size := Vector2(118+minf(48,extra), 36 if h.touch else 20)
 	var button_y := 296 - button_size.y / 2
-	Buttons.draw(h,g.clock,"deck_go",Rect2(at+Vector2(251,button_y),button_size),"New Game",true)
-	Buttons.draw(h,g.clock,"book",Rect2(at+Vector2(493,button_y),button_size),"Grimoire  %d/%d" % [g._book_found(),g._book_total()])
+	Buttons.draw(h,g.clock,"deck_go",Rect2(at+Vector2(310+extra-button_size.x/2,button_y),button_size),"New Game",true)
+	Buttons.draw(h,g.clock,"book",Rect2(at+Vector2(611+extra*2-button_size.x,button_y),button_size),"Grimoire  %d/%d" % [g._book_found(),g._book_total()])
 	if g.hunt_story >= 0:
 		h.hits.clear()
 		g._draw_hunt_story(area)
