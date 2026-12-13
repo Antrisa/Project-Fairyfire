@@ -26,6 +26,7 @@ const RANKS := ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q",
 const COURTS := ["Spring", "Summer", "Autumn", "Winter"]
 const COURT_INK := ["#3f8a4a", "#c7742a", "#a4472f", "#3f6fa8"]
 const DeckPicker := preload("res://scripts/deck_picker.gd")
+const BossIntro := preload("res://scripts/boss_intro.gd")
 const TableButtons := preload("res://art/arcade/controls/table_buttons.gd")
 const FeltFX := preload("res://art/arcade/felt_fx/felt.gd")
 const HandPayout := preload("res://art/arcade/felt_fx/payout.gd")
@@ -734,7 +735,7 @@ var sheet_at := 0.0             # when it started (clock)
 var sheets := {}                # dealer id -> table.png sheet, or null
 var sheet_frame := 0            # which frame of its clip the sheet is on
 var unmask_tex: Texture2D = null
-var boss_title_art: Texture2D       # the finished plate for the current entrance
+var boss_intro := BossIntro.new()
 var boss_hide_at := INF              # fade early when the player starts dealing
 var stages := {}                # setting id -> {"bg", "amb", "table"} (Z's table and background pack, 11 Dec), or {}
 var twitch_t := 0.0
@@ -6143,8 +6144,7 @@ func _af_farewell(who: String) -> void:
 
 
 func _af_encounter(k: int, after: float = 0.0) -> void:
-	# Load the one plate before the reveal. Drawing never has to load a sprite sheet.
-	boss_title_art = _texture("res://art/arcade/ui/boss_titles/title_%s.png" % AF_CAST[k])
+	boss_intro.prepare(str(AF_CAST[k]), _name(), boss == "final")
 	boss_hide_at = INF
 	af_k = k
 	af_kind = "encounter"
@@ -6284,63 +6284,21 @@ func _draw_af_farewell(felt: Rect2) -> void:
 		host.txt_c(c.x, box.position.y + 12, tag, "label", Color(host.IVORY, cover))
 
 
-# Reveal the original pixels on a continuous clock. Two soft, moving edges meet
-# in the centre and travel outwards. The text never resizes or changes layers.
-func _boss_plate(c: Vector2, progress: float, alpha: float, tint: Color) -> void:
-	if progress <= 0.0 or alpha <= 0.0:
-		return
-	var cv: CanvasItem = host.canvas
-	var size := boss_title_art.get_size()
-	var at := (c - Vector2(size.x * 0.5, 1)).round()
-	var ink := Color(1, 1, 1, alpha)
-	if progress >= 1.0:
-		cv.draw_texture(boss_title_art, at, ink)
-		return
-	var half_w := int(size.x) / 2
-	var feather := 10
-	var reach := (half_w + feather) * smoothstep(0.0, 1.0, progress)
-	var solid := maxi(0, floori(reach) - feather)
-	if solid > 0:
-		var src := Rect2(half_w - solid, 0, 2 * solid, size.y)
-		cv.draw_texture_rect_region(boss_title_art, Rect2(at + src.position, src.size), src, ink)
-	# Partial coverage keeps the leading edge moving between whole pixels at any frame rate.
-	for i in range(solid, mini(half_w, ceili(reach))):
-		ink.a = alpha * smoothstep(0.0, float(feather), reach - i)
-		for x in [half_w - 1 - i, half_w + i]:
-			var src := Rect2(x, 0, 1, size.y)
-			cv.draw_texture_rect_region(boss_title_art, Rect2(at + src.position, src.size), src, ink)
-	var light := alpha * sin(PI * progress)
-	for side in [-1, 1]:
-		var edge := at + Vector2(half_w + side * maxf(0, reach - feather * 0.5), size.y * 0.5)
-		_af_spark(edge, 3.0, tint, light)
-		_af_spark(edge + Vector2(0, -17), 1.5, tint, light * 0.8)
-		_af_spark(edge + Vector2(0, 17), 1.5, tint, light * 0.8)
-
-
-# Aurelith and each Hunt boss share the same three-second entrance.
-func _draw_af_encounter(felt: Rect2) -> void:
+# Aurelith and the Hunt bosses share the same three-second entrance.
+func _intro_alpha() -> float:
 	var t := clock - af_at
 	if af_kind != "encounter" or t < 0.0 or t >= 3.0 or clock >= boss_hide_at + 0.18:
-		return
-	var col := Color(str(AF_TONES[af_k]))
-	var u := clampf((t - 0.05) / 0.72, 0.0, 1.0)
+		return 0.0
 	var out := 1.0 - smoothstep(2.4, 3.0, t)
 	if clock >= boss_hide_at:
 		out *= 1.0 - smoothstep(0.0, 0.18, clock - boss_hide_at)
-	var c := Vector2(felt.get_center().x, felt.position.y + 170)
-	var x := roundf(170.0 * u)
-	if boss_title_art != null:
-		_boss_plate(c, u, out, col)
-	elif x > 5 and out > 0.02:
-		_af_frame(Rect2(c.x - x, c.y, x * 2, 70), Color(col, out))
-		if x >= 160:
-			var small := "AURELITH" if af_k in [10, 11] else ("FINAL BOSS" if boss == "final" else "MINI BOSS")
-			var big := "THE GILDED QUEEN" if af_k == 10 else ("THE SHADOW QUEEN" if af_k == 11 else _name().to_upper())
-			host.txt_c(c.x, c.y + 14, small, "micro", Color(col, out))
-			host.txt_c(c.x, c.y + 30, big, "strong", Color(host.IVORY, out))
-	for i in 18:
-		var a := fmod(t * 0.54 + i * 0.318, 1.0)
-		_af_spark(Vector2(felt.position.x + 50 + (i * 53) % 360, felt.position.y + 150 - 127 * a), 1.6 * sin(a * PI), col, sin(a * PI) * u * out)
+	return out
+
+
+func _draw_af_encounter(felt: Rect2) -> void:
+	var alpha := _intro_alpha()
+	if alpha > 0.0:
+		boss_intro.draw(host.canvas, Vector2(felt.get_center().x, felt.position.y + 209), clock - af_at, alpha)
 
 
 # Now and then, behind the dealer: fireflies, drifting leaves, a flock far off, a shooting star (one every 23 s or so).
@@ -8699,6 +8657,8 @@ func _draw_shoe(felt: Rect2) -> void:
 			_draw_back(Rect2(c + lift - Vector2(15, 29), Vector2(30, 42)), Color("#ffe0a0"))
 		return
 	var s := _shoe_at()
+	# Leave the count clear of the tall crests. The hit box follows the shoe.
+	s.y -= roundf(15.0 * smoothstep(0.0, 0.42, clock - af_at) * _intro_alpha())
 	# twelve levels, full to nearly empty, by how much of your deck is left in it
 	var lvl := clampi(roundi(11.0 * (1.0 - float(pile.size()) / maxi(1, deck.size()))), 0, 11)
 	cv.draw_texture_rect_region(SHOE_LEVELS, Rect2(s - Vector2(34, 22), Vector2(68, 44)), Rect2(0, lvl * 44, 68, 44))
