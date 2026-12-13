@@ -52,7 +52,7 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 	if id=="book": s=s.replace("  "," ")
 	var left:=20 if wager else 8
 	var avail:=w-left-8
-	if h>=28 and id in ["hit","stand","double","split"]:
+	if h>=28 and (id in ["hit","stand","double","split"] or id.begins_with("bet/")):
 		left = 5
 		avail = w - 10
 	var gap:=s.rfind("  ")
@@ -74,7 +74,7 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 	if total>avail and has_price:
 		spacer=3
 		total-=4
-	if total>avail and font=="label" and id.begins_with("bet/"):
+	if total>avail and font=="label" and id.begins_with("bet/") and price.length()>4:
 		word=word.left(1)
 		total=host.width(word,"label")+spacer+host.width(price,"label")
 	var symbol:int=SYMBOLS.get(id,-1)

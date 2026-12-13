@@ -132,6 +132,80 @@ func _large_cards() -> void:
 	game.held = [{"id": "gilt", "dark": false}]
 
 
+func _hunt_and_packs(window: Vector2, safe: Rect2) -> void:
+	host._fit_window(window, safe)
+	game.oath = 1
+	game._fresh_run()
+	game.clock = 65.0
+	game.enter_at = -10
+	game.said_t = 0.0
+	game.gold = 100
+	game.seats = 5
+	game.patrons = ["bee", "cat", "mouse", "magpie", "harper"]
+	game.spells = ["flip", "peek", "echo", "trim", "ward"]
+	game.max_spells = 5
+	await _frame()
+	_check(_rect("bet/2").end.x < _rect("seat/0").position.x and not _rect("bet/3").has_area(), "Three Hunt buttons clear the first patron")
+	await _tap("bet/2")
+	_check(game.phase == "deal" and game.pursuit_unit == 1 and game.stake == 3, "Tap Pursuit at table one")
+	game._to_bet()
+	game.phase = "shop"
+	game.shop_items = [{"kind": "pack", "id": "mega_patron", "price": 10, "sold": false}]
+	game._reserve_next()
+	await _frame()
+	await _tap("buy/0")
+	await _tap("touch_confirm")
+	_check(game.phase == "pack" and game.gold == 90 and game.pack_left == 2, "Open a pack with full seats")
+	game.pack_choices = ["patron/hare", "patron/gancanagh", "patron/ghillie", "patron/firefly", "patron/wisp"]
+	game.pack_at = game.clock - 3.0
+	await _frame()
+	await _tap("seat/1")
+	_check(game.sell_what == "seat/1" and game.patrons.size() == 5, "Patron tap only selects")
+	_check(_rect("sell").size.y >= 36 and not _rect("sell").intersects(_rect("skip")) and not _rect("sell").intersects(_rect("pack/0")), "Sell is clear of Skip and all picks")
+	var miss := _rect("sell").end - Vector2(-1, 8)
+	_finger(miss, true)
+	_finger(miss, false)
+	_check(game.patrons.size() == 5 and game.pack_left == 2, "A near miss cannot sell or skip")
+	await _tap("sell")
+	_check(game.gold == 93 and game.pack_left == 2 and game.pack_choices.size() == 5 and not game.patrons.has("cat"), "Sale leaves every option available")
+	await _tap("pack/0")
+	_check(game.patrons.has("hare") and game.pack_left == 1, "Use the open seat")
+	await _tap("seat/0")
+	await _tap("sell")
+	await _tap("pack/0")
+	_check(game.patrons.has("gancanagh") and game.phase == "shop", "Keep both mega picks")
+	game._open_pack("spell")
+	game.pack_at = game.clock - 3.0
+	game.pack_choices = ["spell/hex", "spell/redraw", "spell/tithe"]
+	await _frame()
+	await _tap("cast/flip")
+	_check(game.sell_what == "spell/flip" and host.touch_armed == "" and not _rect("touch_confirm").has_area(), "Select a spell for sale without casting")
+	await _tap("sell")
+	await _tap("pack/1")
+	_check(game.phase == "shop" and game.spells.has("redraw") and not game.spells.has("flip") and game.gold == 98, "Sell and replace a spell from a full row")
+	game._open_pack("patron")
+	game.pack_at = game.clock - 3.0
+	game.pack_choices = ["patron/hare", "patron/toad", "patron/firefly"]
+	await _frame()
+	var seat := _rect("seat/0").get_center()
+	_finger(seat, true)
+	host._touch_hold(0.5)
+	_finger(seat, false)
+	_check(game.sell_what == "" and game.patrons.size() == game.seats, "Holding only reads a patron")
+	for id in ["seat/0", "cast/peek"]:
+		_finger(_rect(id).get_center(), true)
+		var motion := InputEventMouseMotion.new()
+		motion.device = InputEvent.DEVICE_ID_EMULATION
+		motion.position = host.transform * game.trash_at.get_center()
+		host.handle_input(motion)
+		_finger(game.trash_at.get_center(), false)
+		await _frame()
+	_check(game.patrons.size() == 4 and game.spells.size() == 4 and game.gold == 98, "Discarding a patron or spell does not sell it")
+	_check(game.pack_left == 1 and game.pack_choices.size() == 3, "Discard keeps the pack open")
+	await _tap("pack/2")
+	_check(game.patrons.has("firefly") and game.phase == "shop", "Pick after a discard")
+
+
 func _run() -> void:
 	if not InputMap.has_action("cancel"):
 		InputMap.add_action("cancel")
@@ -247,6 +321,8 @@ func _run() -> void:
 	_check(game.gold == 100 and host.touch_armed == "buy/0", "Market selection")
 	await _tap("touch_confirm")
 	_check(game.gold == 100 - price, "Market purchase")
+	for pair in [[Vector2(2340, 1080), Rect2(84, 0, 2256, 1080)], [Vector2(1280, 720), Rect2()], [Vector2(2400, 1080), Rect2(0, 0, 2304, 1032)]]:
+		await _hunt_and_packs(pair[0], pair[1])
 	host.game = null
 	host.menu = null
 	game = null

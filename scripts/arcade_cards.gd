@@ -11,7 +11,7 @@ extends RefCounted
 #     empty her stack before the fifth game and you get gold for every game skipped and a free pack of your choice,
 #     and the next dealer sits down at once.
 #   - "only way to lose is run out of money".
-#   - You choose your bet each game (low, middle, high), and can still double.
+#   - Choose Low, Bet and High in Classic, or Low, High and Pursuit in the Hunt. Doubling still works.
 #   - Spells: "you can only use the spells once per round ... like a red stamp in balatro, or we can do glass use as
 #     many times as you want but 1-4 it will break the spell. i think max 5 spells, but you can sell or trash them".
 #     Each spell is cast once a round. A red seal makes it twice; a glass seal any number of times, with a 1 in 4
@@ -614,6 +614,7 @@ var mine: Array = []
 var theirs: Array = []
 var hidden := true
 var stake := 0
+var pursuit_unit := 0            # locked at the deal, including both hands of a split
 var doubled := false
 # Split (Zachary, 9 Dec, holding 7 and 7: "no split option?"): a pair becomes two hands, each for the bet. You play
 # the first, end your turn, play the second, end your turn; then the dealer plays once against both.
@@ -700,7 +701,7 @@ var rerolls := 0                # rerolls bought in this market
 # Beating every dealer once wins the run (Zachary, 9 Dec: "a win screen when you deafeat all dealers then goes into
 # free play until you lose"). Free play carries straight on: the dealers come round again, at higher stakes.
 var house_broken := false
-var sell_what := ""             # "seat/<n>" or "spell/<id>": picked to sell, in the market
+var sell_what := ""             # seat/<n> or spell/<id>, selected in the market or an open pack
 var sweep_gold := 0
 var pack_kind := ""
 var pack_choices: Array = []
@@ -743,7 +744,8 @@ var sheet_at := 0.0             # when it started (clock)
 var sheets := {}                # dealer id -> table.png sheet, or null
 var sheet_frame := 0            # which frame of its clip the sheet is on
 var unmask_tex: Texture2D = null
-var boss_title_art := {}           # the bosses' title cards (art/arcade/ui/boss_titles), or null until they land
+var boss_title_art: Texture2D       # the finished plate for the current entrance
+var boss_hide_at := INF              # fade early when the player starts dealing
 var stages := {}                # setting id -> {"bg", "amb", "table"} (Z's table and background pack, 11 Dec), or {}
 var twitch_t := 0.0
 var mood_t := 0.0
@@ -840,7 +842,8 @@ func _init(h) -> void:
 			crown_losses = clampi(int(saved.get("crown_losses", CROWN_LIMIT if old_fight else 0)), 0, CROWN_LIMIT)
 			first_guard = _final_table() and bool(saved.get("first_guard", not old_fight))
 			stack_shown = dealer_stack
-			queen_full = maxi(queen_full, dealer_stack)
+			if not _hunt_table() or boss != "":
+				queen_full = maxi(queen_full, dealer_stack)
 			opening_seen = true
 			# A legacy hand can still contain the previous market's dealer.
 			if not saved.get("route_reserved",false) or not DEALERS.has(next_dealer):
@@ -848,6 +851,7 @@ func _init(h) -> void:
 			_to_bet()                    # back at the start of the hand
 			if phase == "bet":
 				message = "Welcome back. The hand starts over."
+				_teach_pursuit()
 		return
 	preview_boot = true
 	_fresh_run()
@@ -1560,7 +1564,16 @@ func _hunt_game() -> bool:
 	return _trick("huntress") and game_no % 3 == 0
 
 
-# The three bets on offer this round: low, middle, high.
+# High and Pursuit risk the same amount. Only the third button trades profit for purse damage.
+func _bet_names() -> Array:
+	return ["Low", "High", "Pursuit"] if _hunt_table() else ["Low", "Bet", "High"]
+
+
+func _pursuit_hint() -> String:
+	var low := int(_bets()[0])
+	return "Pursuit   Win +%d, her purse -%d. Lose %d, she keeps it all." % [2 * low, 5 * low, 3 * low]
+
+
 func _bets() -> Array:
 	var u: int = round_no * (2 if _trick("piper") else 1)
 	if dealer == "queen" or boss == "final":
@@ -1575,6 +1588,8 @@ func _bets() -> Array:
 		# to scale ... so you are forced to play big")
 		u = ceili(u * pow(1.6, fp_depth))
 		return [u, u * 2, u * 4]
+	if _hunt_table():
+		return [u, u * 3, u * 3]
 	return [u, u * 2, u * 3]
 
 
@@ -1585,6 +1600,7 @@ var over_why := ""              # how the run ended, when it wasn't simply runni
 
 
 func _to_bet() -> void:
+	pursuit_unit = 0
 	mine.clear()
 	theirs.clear()
 	queue.clear()
@@ -1630,16 +1646,22 @@ func _bet(i: int) -> void:
 		return
 	var fee := _selected_wager_fee()
 	var available := gold - fee
-	var b := int(_bets()[i])
+	var bets := _bets()
+	var b := int(bets[i])
 	if available <= 0 or (i > 0 and available < b):
 		return
+	pursuit_unit = int(bets[0]) if i == 2 and _hunt_table() else 0
 	wager_paid = fee
 	wager_won_hand = 0
 	gold -= fee
 	actions = 3 - (1 if fee > 0 and _trick("winter_king") else 0)
 	stake = mini(b, available)
-	_coins(_mountain_at() + Vector2(0, -10), _hand_at() + Vector2(-64, 2), 2 + 2 * i, stake)   # chips pushed out to the bet
-	for k in 2 + 2 * i:                  # chips set down: a few for the low bet, a stack for the high one
+	if af_kind == "encounter":
+		boss_hide_at = clock
+	# Matched stakes use the same stack of chips and consume the same cosmetic RNG.
+	var chips := 6 if _hunt_table() and i > 0 else 2 + 2 * i
+	_coins(_mountain_at() + Vector2(0, -10), _hand_at() + Vector2(-64, 2), chips, stake)
+	for k in chips:
 		sounds_due.append([0.05 * k, "gt_chip", 0.9 + 0.05 * k + rng.randf_range(-0.03, 0.03), -5.0 - (0.0 if k == 0 else 3.0)])
 	_deal()
 
@@ -2258,6 +2280,7 @@ const LESSONS := {
 }
 # The same lessons on the Hunt (Z, 12 Dec: the Queen is dead there, and your name's already won).
 const LESSONS_HUNT := {
+	"pursuit": "Pursuit, love? Risk %d gold. You win %d and I lose %d. If I win, I keep all %d, even with a full purse!",
 	"lost": "Unlucky. On the Hunt, what you lose goes into my purse. Every dealer's the same.",
 	"purse": "On the Hunt there's no game limit. Empty my purse to move on, and every loss refills it.",
 	"out": "Cleaned out! Seven more tables, three of them bosses. Beat the last and the realm lets you go.",
@@ -2274,9 +2297,17 @@ func _teach(id: String) -> bool:
 		return false
 	host.best["cards_tip_" + id] = 1
 	said = str(LESSONS_HUNT[id] if _hunt() and LESSONS_HUNT.has(id) else LESSONS[id])
-	said_t = 7.0
-	_voice(said, 0.9 if id == "sit" else 0.0)
+	if id == "pursuit":
+		var low := int(_bets()[0])
+		said = said % [3 * low, 2 * low, 5 * low, 3 * low]
+	said_t = 9.0 if id == "pursuit" else 7.0
+	_voice(said, 0.9 if id in ["sit", "pursuit"] else 0.0)
 	return true
+
+
+# A separate lesson for returning players who already met Sorrel in Classic.
+func _teach_pursuit() -> bool:
+	return not preview_boot and _hunt_table() and round_no == 1 and game_no == 1 and _teach("pursuit")
 
 
 # Lessons that wait for a quiet moment at the table (checked every frame).
@@ -2294,7 +2325,7 @@ func _tutor() -> void:
 
 # The dealer says one of their lines for this moment (a bubble by their head, for a few seconds).
 func _talk(what: String) -> void:
-	if what == "sit" and _teach("sit"):
+	if what == "sit" and (_teach_pursuit() or _teach("sit")):
 		return
 	if what == "out" and _teach("out"):
 		return
@@ -2947,6 +2978,12 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			bonus += 3
 			tithed = false               # (once: a split pays two hands)
 			_tally_add({"wait": 0.38, "do": "add", "at": _hand_at() + Vector2(0, -40), "text": "TITHE +3", "sum": base + bonus})
+		# Pursuit trades one low bet of profit for two extra low bets of damage per win.
+		# Apply after multipliers so the trade is fixed and the tally and pot use the real payout.
+		var damage := base + 2 * pursuit_unit
+		if pursuit_unit > 0:
+			base -= pursuit_unit
+			_tally_add({"wait": 0.38, "do": "add", "text": "PURSUIT -%d" % pursuit_unit, "sum": base + bonus})
 		gold += base + bonus
 		if has("leprechaun"):
 			var dep: int = maxi(1, ceili((base + bonus) * 0.1))    # (no Echo: Zachary, 11 Dec)
@@ -2956,7 +2993,7 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 		var ratio := float(base + bonus) / low
 		var tier: int = 1 if ratio < 2.0 else (2 if ratio < 4.0 else (3 if ratio < 8.0 else 4))
 		_tally_add({"wait": 0.55, "do": "pay", "amount": base + bonus, "tier": tier, "natural": natural})
-		_take_from_dealer(base, why == MINUS_21)
+		_take_from_dealer(damage, why == MINUS_21)
 		message = "%s  +%d gold" % [why, base + bonus]
 	elif how == "lose":
 		moon_run = 0
@@ -3012,7 +3049,10 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 				grew = dealer_stack > queen_full
 				queen_full = maxi(queen_full, dealer_stack)
 			elif _hunt_table():
-				dealer_stack = mini(queen_full, dealer_stack + cost)     # back into her purse (every Hunt dealer: Z, 12 Dec)
+				# Low and High may refill the opening purse, never erase or refill a Pursuit surplus.
+				var room := maxi(0, queen_full - dealer_stack)
+				dealer_stack += cost if pursuit_unit > 0 else mini(cost, room)
+				grew = pursuit_unit > 0 and cost > room
 			_tally_add({"wait": 0.6, "do": "drain", "amount": cost})
 			message = "%s  -%d gold%s" % [why, cost, "  Her purse grows." if grew else ""]
 	else:
@@ -5516,6 +5556,7 @@ func _buy(i: int) -> void:
 
 
 func _open_pack(id: String) -> void:
+	sell_what = ""
 	pack_kind = id
 	_unlock_count("packs", 10, "patron/hedgehog")
 	var mega: bool = id.begins_with("mega_")
@@ -5547,12 +5588,25 @@ func _open_pack(id: String) -> void:
 			sounds_due.append([PACK_BURST + 0.3 + 0.13 * k, "gt_sparkle", 1.15, -4.0])
 
 
+func _pack_prompt() -> String:
+	var keep := "KEEP %d" % pack_left
+	if sell_what != "":
+		return keep + "   /   SELL BELOW OR SELECT AGAIN TO CANCEL"
+	var action: String = host.click_word().to_upper()
+	if pack_kind.ends_with("patron") and _seats_used() >= seats:
+		return keep + "   /   FULL   " + action + " A SEATED PATRON TO SELL"
+	if pack_kind.ends_with("spell") and _spells_used() >= max_spells:
+		return keep + "   /   FULL   " + action + " A SPELL ON THE RIGHT TO SELL"
+	return keep + "   /   " + action + " A PATRON OR SPELL TO SELL"
+
+
 func _pack_pick(i: int) -> void:
 	if phase != "pack" or i < 0 or i >= pack_choices.size():
 		return
 	var o: String = pack_choices[i]
 	if o.begins_with("patron/") and (_seats_used() >= seats or patrons.has(o.substr(7))):
 		return
+	sell_what = ""
 	pack_choices.remove_at(i)
 	pack_left -= 1
 	if o.begins_with("patron/"):
@@ -5576,21 +5630,44 @@ func _reroll() -> void:
 	host.sfx("gt_reroll", 1.0 + 0.04 * mini(rerolls, 6), -3.0)
 
 
+# One selection and price for both the market and the pack footer. A sale never consumes a pick.
+func _sale_label() -> String:
+	if sell_what.begins_with("seat/"):
+		var k := sell_what.substr(5).to_int()
+		if k >= 0 and k < patrons.size():
+			var id := str(patrons[k])
+			return "Sell %s  +%d" % [PATRONS[id][0], _sell_price(id)]
+	elif sell_what.begins_with("spell/") and spells.has(sell_what.substr(6)):
+		return "Sell %s  +%d" % [SPELLS[sell_what.substr(6)][0], SELL_SPELL]
+	return ""
+
+
+# A sold rental must not expire a new copy bought later.
+func _end_rental(kind: String, id: String) -> void:
+	for i in rented.size():
+		if rented[i][0] == kind and rented[i][1] == id:
+			rented.remove_at(i)
+			return
+
+
 func _sell() -> void:
-	if phase != "shop":
+	if phase not in ["shop", "pack"] or _sale_label() == "":
 		return
 	if sell_what.begins_with("seat/"):
 		var k := sell_what.substr(5).to_int()
-		if k < patrons.size():
-			_undark("patron/" + str(patrons[k]))
-			var gone := str(patrons[k])
-			_remove_patron_at(k)
-			gold += _sell_price(gone)
-			if gone == "leprechaun":
-				lep_pot = 0                  # (one pot: a second Leprechaun starts a new one)
-			if gone == "pool":
-				_pool_reflects()
-	elif sell_what.begins_with("spell/") and spells.has(sell_what.substr(6)):
+		var gone := str(patrons[k])
+		gold += _sell_price(gone)
+		_end_rental("patron", gone)
+		_undark("patron/" + gone)
+		_remove_patron_at(k)
+		if not patrons.has(gone):
+			prism.erase(gone)
+		if gone == "leprechaun":
+			lep_pot = 0
+		if gone == "pool":
+			_pool_reflects()
+	else:
+		_end_rental("spell", sell_what.substr(6))
 		_forget(sell_what.substr(6))
 		gold += SELL_SPELL
 	sell_what = ""
@@ -6110,7 +6187,7 @@ const CARD_SIZE := Vector2(30, 42)
 
 # On phones the space between the two hands is also the result row.
 # Leave the left end for the payout badge, and the right end for Peek.
-func _table_message(felt: Rect2, say: String) -> void:
+func _table_message(felt: Rect2, say: String, alpha: float) -> void:
 	var cv: CanvasItem = host.canvas
 	var mid := felt.get_center().x
 	var left := felt.position.x
@@ -6137,13 +6214,13 @@ func _table_message(felt: Rect2, say: String) -> void:
 	if host.touch:
 		w = minf(w, right - left)
 		mid = clampf(mid, left + w * 0.5, right - w * 0.5)
-	cv.draw_rect(Rect2(mid - w * 0.5, y, w, height), Color(0.04, 0.03, 0.09, 0.8))
+	cv.draw_rect(Rect2(mid - w * 0.5, y, w, height), Color(0.04, 0.03, 0.09, 0.8 * alpha))
 	if host.touch and text_w > w - 8:
 		cv.draw_set_transform(Vector2(mid, y + offset), 0, Vector2((w - 8) / text_w, 1))
-		host.txt_c(0, 0, say, face, host.IVORY)
+		host.txt_c(0, 0, say, face, Color(host.IVORY, alpha))
 		cv.draw_set_transform(Vector2.ZERO)
 	else:
-		host.txt_c(mid, y + offset, say, face, host.IVORY)
+		host.txt_c(mid, y + offset, say, face, Color(host.IVORY, alpha))
 
 
 func _play_size(house_row: bool = false) -> Vector2:
@@ -6367,6 +6444,9 @@ func _af_farewell(who: String) -> void:
 
 
 func _af_encounter(k: int, after: float = 0.0) -> void:
+	# Load the one plate before the reveal. Drawing never has to load a sprite sheet.
+	boss_title_art = _texture("res://art/arcade/ui/boss_titles/title_%s.png" % AF_CAST[k])
+	boss_hide_at = INF
 	af_k = k
 	af_kind = "encounter"
 	af_at = clock + after
@@ -6505,43 +6585,53 @@ func _draw_af_farewell(felt: Rect2) -> void:
 		host.txt_c(c.x, box.position.y + 12, tag, "label", Color(host.IVORY, cover))
 
 
-# Aurelith takes her seat (k 10), or the Shadow Queen steps out of her (k 11): her name, framed, over the table.
+# Reveal the original pixels on a continuous clock. Two soft, moving edges meet
+# in the centre and travel outwards. The text never resizes or changes layers.
+func _boss_plate(c: Vector2, progress: float, alpha: float, tint: Color) -> void:
+	if progress <= 0.0 or alpha <= 0.0:
+		return
+	var cv: CanvasItem = host.canvas
+	var size := boss_title_art.get_size()
+	var at := (c - Vector2(size.x * 0.5, 1)).round()
+	var ink := Color(1, 1, 1, alpha)
+	if progress >= 1.0:
+		cv.draw_texture(boss_title_art, at, ink)
+		return
+	var half_w := int(size.x) / 2
+	var feather := 10
+	var reach := (half_w + feather) * smoothstep(0.0, 1.0, progress)
+	var solid := maxi(0, floori(reach) - feather)
+	if solid > 0:
+		var src := Rect2(half_w - solid, 0, 2 * solid, size.y)
+		cv.draw_texture_rect_region(boss_title_art, Rect2(at + src.position, src.size), src, ink)
+	# Partial coverage keeps the leading edge moving between whole pixels at any frame rate.
+	for i in range(solid, mini(half_w, ceili(reach))):
+		ink.a = alpha * smoothstep(0.0, float(feather), reach - i)
+		for x in [half_w - 1 - i, half_w + i]:
+			var src := Rect2(x, 0, 1, size.y)
+			cv.draw_texture_rect_region(boss_title_art, Rect2(at + src.position, src.size), src, ink)
+	var light := alpha * sin(PI * progress)
+	for side in [-1, 1]:
+		var edge := at + Vector2(half_w + side * maxf(0, reach - feather * 0.5), size.y * 0.5)
+		_af_spark(edge, 3.0, tint, light)
+		_af_spark(edge + Vector2(0, -17), 1.5, tint, light * 0.8)
+		_af_spark(edge + Vector2(0, 17), 1.5, tint, light * 0.8)
+
+
+# Aurelith and each Hunt boss share the same three-second entrance.
 func _draw_af_encounter(felt: Rect2) -> void:
 	var t := clock - af_at
-	if af_kind != "encounter" or t >= 3.0:
+	if af_kind != "encounter" or t < 0.0 or t >= 3.0 or clock >= boss_hide_at + 0.18:
 		return
 	var col := Color(str(AF_TONES[af_k]))
 	var u := clampf((t - 0.05) / 0.72, 0.0, 1.0)
-	var out := 1.0 - clampf((t - 2.4) / 0.6, 0.0, 1.0)
-	out = out * out * (3.0 - 2.0 * out)                  # (eased, so it doesn't drop off at the end)
+	var out := 1.0 - smoothstep(2.4, 3.0, t)
+	if clock >= boss_hide_at:
+		out *= 1.0 - smoothstep(0.0, 0.18, clock - boss_hide_at)
 	var c := Vector2(felt.get_center().x, felt.position.y + 170)
 	var x := roundf(170.0 * u)
-	var id := "queen" if af_k == 10 else ("shadow_queen" if af_k == 11 else _skin(dealer))
-	if not boss_title_art.has(id):
-		boss_title_art[id] = _texture("res://art/arcade/ui/boss_titles/title_%s.png" % id)   # Z's title cards, when they land
-	var art: Texture2D = boss_title_art[id]
-	if not boss_title_art.has(id + "_in"):
-		boss_title_art[id + "_in"] = _texture("res://art/arcade/ui/boss_titles/title_%s_in.png" % id)   # 8 frames sweeping in
-	var strip: Texture2D = boss_title_art[id + "_in"]
-	# 12 fps, then it holds on the finished card. Each frame dissolves into the next and the first fades up, so the
-	# sweep reads smooth rather than stepping (Z, 12 Dec: "a little choppy not smooth").
-	var ft := maxf(0.0, t - 0.05) * 12.0
-	var tf := int(ft)
-	if art != null and strip != null and tf < 8 and out > 0.02:
-		var r := Rect2(c.x - 160, c.y - 1, 320, 72)
-		var blend := ft - tf
-		var a0 := out * (clampf(ft / 0.6, 0.0, 1.0) if tf == 0 else 1.0)
-		host.canvas.draw_texture_rect_region(strip, r, Rect2(tf * 320, 0, 320, 72), Color(1, 1, 1, a0))
-		var nxt := Rect2((tf + 1) * 320, 0, 320, 72) if tf < 7 else Rect2()
-		if tf < 7 and blend > 0.0:
-			host.canvas.draw_texture_rect_region(strip, r, nxt, Color(1, 1, 1, out * blend * blend * (3.0 - 2.0 * blend)))
-		elif tf == 7 and blend > 0.0:
-			host.canvas.draw_texture_rect(art, Rect2(r.position, art.get_size()), false, Color(1, 1, 1, out * blend))
-	elif art != null and out > 0.02:
-		var w := roundf(art.get_width() * (u if strip == null else 1.0) / 2.0)    # wiped in from the middle (no strip)
-		if w > 1:
-			var r := Rect2(c.x - w, c.y - 1, w * 2, art.get_height())
-			host.canvas.draw_texture_rect_region(art, r, Rect2(art.get_width() / 2.0 - w, 0, w * 2, art.get_height()), Color(1, 1, 1, out))
+	if boss_title_art != null:
+		_boss_plate(c, u, out, col)
 	elif x > 5 and out > 0.02:
 		_af_frame(Rect2(c.x - x, c.y, x * 2, 70), Color(col, out))
 		if x >= 160:
@@ -6995,7 +7085,7 @@ func press(id: String) -> void:
 			wager_on = "" if wager_on == id.substr(6) else id.substr(6)
 			host.sfx("gt_op_gem_on" if wager_on != "" else "gt_op_gem_off", 1.0, -4.0)
 	elif id.begins_with("cast/"):
-		if phase == "shop":
+		if phase in ["shop", "pack"]:
 			sell_what = "" if sell_what == "spell/" + id.substr(5) else "spell/" + id.substr(5)
 		elif phase == "pickdark":
 			_darken("spell/" + id.substr(5))
@@ -7017,13 +7107,14 @@ func press(id: String) -> void:
 		# (a won game's reward can be passed up too: Zachary, 9 Dec, "there is not a skip button")
 		if phase in ["reward", "pack", "swap", "pickspell", "pick", "pickdark"]:
 			if phase == "pack":
+				sell_what = ""
 				pack_left = 0
 			_resume()
 	elif id == "reroll": _reroll()
 	elif id == "sell": _sell()
 	elif id == "leave_shop": _leave_shop()
 	elif id.begins_with("seat/"):
-		if phase == "shop":
+		if phase in ["shop", "pack"]:
 			sell_what = "" if sell_what == id else id
 		elif phase == "pickdark" and id.substr(5).to_int() < patrons.size():
 			_darken("patron/" + str(patrons[id.substr(5).to_int()]))
@@ -7064,6 +7155,7 @@ func drop(id: String, at: Vector2) -> void:
 	if id.begins_with("seat/"):
 		var k := id.substr(5).to_int()
 		what = str(PATRONS[patrons[k]][0])
+		_end_rental("patron", str(patrons[k]))
 		_undark("patron/" + str(patrons[k]))
 		var gone := str(patrons[k])
 		_remove_patron_at(k)
@@ -7079,6 +7171,7 @@ func drop(id: String, at: Vector2) -> void:
 	else:
 		var sid := id.substr(5)
 		what = str(SPELLS[sid][0])
+		_end_rental("spell", sid)
 		_forget(sid)
 	sell_what = ""
 	message = "You threw away %s." % what
@@ -7475,7 +7568,9 @@ func draw(area: Rect2) -> void:
 	if phase == "bet":
 		say = "Place your bet. Bankrupt her to win back your name." if dealer == "queen" else "Place your bet. Empty her stack before game %d for a big prize." % GAMES
 		if _hunt_table():
-			say = "Place your bet. Bankrupt %s to move on." % ("the boss" if boss != "" else "her")
+			say = _pursuit_hint()
+			if round_no == 1 and game_no == 1 and said_t > 0.0:
+				say = "High pays more. Pursuit empties her purse faster."
 		if _hunt_game():
 			say = "The horn sounds: this game is the Hunt. Bets doubled."
 		if _final_table():
@@ -7485,13 +7580,14 @@ func draw(area: Rect2) -> void:
 				say = "Win before you lose gold on 3 deals to earn a crown."
 			else:
 				say = "The crown slipped away. You can still win."
-		elif _hunt_table() and not _hunt_game():
-			if game_no >= HUNT_PACE_GAME:
-				say = "Win and take the gold reward to drain her purse faster."
-			elif game_no >= 4 and gold >= int(_bets()[0]) * 8:
-				say = "A bigger bet can empty her purse faster. Losses refill it."
-	if say != "":
-		_table_message(felt, say)
+		elif _hunt_table() and not _hunt_game() and game_no >= HUNT_PACE_GAME:
+			say = "Win and take the gold reward to drain her purse faster."
+		if _hunt_table() and host.hover == "bet/2":
+			say = _pursuit_hint()
+	# Bring back the hint as the nameplate clears the felt.
+	var hint_alpha := smoothstep(2.85, 3.15, clock - af_at) if af_kind == "encounter" and phase == "bet" else 1.0
+	if say != "" and hint_alpha > 0.0:
+		_table_message(felt, say, hint_alpha)
 	var py := _play_y()
 	var ps := _play_size()
 	var px := _hand_x0(mine.size())
@@ -7533,7 +7629,7 @@ func draw(area: Rect2) -> void:
 		var t := _my_total()
 		var label_y := py + ps.y * 0.5 - 7
 		_tag(Vector2(px + (mine.size() - 1) * pstep + ps.x + 4, label_y), str(t), host.RED if t > _limit() else host.GOLD, "strong" if host.touch else "micro")
-		var bet := "BET %d%s%s%s" % [stake, "  WARD" if warded else "", "  TITHE" if tithed else "",
+		var bet := "%s %d%s%s%s" % ["PURSUIT" if pursuit_unit > 0 else "BET", stake, "  WARD" if warded else "", "  TITHE" if tithed else "",
 			("  +" + str(WAGERS[wager_on][0]).to_upper()) if wager_paid > 0 else ""]
 		var bet_face := "body" if host.touch and host.width(bet, "body") <= px - felt.position.x - 16 else "micro"
 		if host.touch and host.width(bet, bet_face) > px - felt.position.x - 16:
@@ -7600,11 +7696,16 @@ func draw(area: Rect2) -> void:
 		TableButtons.draw(host, clock, "next", Rect2(bx, by, 100, action_h), "Next", true)
 	elif phase == "bet":
 		var bets: Array = _bets()
-		var words := ["Low", "Bet", "High"]
+		var words := _bet_names()
+		var widths := [56, 61, 89] if _hunt_table() else [65, 65, 65]
+		var bet_x := bx
 		for i in 3:
 			var available := gold - _selected_wager_fee()
 			var can := available > 0 and (i == 0 or available >= int(bets[i]))
-			TableButtons.draw(host, clock, "bet/%d" % i, Rect2(bx + i * 68, by, 65, action_h), "%s  %d" % [words[i], mini(int(bets[i]), available) if i == 0 else int(bets[i])], i == 1 and can, can)
+			var price := mini(int(bets[i]), available) if i == 0 else int(bets[i])
+			var button := Rect2(bet_x, by, widths[i], action_h)
+			TableButtons.draw(host, clock, "bet/%d" % i, button, "%s  %d" % [words[i], price], i == 1 and can, can)
+			bet_x += int(widths[i]) + 3
 		# your wagers, above the bets: click one to put it on (or take it off) for this game
 		for i in wagers.size():
 			var w: String = wagers[i]
@@ -7623,7 +7724,7 @@ func draw(area: Rect2) -> void:
 	_draw_side(panel)
 	match phase:
 		"reward": _draw_choices(felt, "YOU WON THE GAME", "TAKE ONE, OR SKIP", offers, "offer", "Take it", true, false)
-		"pack": _draw_choices(felt, str(PACKS[pack_kind][0]).to_upper(), "KEEP %d" % pack_left, pack_choices, "pack", "Keep it", true, false)
+		"pack": _draw_choices(felt, str(PACKS[pack_kind][0]).to_upper(), _pack_prompt(), pack_choices, "pack", "Keep it", true, false)
 		"pickdark":
 			_dim(felt, "SHADOW SEAL", host.click_word().to_upper() + " ONE OF YOUR SPELLS OR PATRONS TO TURN IT DARK")
 			host.txt_c(felt.get_center().x, felt.position.y + 90, "A dark spell or patron takes up no slot.", "label", host.SCREEN_TEXT)
@@ -8336,7 +8437,7 @@ func _plate(id: String) -> String:
 func _spell_button(id: String, r: Rect2, n: int) -> void:
 	var cv: CanvasItem = host.canvas
 	var bid := "cast/" + id
-	var can: bool = _can_cast(id) or phase == "shop" or phase == "pickdark"
+	var can: bool = _can_cast(id) or phase in ["shop", "pack", "pickdark"]
 	var lit: bool = can and (host.hover == bid or sell_what == "spell/" + id)
 	host.hits.append([bid, r, true])          # (always live, so it can be dragged to the trash; casting checks can)
 	if host.dragging and host.drag_id == bid:
@@ -9124,7 +9225,15 @@ func _draw_choices(felt: Rect2, title: String, sub: String, list: Array, prefix:
 		_tile(r, i + 1, o, "%s/%d" % [prefix, i], btn, can, brief)
 	if list.is_empty():
 		host.txt_c(felt.get_center().x, felt.position.y + 110, "Nothing left to offer.", "label", host.SCREEN_TEXT)
-	if skip:
+	if prefix == "pack":
+		# Keep both targets in the free strip below even a five-card pack, left of the seats.
+		var y := felt.position.y + 254
+		var h := 40 if host.touch else 20
+		var sale := _sale_label()
+		if sale != "":
+			TableButtons.draw(host, clock, "sell", Rect2(felt.position.x + 8, y, 145, h), sale, true)
+		TableButtons.draw(host, clock, "skip", Rect2(felt.position.x + 160, y, 59, h), "Skip")
+	elif skip:
 		TableButtons.draw(host, clock, "skip", Rect2(felt.position.x + 114, felt.position.y + 258, 100, 38 if host.touch else 20), "Keep mine" if prefix == "swap" else "Skip")   # (below your hand and left of the patrons, so neither is covered: Z, 12 Dec)
 
 
@@ -9553,10 +9662,9 @@ func _draw_shop(felt: Rect2) -> void:
 	var x := felt.position.x + 12
 	var shop_h := 32 if host.touch else 20
 	TableButtons.draw(host, clock, "reroll", Rect2(x, y, 80, shop_h), "Reroll  free" if _reroll_price() == 0 else "Reroll  %d" % _reroll_price(), false, gold >= _reroll_price())
-	if sell_what.begins_with("seat/") and sell_what.substr(5).to_int() < patrons.size():
-		TableButtons.draw(host, clock, "sell", Rect2(x + 86, y, 170, shop_h), "Sell %s  +%d" % [PATRONS[patrons[sell_what.substr(5).to_int()]][0], _sell_price(str(patrons[sell_what.substr(5).to_int()]))])
-	elif sell_what.begins_with("spell/") and spells.has(sell_what.substr(6)):
-		TableButtons.draw(host, clock, "sell", Rect2(x + 86, y, 170, shop_h), "Sell %s  +%d" % [SPELLS[sell_what.substr(6)][0], SELL_SPELL])
+	var sale := _sale_label()
+	if sale != "":
+		TableButtons.draw(host, clock, "sell", Rect2(x + 86, y, 170, shop_h), sale)
 	else:
 		if host.touch:
 			host.txt(Vector2(x + 90, y), "Hold to read", "body", host.GOLD)

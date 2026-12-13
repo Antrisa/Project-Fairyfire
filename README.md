@@ -3,6 +3,29 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
+## Mobile test v5
+
+Sorrel explains Pursuit at the first Hunt table. With a 10-gold minimum and no modifiers, the three bets work as follows.
+
+| Hunt bet | Risk | Win | Dealer loses on a win | Dealer gains on a loss |
+| --- | ---: | ---: | ---: | --- |
+| Low | 10 | 10 | 10 | 10 up to the starting purse |
+| High | 30 | 30 | 30 | 30 up to the starting purse |
+| Pursuit | 30 | 20 | 50 | All 30, even with a full purse |
+
+Bosses always keep your losses. Pursuit trades one minimum bet of profit for two extra minimum bets of damage after multipliers, once per winning hand. A push transfers nothing. Protections and the first boss guard still apply. Classic and Free Play keep their original bets.
+
+While a pack is open, tap one of your seated patrons or a spell in the sidebar. Choose **Sell** to collect the displayed price, or select the same item again to cancel. Dragging to the bin discards it for free. Your options and remaining picks stay in the pack.
+
+Use Godot 4.7.2 for the checks below. Run the two touch checks with a rendering driver.
+
+```sh
+godot --headless --import
+godot --headless --audio-driver Dummy --script res://tools/dev/balance_check.gd
+godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/mobile_controls.gd
+godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/mobile_layout_check.gd -- --mobile-preview
+```
+
 ## Layout
 
 - `main.tscn`, `scripts/main.gd`: the root. Window, buses, sounds, the save file and settings.
