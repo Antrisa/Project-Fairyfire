@@ -68,6 +68,7 @@ func _ready() -> void:
 
 
 func start(_which: String = "cards") -> void:
+	_clear_touch_choice()
 	drag_id = ""
 	dragging = false
 	for ch in get_children():
@@ -125,6 +126,12 @@ func _process(delta: float) -> void:
 func handle_input(event: InputEvent) -> void:
 	if game == null:
 		return
+	if touch_armed != "" and (event.is_action_pressed("cancel") or event is InputEventKey or (event is InputEventMouse and not _from_finger(event))):
+		_clear_touch_choice()
+		if event.is_action_pressed("cancel"):
+			return
+	if event is InputEventMouse and _from_finger(event):
+		touch = true
 	if menu != null and (menu.active() or event.is_action_pressed("cancel")):
 		if _menu_input(event):
 			return
@@ -132,7 +139,7 @@ func handle_input(event: InputEvent) -> void:
 		_touch_input(event)
 		return
 	if event is InputEventMouse:
-		touch = false                    # a real mouse again (a laptop with a touch screen)
+		touch = OS.has_feature("mobile")  # keep phone geometry stable with an external mouse
 	if event is InputEventMouseMotion:
 		var was := hover
 		hover = _hit_at(canvas.get_local_mouse_position())
@@ -240,17 +247,19 @@ func _hit_at(p: Vector2) -> String:
 #   tap: presses the button, on the lift (slide off first to change your mind)
 #   hold (HOLD_TIME): reads it, the tip shows while the finger stays down, and lifting does nothing.
 #                     Slide the held finger to read the next thing.
-#   spells, charms and buys: the first tap picks one and shows its tip, a second tap uses it (Z 12 Dec)
+#   spells, charms and buys: the first tap picks one and shows its tip, Confirm or a second tap uses it
 #   patrons, spells and charms can still be carried to the trash or to a new seat
 # After a finger lifts, the pointer is parked off the table, so no tip is left showing under it.
 const HOLD_TIME := 0.35
 const PARK := Vector2(-4000, -4000)
-var touch := false              # the last input was a finger
+var touch := OS.has_feature("mobile")  # size controls before the first tap
 var touch_id := ""              # the button under the finger that is down
 var touch_at := Vector2.ZERO
 var touch_t := -1.0             # how long the finger has been down; -1 when none is
 var touch_reading := false      # held long enough: the tip shows, and lifting does nothing
 var touch_armed := ""           # a spell, charm or buy tapped once: tap it again to use it
+var choice_phase := ""
+var choice_label := ""
 var touch_pos := PARK           # where the finger is
 
 
@@ -258,16 +267,16 @@ static func _from_finger(event: InputEvent) -> bool:
 	return event.device == InputEvent.DEVICE_ID_EMULATION
 
 
-# Tap once to pick, again to use: the things that spend something.
-func _confirm_first(id: String) -> bool:
-	var ph := str(game.phase)
-	if id.begins_with("buy/"):
-		return true
-	if id.begins_with("cast/"):
-		return not ph in ["shop", "pickdark"]     # (in the shop a tap only marks a spell to sell)
-	if id.begins_with("held/"):
-		return ph in ["shop", "bet"]              # (in a hand a charm already waits for a card to be picked)
-	return false
+func _clear_touch_choice() -> void:
+	if hover == touch_armed:
+		hover = ""
+	touch_armed = ""
+	choice_phase = ""
+	choice_label = ""
+
+
+func _choice_valid() -> bool:
+	return touch_armed != "" and game.phase == choice_phase and game.touch_action_label(touch_armed) == choice_label
 
 
 # "Click" for a mouse, "Tap" for a finger, in the game's how-to lines.
@@ -322,6 +331,7 @@ func _touch_input(event: InputEventMouse) -> void:
 	dragging = false
 	touch_reading = false
 	if carried:
+		_clear_touch_choice()
 		game.drop(id, p)
 		_park()
 		return
@@ -338,26 +348,38 @@ func _touch_input(event: InputEventMouse) -> void:
 		return
 	if now == "":
 		if touch_armed != "":
-			touch_armed = ""                      # a tap on the felt puts a picked spell or buy back
+			_clear_touch_choice()                # a tap on the felt puts a picked spell or buy back
 			hover = ""
 		else:
 			game.click()
 		_park()
 		return
 	if now == "touch_pause":
-		touch_armed = ""
+		_clear_touch_choice()
 		sfx("click")
 		if not menu.cancel():
 			game.cancel()
 		_park()
 		return
-	if _confirm_first(now) and touch_armed != now:
-		touch_armed = now                         # picked: its tip shows; tap again to use it
-		hover = now
-		sfx("gt_hover", 1.1, -6.0)
-		Input.vibrate_handheld(15)
-		return
-	touch_armed = ""
+	# Both gestures go through the same validation and press exactly once.
+	if now == "touch_confirm" or now == touch_armed:
+		if not _choice_valid():
+			_clear_touch_choice()
+			_park()
+			return
+		now = touch_armed
+	else:
+		_clear_touch_choice()
+		var label: String = game.touch_action_label(now)
+		if label != "":
+			touch_armed = now
+			choice_phase = game.phase
+			choice_label = label
+			hover = now
+			sfx("gt_hover", 1.1, -6.0)
+			Input.vibrate_handheld(15)
+			return
+	_clear_touch_choice()
 	sfx(str(game.press_sound(now)) if game.has_method("press_sound") else "click")
 	game.press(now)
 	hover = ""
@@ -375,9 +397,13 @@ func _finger_hit(p: Vector2) -> String:
 		return id
 	var best_d := FINGER_SLOP
 	for h in hits:
-		if not bool(h[2]):
-			continue
 		var r: Rect2 = h[1]
+		if not bool(h[2]):
+			if r.has_point(p):
+				return ""  # don't redirect a tap on a disabled button to its neighbour
+			continue
+		if h[0] == "touch_confirm":
+			continue  # a near miss must never spend a charge or gold
 		var d := Vector2(maxf(maxf(r.position.x - p.x, p.x - r.end.x), 0.0), maxf(maxf(r.position.y - p.y, p.y - r.end.y), 0.0)).length()
 		if d <= best_d:
 			best_d = d
@@ -418,6 +444,8 @@ func _draw_all() -> void:
 	hits.clear()
 	if game == null:
 		return
+	if touch_armed != "" and (not _choice_valid() or (menu != null and menu.active())):
+		_clear_touch_choice()
 	view = canvas.get_viewport_rect()
 	var r := view
 	canvas.draw_rect(r, BACK)
@@ -433,7 +461,7 @@ func _draw_all() -> void:
 	if touch and _pause_shown():
 		# fingers have no Esc: in a run the name makes way for a button to the pause menu (Z 12 Dec: on-screen
 		# buttons for keys). Top left, because the dealer crystals run along the rest of this row.
-		button("touch_pause", Rect2(inner.position.x + 3, inner.position.y + 1, 64, 17), "MENU")
+		button("touch_pause", Rect2(inner.position.x + 3, 2, 84, 22), "MENU")
 	else:
 		txt(Vector2(tx, inner.position.y + 2), BRAND, "strong", OCHRE)
 		tx += width(BRAND, "strong") + 6

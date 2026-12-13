@@ -4,7 +4,12 @@ const ORIGINS := {40:0, 62:40, 54:102, 44:156, 65:200, 96:265, 86:361, 100:447,8
 const SYMBOLS := {"deck_go":0,"keep":1,"again":2,"leave":3,"book":5,"leave_shop":6,"book_close":7,"reroll":8}
 
 static func _part(cv, at:Vector2, x:int, y:int, w:int, h:int) -> void:
-	if h==20:
+	if h>20:
+		# Stretch only the plain center. The bevels and corner cuts stay pixel-sized.
+		cv.draw_texture_rect_region(ART,Rect2(at,Vector2(w,9)),Rect2(x,y,w,9))
+		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,9),Vector2(w,h-18)),Rect2(x,y+9,w,2))
+		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,h-9),Vector2(w,9)),Rect2(x,y+11,w,9))
+	elif h==20:
 		cv.draw_texture_rect_region(ART,Rect2(at,Vector2(w,h)),Rect2(x,y,w,h))
 	else:
 		cv.draw_texture_rect_region(ART,Rect2(at,Vector2(w,9)),Rect2(x,y,w,9))
@@ -13,7 +18,7 @@ static func _part(cv, at:Vector2, x:int, y:int, w:int, h:int) -> void:
 static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:bool=false, enabled:bool=true) -> void:
 	var w:=roundi(rect.size.x)
 	var h:=roundi(rect.size.y)
-	if w<30 or h not in [18,20]:
+	if w<30 or (h!=18 and h<20):
 		host.button(id,rect,caption,main,enabled)
 		return
 	host.hits.append([id,rect,enabled])
@@ -39,7 +44,7 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 				offset+=count
 	if wager:
 		var socket:=1 if main else (0 if enabled else 2)
-		cv.draw_texture_rect_region(ART,Rect2(pos+Vector2(7,4),Vector2(11,11)),Rect2(1241,11*socket,11,11))
+		cv.draw_texture_rect_region(ART,Rect2(pos+Vector2(7,floori((h-11)*0.5)),Vector2(11,11)),Rect2(1241,11*socket,11,11))
 	var ink:=Color("#fff3cf") if main or hover else Color("#efe7ff")
 	var amount:=Color("#ffdf7d") if enabled else Color("#aaa0bd")
 	if not enabled: ink=amount
@@ -47,33 +52,40 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 	if id=="book": s=s.replace("  "," ")
 	var left:=20 if wager else 8
 	var avail:=w-left-8
+	if h>=28 and id in ["hit","stand","double","split"]:
+		left = 5
+		avail = w - 10
 	var gap:=s.rfind("  ")
 	var has_price:=gap>0 and (wager or id.begins_with("bet/") or id.begins_with("buy/") or id in ["sell","reroll"])
 	var word:=s.left(gap) if has_price else s
 	var price:=s.substr(gap+2) if has_price else ""
 	var spacer:=7 if has_price else 0
-	var total:float=host.width(word,"label")+spacer+host.width(price,"label")
+	var font: String = "label"
+	if h>=28 and (id in ["hit","stand","double","split"] or host.width(word,"strong")+spacer+host.width(price,"strong")<=avail * 1.26):
+		font="strong"
+	var total:float=host.width(word,font)+spacer+host.width(price,font)
 	# Keep all the digits in free play. The layout only compresses when necessary.
 	if total>avail and has_price:
 		spacer=3
 		total-=4
-	if total>avail and id.begins_with("bet/"):
+	if total>avail and font=="label" and id.begins_with("bet/"):
 		word=word.left(1)
 		total=host.width(word,"label")+spacer+host.width(price,"label")
 	var symbol:int=SYMBOLS.get(id,-1)
 	if id=="leave_shop" and caption=="Face the Queen": symbol=4
 	var icon_space:=17 if symbol>=0 and enabled and total+17<=avail else 0
 	var scale_x:=minf(1.0,avail/maxf(total,1.0))
-	var at:=pos+Vector2(left+roundf((avail-total*scale_x-icon_space)*.5),1 if h==20 else 0)
+	var text_y:=floori((h-(20 if font=="strong" else 18))*0.5)
+	var at:=pos+Vector2(left+roundf((avail-total*scale_x-icon_space)*.5),text_y)
 	if icon_space>0:
-		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,4),Vector2(13,11)),Rect2(symbol*13,100,13,11))
+		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,5 if font=="strong" else 4),Vector2(13,11)),Rect2(symbol*13,100,13,11))
 		at.x+=icon_space
 	if scale_x<1:
 		cv.draw_set_transform(at,0.0,Vector2(scale_x,1))
 		at=Vector2.ZERO
-	host.txt(at,word,"label",ink)
+	host.txt(at,word,font,ink)
 	if has_price:
-		host.txt(at+Vector2(host.width(word,"label")+spacer,0),price,"label",amount)
+		host.txt(at+Vector2(host.width(word,font)+spacer,0),price,font,amount)
 	if scale_x<1: cv.draw_set_transform(Vector2.ZERO)
 	if hover:
 		# One passing glint confined to the trim. The text and hit box stay still.

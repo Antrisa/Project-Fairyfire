@@ -124,8 +124,8 @@ static func _mode(g, at: Vector2, id: String) -> void:
 	_panel(g,pos,1 if k == 0 else 2,title,desc,Color("#ffa480") if k else GOLD)
 	if k > 0:
 		var l := pos + Vector2(178, 5)
-		Buttons.draw(h,g.clock,"oath_down",Rect2(l,Vector2(32,20)),"<",false,k>1)
-		Buttons.draw(h,g.clock,"oath_up",Rect2(l+Vector2(82,0),Vector2(32,20)),">",false,k<top)
+		Buttons.draw(h,g.clock,"oath_down",Rect2(l-Vector2(8,3),Vector2(40,26)) if h.touch else Rect2(l,Vector2(32,20)),"<",false,k>1)
+		Buttons.draw(h,g.clock,"oath_up",Rect2(l+Vector2(82,-3),Vector2(40,26)) if h.touch else Rect2(l+Vector2(82,0),Vector2(32,20)),">",false,k<top)
 		h.txt_c(l.x+57,l.y-2,"Oath %d" % k,"label",GOLD)
 		for i in g.OATHS.size()-1:
 			cv.draw_rect(Rect2(l+Vector2(36+i*7,16),Vector2(5,2)),GOLD if i<k else (COOL if i<top else Color("#57506a")))
@@ -135,7 +135,7 @@ static func _mode(g, at: Vector2, id: String) -> void:
 		var state := 1 if k>0 else (2 if lit else 0)
 		Frames.cell(cv,"checkbox",Rect2(toggle.position+Vector2(3,6),Vector2(12,12)),state)
 		h.txt(toggle.position+Vector2(21,2),"The Hunt  [H]","body",GOLD if k>0 or lit else WHITE)
-		h.hits.append(["hunt_toggle",toggle,true])
+		h.hits.append(["hunt_toggle",toggle.grow(6) if h.touch else toggle,true])
 	else:
 		h.txt(at+Vector2(11,287),"Win a run to unlock the Hunt.","label",COOL)
 
@@ -162,8 +162,10 @@ static func draw(g, area: Rect2) -> void:
 		caption += "  (preview)"
 	_panel(g,at+Vector2(8,188),0,caption,str(RULES.get(show,g.DECKS[show][1])),Color(TINTS[maxi(0,THEMES.find(show))]))
 	_mode(g,at,g.deck_sel)
-	Buttons.draw(h,g.clock,"deck_go",Rect2(at+Vector2(251,286),Vector2(118,20)),"New Game",true)
-	Buttons.draw(h,g.clock,"book",Rect2(at+Vector2(493,286),Vector2(118,20)),"Grimoire  %d/%d" % [g._book_found(),g._book_total()])
+	var button_size := Vector2(118, 36 if h.touch else 20)
+	var button_y := 296 - button_size.y / 2
+	Buttons.draw(h,g.clock,"deck_go",Rect2(at+Vector2(251,button_y),button_size),"New Game",true)
+	Buttons.draw(h,g.clock,"book",Rect2(at+Vector2(493,button_y),button_size),"Grimoire  %d/%d" % [g._book_found(),g._book_total()])
 	if g.hunt_story >= 0:
 		h.hits.clear()
 		g._draw_hunt_story(area)
