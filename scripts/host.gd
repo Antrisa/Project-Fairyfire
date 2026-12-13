@@ -111,6 +111,7 @@ func sfx(sound: String, pitch: float = 1.0, db: float = 0.0) -> void:
 func _process(delta: float) -> void:
 	if not open or game == null:
 		return
+	_touch_hold(delta)
 	if menu != null:
 		menu.update(delta)
 	if menu == null or not menu.pausing():
@@ -127,6 +128,11 @@ func handle_input(event: InputEvent) -> void:
 	if menu != null and (menu.active() or event.is_action_pressed("cancel")):
 		if _menu_input(event):
 			return
+	if event is InputEventMouse and _from_finger(event):
+		_touch_input(event)
+		return
+	if event is InputEventMouse:
+		touch = false                    # a real mouse again (a laptop with a touch screen)
 	if event is InputEventMouseMotion:
 		var was := hover
 		hover = _hit_at(canvas.get_local_mouse_position())
@@ -179,6 +185,8 @@ var menu_hits: Array = []
 func _menu_input(event: InputEvent) -> bool:
 	if event.is_action_pressed("cancel"):
 		return menu.cancel()
+	if event is InputEventMouseMotion and _from_finger(event):
+		return true                      # (a finger lights nothing in the menus: a tap is a press)
 	if event is InputEventMouseMotion:
 		var was := hover
 		hover = _menu_hit_at(top.get_local_mouse_position())
@@ -186,10 +194,13 @@ func _menu_input(event: InputEvent) -> bool:
 			sfx("gt_hover", randf_range(0.94, 1.08), -12.0)
 		return true
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var id := _menu_hit_at(top.get_local_mouse_position())
+		var id := _menu_hit_at(event.position if _from_finger(event) else top.get_local_mouse_position())
 		if id != "":
 			sfx(menu.press_sound(id))
 			menu.press(id)
+		return true
+	if event is InputEventMouseButton and not event.pressed and _from_finger(event):
+		_park()                          # a finger lifted off a menu: nothing stays lit under it
 		return true
 	if event is InputEventKey and event.pressed and not event.echo:
 		return menu.key(event.keycode)
@@ -224,6 +235,163 @@ func _hit_at(p: Vector2) -> String:
 	return ""
 
 
+# ---------------------------------------------------------------- touch (13 Dec, for Android and phones)
+# Godot turns each finger into mouse events from the emulation device. Here they get their own rules:
+#   tap: presses the button, on the lift (slide off first to change your mind)
+#   hold (HOLD_TIME): reads it, the tip shows while the finger stays down, and lifting does nothing.
+#                     Slide the held finger to read the next thing.
+#   spells, charms and buys: the first tap picks one and shows its tip, a second tap uses it (Z 12 Dec)
+#   patrons, spells and charms can still be carried to the trash or to a new seat
+# After a finger lifts, the pointer is parked off the table, so no tip is left showing under it.
+const HOLD_TIME := 0.35
+const PARK := Vector2(-4000, -4000)
+var touch := false              # the last input was a finger
+var touch_id := ""              # the button under the finger that is down
+var touch_at := Vector2.ZERO
+var touch_t := -1.0             # how long the finger has been down; -1 when none is
+var touch_reading := false      # held long enough: the tip shows, and lifting does nothing
+var touch_armed := ""           # a spell, charm or buy tapped once: tap it again to use it
+var touch_pos := PARK           # where the finger is
+
+
+static func _from_finger(event: InputEvent) -> bool:
+	return event.device == InputEvent.DEVICE_ID_EMULATION
+
+
+# Tap once to pick, again to use: the things that spend something.
+func _confirm_first(id: String) -> bool:
+	var ph := str(game.phase)
+	if id.begins_with("buy/"):
+		return true
+	if id.begins_with("cast/"):
+		return not ph in ["shop", "pickdark"]     # (in the shop a tap only marks a spell to sell)
+	if id.begins_with("held/"):
+		return ph in ["shop", "bet"]              # (in a hand a charm already waits for a card to be picked)
+	return false
+
+
+# "Click" for a mouse, "Tap" for a finger, in the game's how-to lines.
+func click_word() -> String:
+	return "Tap" if touch else "Click"
+
+
+func _pause_shown() -> bool:
+	return menu != null and not menu.active() and not str(game.phase) in ["title", "decks", "book"]
+
+
+func _touch_input(event: InputEventMouse) -> void:
+	touch = true
+	var p: Vector2 = event.position       # (already in the 640 x 360 table's units)
+	if event is InputEventMouseMotion:
+		if touch_t < 0.0:
+			return
+		touch_pos = p
+		if drag_id != "" and not dragging and p.distance_to(drag_from) > 6.0:
+			dragging = true                       # carried, not tapped
+			touch_reading = false
+			hover = ""
+			sfx("gt_hover", 0.8, -8.0)
+		elif touch_reading:
+			var was := hover
+			hover = _hit_at(p)                    # sliding a held finger reads the next thing
+			if hover != "" and hover != was:
+				sfx("gt_hover", randf_range(0.94, 1.08), -12.0)
+		return
+	if not (event is InputEventMouseButton) or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	touch_pos = p
+	if event.pressed:
+		touch_t = 0.0
+		touch_at = p
+		touch_reading = false
+		touch_id = _hit_at(p)
+		if touch_id != "touch_pause" and game.waymarks.has_route(game) and p.y < 24:
+			touch_id = ""                         # (a crystal being read never dismisses a hand result)
+		if touch_id != "" and game.has_method("draggable") and game.draggable(touch_id):
+			drag_id = touch_id
+			drag_from = p
+			dragging = false
+		return
+	# the finger lifted
+	var id := touch_id
+	var carried := dragging
+	var read := touch_reading
+	touch_t = -1.0
+	touch_id = ""
+	drag_id = ""
+	dragging = false
+	touch_reading = false
+	if carried:
+		game.drop(id, p)
+		_park()
+		return
+	if read:
+		hover = touch_armed
+		_park()
+		return
+	var now := _hit_at(p)
+	if now != "touch_pause" and game.waymarks.has_route(game) and p.y < 24:
+		_park()
+		return
+	if now != id:
+		_park()                                   # slid off the button: nothing happens
+		return
+	if now == "":
+		if touch_armed != "":
+			touch_armed = ""                      # a tap on the felt puts a picked spell or buy back
+			hover = ""
+		else:
+			game.click()
+		_park()
+		return
+	if now == "touch_pause":
+		touch_armed = ""
+		sfx("click")
+		if not menu.cancel():
+			game.cancel()
+		_park()
+		return
+	if _confirm_first(now) and touch_armed != now:
+		touch_armed = now                         # picked: its tip shows; tap again to use it
+		hover = now
+		sfx("gt_hover", 1.1, -6.0)
+		Input.vibrate_handheld(15)
+		return
+	touch_armed = ""
+	sfx(str(game.press_sound(now)) if game.has_method("press_sound") else "click")
+	game.press(now)
+	hover = ""
+	_park()
+
+
+func _touch_hold(delta: float) -> void:
+	if touch_t < 0.0:
+		return
+	touch_t += delta
+	if touch_reading or dragging or touch_t < HOLD_TIME:
+		return
+	touch_reading = true
+	hover = touch_id
+	Input.vibrate_handheld(20)
+	if touch_id != "":
+		sfx("gt_hover", 1.0, -10.0)
+
+
+# Move the pointer off the table, so the game's own "is the pointer here" tips close.
+func _park() -> void:
+	touch_pos = PARK
+	if touch_armed == "":
+		hover = ""
+
+
+# Where the pointer is, in the table's units: the mouse, or the finger (PARK when no finger is down). The game asks
+# this, not the viewport, because a lifted finger leaves the mouse where it was.
+func pointer() -> Vector2:
+	if touch:
+		return touch_pos
+	return canvas.get_local_mouse_position()
+
+
 # ---------------------------------------------------------------- the frame
 func _draw_all() -> void:
 	hits.clear()
@@ -241,15 +409,20 @@ func _draw_all() -> void:
 	canvas.draw_texture(preload("res://art/arcade/enchant/frame.png"), Vector2.ZERO)    # the enchanted frame (12 Dec)
 	# the title row
 	var tx := inner.position.x + 8
-	txt(Vector2(tx, inner.position.y + 2), BRAND, "strong", OCHRE)
-	tx += width(BRAND, "strong") + 6
-	txt(Vector2(tx, inner.position.y + 5), "|  " + SUB, "micro", MUTED)
+	if touch and _pause_shown():
+		# fingers have no Esc: in a run the name makes way for a button to the pause menu (Z 12 Dec: on-screen
+		# buttons for keys). Top left, because the dealer crystals run along the rest of this row.
+		button("touch_pause", Rect2(inner.position.x + 3, inner.position.y + 1, 64, 17), "MENU")
+	else:
+		txt(Vector2(tx, inner.position.y + 2), BRAND, "strong", OCHRE)
+		tx += width(BRAND, "strong") + 6
+		txt(Vector2(tx, inner.position.y + 5), "|  " + SUB, "micro", MUTED)
 	if game.phase == "decks":
-		var hint: String = game.hint()
+		var hint: String = "TAP TO CHOOSE   HOLD TO READ" if touch else game.hint()
 		txt(Vector2(inner.end.x - 8 - width(hint, "micro"), inner.position.y + 5), hint, "micro", MUTED)
 	canvas.draw_rect(Rect2(inner.position.x + 6, inner.position.y + 19, inner.size.x - 12, 1), RULE)
 	game.draw(Rect2(inner.position.x + 6, inner.position.y + 23, inner.size.x - 12, inner.size.y - 29))
-	game.waymarks.route(game,canvas.get_local_mouse_position())
+	game.waymarks.route(game, pointer())
 
 
 # ---------------------------------------------------------------- drawing helpers for the games

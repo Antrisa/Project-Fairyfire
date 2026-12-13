@@ -1,0 +1,47 @@
+# A test APK of Glimmerjack for sideloading onto an Android phone (13 Dec 2026). Run it by hand from the Actions tab
+# ("Run workflow"); the APK comes back as the run's "Glimmerjack-android" download. It's a debug build signed with a
+# throwaway key, so it isn't for Google Play: the Play build will need a release key and a Gradle (AAB) export.
+name: Android test APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GODOT_VERSION: "4.6"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Godot and its export templates
+        run: |
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          curl -sSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          dest="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest"
+          unzip -q -j templates.tpz 'templates/android_debug.apk' 'templates/android_release.apk' 'templates/version.txt' -d "$dest"
+          rm templates.tpz godot.zip
+
+      - name: Point Godot at the runner's Android SDK and a debug key
+        run: |
+          keytool -genkeypair -v -keystore "$HOME/debug.keystore" -storepass android -alias androiddebugkey \
+            -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p "$HOME/.config/godot"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' \
+            "$ANDROID_SDK_ROOT" "$JAVA_HOME_17_X64" "$HOME/debug.keystore" > "$HOME/.config/godot/editor_settings-4.6.tres"
+
+      - name: Import and export
+        run: |
+          timeout 600 godot --headless --import --path . || true
+          mkdir -p build/android
+          timeout 900 godot --headless --path . --export-debug Android build/android/Glimmerjack.apk
+          ls -la build/android
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Glimmerjack-android
+          path: build/android/Glimmerjack.apk
+          retention-days: 14

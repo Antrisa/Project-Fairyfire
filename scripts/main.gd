@@ -183,6 +183,13 @@ func _process(delta: float) -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		# Android's back gesture does what Esc does (pause in a run, back from the deck screen, quit box on the title)
+		var back := InputEventAction.new()
+		back.action = "cancel"
+		back.pressed = true
+		Input.parse_input_event(back)
+		return
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
 		if host != null and host.game != null:
 			host.game.save_market()      # (only keeps anything while the market is open, as in Echo Landing)

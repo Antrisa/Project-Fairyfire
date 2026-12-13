@@ -15,6 +15,7 @@ config/description="Glimmerjack: Fae Casino. A roguelike blackjack game in a fae
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://icon.png"
+config/quit_on_go_back=false
 
 [debug]
 
@@ -28,6 +29,7 @@ window/size/window_width_override=1280
 window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/stretch/scale_mode="integer"
+window/handheld/orientation=4
 
 [rendering]
 

@@ -4584,7 +4584,7 @@ func _cast(id: String) -> void:
 			if not glam_extra.is_empty() and switch_take < 0:
 				# (Zachary, 11 Dec: at the Glamourer's table you choose which of her two face-up cards to take)
 				switch_pick = true
-				message = "Switch: click which of her two cards to take."
+				message = "Switch: %s which of her two cards to take." % host.click_word().to_lower()
 				host.sfx("gt_flip", 1.2, -6.0)
 				return
 			var mine_last: Dictionary = mine[mine.size() - 1]
@@ -4953,7 +4953,7 @@ func _held_box(i: int, t: Rect2) -> void:
 	if host.hover == bid:
 		cv.draw_rect(t, Color("#7fd6b4", 0.8), false, 1.0)
 		tip = "%s%s: %s %s" % ["Shadow " if bool(h["dark"]) else "", CHARMS[id][0], CHARMS[id][1],
-			"Click it, then a card in your hand." if phase == "turn" and not id.begins_with("seal_") else "Click to use it now. Drag it to the bin to throw it away."]
+			"%s it, then a card in your hand." % host.click_word() if phase == "turn" and not id.begins_with("seal_") else ("Tap again to use it now. Drag it to the bin to throw it away." if host.touch else "Click to use it now. Drag it to the bin to throw it away.")]
 
 func _use_charm(id: String) -> void:
 	pick_kind = id
@@ -6456,7 +6456,7 @@ func _draw_fx() -> void:
 	var cv: CanvasItem = host.canvas
 	if flash > 0.0:
 		cv.draw_rect(felt_at, Color(flash_col, minf(0.3, flash)))
-	if said_t > 0.0 and not waymarks.inspecting(self,cv.get_local_mouse_position()) and phase in ["bet", "deal", "insure", "turn", "dealer", "result", "dying"]:
+	if said_t > 0.0 and not waymarks.inspecting(self,host.pointer()) and phase in ["bet", "deal", "insure", "turn", "dealer", "result", "dying"]:
 		# the dealer's words: a bubble to the right of their head, its tail pointing back at them
 		var bw := minf(150.0, host.width(said, "label") + 14.0)
 		var bh: float = 12.0 * host.lines(bw - 12.0, said, "label") + 8.0
@@ -6862,7 +6862,7 @@ func _shine(r: Rect2, every: float = 1.8) -> void:
 func _draw_carried() -> void:
 	if not host.dragging:
 		return
-	var m: Vector2 = host.canvas.get_local_mouse_position()
+	var m: Vector2 = host.pointer()
 	if host.drag_id.begins_with("seat/"):
 		var k := str(host.drag_id).substr(5).to_int()
 		if k < patrons.size():
@@ -7305,7 +7305,7 @@ func draw(area: Rect2) -> void:
 			var wr := Rect2(bx + i * 103, by - 24, 100, 20)
 			TableButtons.draw(host, clock, wid, wr, "%s  %d" % [WAGERS[w][0], _wager_cost()], wager_on == w, gold > _wager_cost())
 			if host.hover == wid:
-				tip = "Side bet, %s. %s %s Click to turn it %s." % ["ON" if wager_on == w else "off", WAGERS[w][1], _wager_pay_text(w), "off" if wager_on == w else "on"]
+				tip = "Side bet, %s. %s %s %s to turn it %s." % ["ON" if wager_on == w else "off", WAGERS[w][1], _wager_pay_text(w), host.click_word(), "off" if wager_on == w else "on"]
 	var panel := Rect2(felt.end.x + 12, area.position.y, side, area.size.y)
 	side_at = panel
 	_draw_side(panel)
@@ -7313,7 +7313,7 @@ func draw(area: Rect2) -> void:
 		"reward": _draw_choices(felt, "YOU WON THE GAME", "TAKE ONE, OR SKIP", offers, "offer", "Take it", true, false)
 		"pack": _draw_choices(felt, str(PACKS[pack_kind][0]).to_upper(), "KEEP %d" % pack_left, pack_choices, "pack", "Keep it", true, false)
 		"pickdark":
-			_dim(felt, "SHADOW SEAL", "CLICK ONE OF YOUR SPELLS OR PATRONS TO TURN IT DARK")
+			_dim(felt, "SHADOW SEAL", host.click_word().to_upper() + " ONE OF YOUR SPELLS OR PATRONS TO TURN IT DARK")
 			host.txt_c(felt.get_center().x, felt.position.y + 90, "A dark spell or patron takes up no slot.", "label", host.SCREEN_TEXT)
 			host.txt_c(felt.get_center().x, felt.position.y + 106, "That leaves room for one more.", "label", host.SCREEN_TEXT)
 			TableButtons.draw(host, clock, "skip", Rect2(felt.position.x + 114, felt.position.y + 258, 100, 20), "Skip")   # (below your hand and left of the patrons: Z, 12 Dec)
@@ -7769,7 +7769,7 @@ func _draw_seats(felt: Rect2) -> void:
 		var r := Rect2(roundf(x0 + top * step), y, PATRON_W, PATRON_H)
 		if host.dragging and host.drag_id == "seat/%d" % top:
 			_patron_socket(r)
-			var to := _seat_target(cv.get_local_mouse_position())
+			var to := _seat_target(host.pointer())
 			if to >= 0 and to != top:                           # where it would go: a gold bar at that seat
 				var tx: float = float(seat_xs[to]) + (PATRON_W + 1.0 if to > top else -2.0)
 				cv.draw_rect(Rect2(tx, y - 2, 2, PATRON_H + 4), Color("#f0cc60", 0.6 + 0.4 * sin(clock * 8.0)))
@@ -8056,7 +8056,7 @@ var trash_at := Rect2()
 func _draw_trash(r: Rect2) -> void:
 	trash_at = r
 	var cv: CanvasItem = host.canvas
-	var over: bool = host.dragging and r.grow(4).has_point(host.canvas.get_local_mouse_position())
+	var over: bool = host.dragging and r.grow(4).has_point(host.pointer())
 	var col: Color = host.RED if over else (host.MUTED if host.dragging else host.EDGE)
 	var lift := -4.0 if over else (-1.0 if host.dragging else 0.0)
 	var body := PackedVector2Array([r.position + Vector2(3, 9), Vector2(r.end.x - 3, r.position.y + 9), Vector2(r.end.x - 5, r.end.y), Vector2(r.position.x + 5, r.end.y)])
@@ -8069,7 +8069,7 @@ func _draw_trash(r: Rect2) -> void:
 	cv.draw_rect(Rect2(r.get_center().x - 3, r.position.y + 3 + lift, 6, 2), col)
 	if over:
 		cv.draw_colored_polygon(host.cut_rect(r.grow(3), 3), Color(host.RED, 0.15))
-	if host.hover == "" and r.has_point(host.canvas.get_local_mouse_position()) and not host.dragging:
+	if host.hover == "" and r.has_point(host.pointer()) and not host.dragging:
 		tip = "The trash. Drag a patron or a spell here to throw it away."
 
 
@@ -8126,7 +8126,7 @@ func _tile(r: Rect2, n: int, o: String, btn_id: String, btn: String, can: bool, 
 			desc = " ".join(words) + "..."
 		if room_lines >= 1:
 			host.wrap(Vector2(r.position.x + 7, y + 3), inner, desc, "label", host.INK, 12.0)    # (Z, 12 Dec: the lilac was hard to read)
-	if host.hover == btn_id or r.has_point(cv.get_local_mouse_position()):
+	if host.hover == btn_id or r.has_point(host.pointer()):
 		tip = "%s: %s" % [d[1], d[2]]     # (anywhere on the tile, not just its button)
 	TableButtons.draw(host, clock, btn_id, Rect2(r.position.x + 7, r.end.y - 27, r.size.x - 14, 20), btn, lit, can)
 
@@ -8427,7 +8427,7 @@ func _tile_step(n: int) -> Vector2:
 # for a borrowed one. Hover it for the whole rule.
 func _trick_tile(r: Rect2, id: String, title: String, body: String, edge: Color) -> void:
 	var cv: CanvasItem = host.canvas
-	var hot := r.has_point(cv.get_local_mouse_position())
+	var hot := r.has_point(host.pointer())
 	if hot:
 		r.position.y -= 1.0
 	cv.draw_colored_polygon(host.cut_rect(r.grow(1), 3), Color(0.03, 0.02, 0.07, 0.9))
@@ -8481,7 +8481,7 @@ func _draw_book(felt: Rect2) -> void:
 			cv.draw_colored_polygon(host.cut_rect(r, 3), Color(0.12, 0.09, 0.2, 0.95) if known else Color(0.06, 0.05, 0.1, 0.9))
 			host.txt(r.position + Vector2(6, 6 if rs == 26 else 2), str(DEALERS[id][0]) if known else "? ? ?", "label", host.GOLD if known else host.MUTED)
 			host.hits.append(["book/" + o, r, false])
-			if r.has_point(cv.get_local_mouse_position()):
+			if r.has_point(host.pointer()):
 				hover_o = o
 	else:
 		var cell := Vector2(36, 32)
@@ -8505,7 +8505,7 @@ func _draw_book(felt: Rect2) -> void:
 				cv.draw_rect(r, Color("#0d0a18"))
 				cv.draw_rect(r.grow(-1), Color("#120e1f"))
 				host.txt_c(r.get_center().x, r.get_center().y - 4, "?" if _unlocked(o) else "LOCKED", "strong" if _unlocked(o) else "micro", Color(0.3, 0.26, 0.4))
-			if r.has_point(cv.get_local_mouse_position()):
+			if r.has_point(host.pointer()):
 				hover_o = o
 				cv.draw_polyline(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]), Color("#f0cc60"), 1.0)
 	# what's under the mouse, on a plate at the foot of the page (taller for a long one)
@@ -8706,7 +8706,7 @@ func _draw_shoe(felt: Rect2) -> void:
 			x += 11 + host.width(str(kv[1]), "micro")
 	var r := Rect2(s.x - 46, s.y - 22, 92, 58)
 	host.hits.append(["shoe_tip", r, false])
-	if r.has_point(cv.get_local_mouse_position()):
+	if r.has_point(host.pointer()):
 		var words: Array = []
 		for kv in _shoe_kinds(pile):
 			words.append("%d %s" % [kv[1], kv[0]])
@@ -8728,7 +8728,7 @@ func _draw_mountain() -> void:
 		return
 	var m := _mountain_at()
 	FeltFX.draw_stack(host.canvas, m, shown)
-	if Rect2(m - Vector2(40, 58), Vector2(84, 64)).has_point(host.canvas.get_local_mouse_position()):
+	if Rect2(m - Vector2(40, 58), Vector2(84, 64)).has_point(host.pointer()):
 		tip = "Your chips: %d gold." % gold
 
 
@@ -8763,7 +8763,7 @@ func _draw_deck_view(felt: Rect2) -> void:
 		var col := Color(str(KIND_COL[kv[0]]))
 		host.txt(Vector2(x, felt.end.y - 22), "%s %d" % [str(kv[0]).to_upper(), kv[1]], "micro", col)
 		x += host.width("%s %d" % [str(kv[0]).to_upper(), kv[1]], "micro") + 12
-	host.txt_c(felt.get_center().x, felt.end.y - 10, "CLICK ANYWHERE TO GO BACK", "micro", host.MUTED)
+	host.txt_c(felt.get_center().x, felt.end.y - 10, host.click_word().to_upper() + " ANYWHERE TO GO BACK", "micro", host.MUTED)
 
 
 # The cracks in the Gilded Queen's face: gold seams, more of them as her purse falls, and bits gone. In the
@@ -8970,7 +8970,7 @@ func _draw_shop(felt: Rect2) -> void:
 	elif sell_what.begins_with("spell/") and spells.has(sell_what.substr(6)):
 		TableButtons.draw(host, clock, "sell", Rect2(x + 86, y, 170, 20), "Sell %s  +%d" % [SPELLS[sell_what.substr(6)][0], SELL_SPELL])
 	else:
-		host.txt(Vector2(x + 90, y + 4), "CLICK A PATRON OR A SPELL TO SELL IT", "micro", host.SCREEN_TEXT)
+		host.txt(Vector2(x + 90, y + 4), host.click_word().to_upper() + " A PATRON OR A SPELL TO SELL IT", "micro", host.SCREEN_TEXT)
 	if dealer == "sorrel" and not host.best.has("cards_tip_market_done"):
 		# Sorrel's parting words, the first time you reach the market, on a plate under the stalls
 		var nw := _seat_rect(0).position.x - felt.position.x - 20    # (left of your patron seats)

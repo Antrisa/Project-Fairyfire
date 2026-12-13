@@ -152,7 +152,7 @@ func press(id: String) -> void:
 			if g != null:
 				g.cancel()               # the run is kept (saved) and the title comes back
 		"quit_run":
-			confirm("Quit to desktop? Your run is saved at the start of this hand.", func(): main.quit_game())
+			confirm(("Quit?" if OS.has_feature("mobile") else "Quit to desktop?") + " Your run is saved at the start of this hand.", func(): main.quit_game())
 		"yes":
 			var yes := ask_yes
 			close()
@@ -251,8 +251,9 @@ func _draw_pause(view: Rect2) -> void:
 	_btn("settings", Rect2(x, y + 26, w, BTN_H), "Settings")
 	_btn("leave", Rect2(x, y + 52, w, BTN_H), "Save and leave")
 	if not web:
-		_btn("quit_run", Rect2(x, y + 78, w, BTN_H), "Quit to desktop")
-	host.txt_c(r.get_center().x, r.end.y - 18, "ESC RESUME", "micro", host.MUTED)
+		_btn("quit_run", Rect2(x, y + 78, w, BTN_H), "Quit" if OS.has_feature("mobile") else "Quit to desktop")
+	if not host.touch:
+		host.txt_c(r.get_center().x, r.end.y - 18, "ESC RESUME", "micro", host.MUTED)
 
 
 func _draw_confirm(view: Rect2) -> void:
