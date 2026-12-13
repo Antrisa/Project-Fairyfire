@@ -188,6 +188,68 @@ func _final() -> void:
 	g.first_guard = true
 
 
+func _queen_deals() -> void:
+	for form in [0, Game.SHADOW_AT]:
+		for style in ["normal", "double", "21", "natural", "minus", "split", "split_double", "small_first"]:
+			_final()
+			g.queen_phase = form
+			g.stake = 160
+			g.dealer_stack = 101
+			g.queen_full = 101
+			g.doubled = style == "double"
+			var payout := 160
+			if style in ["21", "natural"]:
+				g.mine[1] = g._sample(1, 2)
+			if style == "minus":
+				g.mine = [g._sample(7, 1, true), g._sample(7, 2, true), g._sample(7, 3, true)]
+				payout = 480
+			if style in ["split", "split_double", "small_first"]:
+				var first := 10 if style == "small_first" else 70
+				g.split_done = [{"cards": [g._sample(10, 1), g._sample(10, 0)], "stake": first, "doubled": style == "split_double"}]
+				payout += first
+			if style == "natural":
+				g._settle("win", "Twenty-one on the deal!", true)
+				payout = 240
+			else:
+				g._finish()
+			var where := "form %d, %s" % [form, style]
+			_check(g.dealer_stack == 51 and not g.shed_due and g.guard_blocked, "One half per deal, round in her favour " + where)
+			_check(g.gold == 100 + payout and not g.first_guard, "Full payout " + where)
+			g._take_from_dealer(100, false)
+			_check(g.dealer_stack == 0, "Only the first winning deal is guarded " + where)
+	_final()
+	g._settle("push", "")
+	_check(g.first_guard and g.dealer_stack == 100, "A push keeps the guard")
+	_final()
+	g._settle("lose", "")
+	_check(g.first_guard and g.dealer_stack == 106, "A loss keeps the guard and grows the purse")
+	g.stake = 160
+	g._finish()
+	_check(g.dealer_stack == 53, "The guard still works after a paid loss")
+	_final()
+	g._finish()
+	_check(not g.first_guard and g.dealer_stack == 94 and not g.guard_blocked, "A small win uses the guard once")
+	for cash in [30, 1650, 2500, 3300, 25000]:
+		_final()
+		g.gold = cash
+		g._begin_round()
+		var expected := 330 if cash <= 1650 else (500 if cash == 2500 else 660)
+		_check(g.queen_full == expected and g.dealer_stack == expected, "Arrival gold %d" % cash)
+		g.gold = 25000
+		host.best["glimmerjack_market"] = g._snapshot("bet")
+		g = Game.new(host)
+		_check(g.first_guard and g.dealer_stack == expected and g.queen_bonus == expected - 330, "Resume keeps her purse and bonus")
+		g.queen_games = 2
+		g._queen_shed()
+		_check(g.first_guard and g.queen_full == expected + 60, "Shadow keeps the original bonus and rising stakes")
+	_final()
+	var old: Dictionary = g._snapshot("bet")
+	old.erase("queen_bonus")
+	host.best["glimmerjack_market"] = old
+	g = Game.new(host)
+	_check(g.first_guard and g.dealer_stack == 100 and g.queen_bonus == 0, "Continue an older fight without changing the purse")
+
+
 func _bosses() -> void:
 	_final()
 	g.stake = 90
@@ -197,6 +259,9 @@ func _bosses() -> void:
 	_check(g.dealer_stack == 0, "Only the first win is guarded")
 	for bypass in ["double", "21", "minus"]:
 		_final()
+		g.dealer = "morrigan"
+		g.boss = "final"
+		g.oath = 1
 		g.stake = 90
 		g.doubled = bypass == "double"
 		if bypass == "21":
@@ -511,16 +576,60 @@ func _pack_sales() -> void:
 	_check(g.sell_what == "" and g.spells.has("peek") and g.gold == 119, "Skip never sells a selection")
 
 
+func _spell_slots() -> void:
+	for deck in Game.DECKS:
+		for level in Game.OATHS.size():
+			host.best = {"cards_unlocked": Game.UNLOCKS.duplicate()}
+			g = Game.new(host)
+			g.deck_id = deck
+			g.oath = level
+			g.rng.seed = 7524
+			g._fresh_run()
+			var limit := 3 if level >= 4 else 4
+			var where := "%s oath %d" % [deck, level]
+			_check(g.max_spells == limit and g._spells_used() <= limit, "Spell capacity " + where)
+			_check(g.spells == (["flip", "peek", "redraw"] if deck == "bones" else ["flip", "peek"]), "Opening spells " + where)
+			_check(g.spell_keys() == "1-%d" % limit, "Spell keys " + where)
+	for level in [0, 1, 4]:
+		_table()
+		g.oath = level
+		g._fresh_run()
+		g.resume_to = "shop"
+		g._gain_spell("ward")
+		if level < 4:
+			g._gain_spell("trim")
+		_check(g._spells_used() == g.max_spells and g.phase == "shop", "Fill the last paid slot")
+		var held: Array = g.spells.duplicate()
+		g._gain_spell("echo")
+		_check(g.phase == "swap" and g.spells == held, "No automatic replacement at capacity")
+		g._swap(0)
+		_check(g.spells.has("echo") and not g.spells.has("flip") and g._spells_used() == g.max_spells, "Swap at the limit")
+		g.dark.append("spell/echo")
+		g._gain_spell("redraw")
+		_check(g.spells.has("redraw") and g._spells_used() == g.max_spells and g.spells.size() == g.max_spells + 1, "Dark spells still free up a slot")
+	_table()
+	g.phase = "bet"
+	g.max_spells = 5
+	g.spells = ["flip", "peek", "redraw", "trim", "echo"]
+	host.best["glimmerjack_market"] = g._snapshot("bet")
+	g = Game.new(host)
+	_check(g.spells.size() == 5 and g.max_spells == 5 and g.spell_keys() == "1-5", "Keep an old five-slot run")
+	g._fresh_run()
+	_check(g.max_spells == 4 and g.spells == ["flip", "peek"], "An old save cannot raise the next run's limit")
+
+
 func _initialize() -> void:
 	seed(10455)
 	host = Host.new()
 	host.touch = true
+	_spell_slots()
 	_pursuit()
 	_pack_sales()
 	_wagers()
 	_splits()
 	_copies()
 	_patrons()
+	_queen_deals()
 	_bosses()
 	_checkpoints()
 	_hunt_rewards()

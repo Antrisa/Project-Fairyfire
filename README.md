@@ -3,7 +3,13 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
-## Mobile test v5
+## Mobile test v6
+
+New runs have **four spell slots**. Crowded Table removes one, leaving three on every deck. Puck’s Bones keeps Flip, Peek and Redraw. Dark spells do not use a slot. Continuing a run preserves its saved capacity.
+
+Aurelith sets her standard opening purse to one fifth of your gold on arrival, with a minimum of 330 and a maximum of 660 before deck and patron effects. Her Shadow form keeps the same bonus above the usual rising stakes. The first winning deal can take at most half of each form’s full purse. This includes Double, 21, −21 and both hands of a split. You still get the full payout.
+
+All ten boss entrances use [Cinzel](art/fonts/Cinzel-OFL.txt), the original pixel art and time-based effects. Place a bet to fade out the title early.
 
 Sorrel explains Pursuit at the first Hunt table. With a 10-gold minimum and no modifiers, the three bets work as follows.
 
@@ -21,6 +27,7 @@ Use Godot 4.7.2 for the checks below. Run the two touch checks with a rendering 
 
 ```sh
 godot --headless --import
+godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/boss_intro_check.gd
 godot --headless --audio-driver Dummy --script res://tools/dev/balance_check.gd
 godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/mobile_controls.gd
 godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/mobile_layout_check.gd -- --mobile-preview

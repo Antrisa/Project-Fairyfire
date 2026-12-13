@@ -132,9 +132,9 @@ func _large_cards() -> void:
 	game.held = [{"id": "gilt", "dark": false}]
 
 
-func _hunt_and_packs(window: Vector2, safe: Rect2) -> void:
+func _hunt_and_packs(window: Vector2, safe: Rect2, capacity: int) -> void:
 	host._fit_window(window, safe)
-	game.oath = 1
+	game.oath = 4 if capacity == 3 else 1
 	game._fresh_run()
 	game.clock = 65.0
 	game.enter_at = -10
@@ -142,9 +142,14 @@ func _hunt_and_packs(window: Vector2, safe: Rect2) -> void:
 	game.gold = 100
 	game.seats = 5
 	game.patrons = ["bee", "cat", "mouse", "magpie", "harper"]
-	game.spells = ["flip", "peek", "echo", "trim", "ward"]
-	game.max_spells = 5
+	game.spells = ["flip", "peek", "echo", "trim", "ward"].slice(0, capacity)
+	if capacity == 5:
+		game.max_spells = 5    # v5 checkpoint
+	_check(game._spells_used() == game.max_spells, "Full loadout at %d slots" % capacity)
 	await _frame()
+	for id in game.spells:
+		var row := _rect("cast/" + id)
+		_check(row.size.y == (27 if capacity == 5 else 34) and row.end.y < game.held_y, "Full phone row for " + id)
 	_check(_rect("bet/2").end.x < _rect("seat/0").position.x and not _rect("bet/3").has_area(), "Three Hunt buttons clear the first patron")
 	await _tap("bet/2")
 	_check(game.phase == "deal" and game.pursuit_unit == 1 and game.stake == 3, "Tap Pursuit at table one")
@@ -200,7 +205,7 @@ func _hunt_and_packs(window: Vector2, safe: Rect2) -> void:
 		host.handle_input(motion)
 		_finger(game.trash_at.get_center(), false)
 		await _frame()
-	_check(game.patrons.size() == 4 and game.spells.size() == 4 and game.gold == 98, "Discarding a patron or spell does not sell it")
+	_check(game.patrons.size() == 4 and game.spells.size() == capacity - 1 and game.gold == 98, "Discarding a patron or spell does not sell it")
 	_check(game.pack_left == 1 and game.pack_choices.size() == 3, "Discard keeps the pack open")
 	await _tap("pack/2")
 	_check(game.patrons.has("firefly") and game.phase == "shop", "Pick after a discard")
@@ -322,7 +327,8 @@ func _run() -> void:
 	await _tap("touch_confirm")
 	_check(game.gold == 100 - price, "Market purchase")
 	for pair in [[Vector2(2340, 1080), Rect2(84, 0, 2256, 1080)], [Vector2(1280, 720), Rect2()], [Vector2(2400, 1080), Rect2(0, 0, 2304, 1032)]]:
-		await _hunt_and_packs(pair[0], pair[1])
+		for capacity in [4, 3, 5]:
+			await _hunt_and_packs(pair[0], pair[1], capacity)
 	host.game = null
 	host.menu = null
 	game = null

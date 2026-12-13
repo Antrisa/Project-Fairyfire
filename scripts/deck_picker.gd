@@ -28,7 +28,7 @@ const OATH_TEXT := [
 	"Bankrupt each dealer. Losses refill her purse.\nBosses at 3 and 6. Final boss at 8.",
 	"Dealers start with 25% more gold.",
 	"Patrons and spells cost less and expire after two dealers.",
-	"Lose one charm slot and two spell slots.\nGain two patron seats.",
+	"Lose one charm slot and one spell slot.\nGain two patron seats.",
 	"Lost hands cost 25% more gold.",
 	"Bosses start with 50% more gold.",
 ]

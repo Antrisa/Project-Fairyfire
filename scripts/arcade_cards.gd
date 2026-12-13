@@ -12,10 +12,9 @@ extends RefCounted
 #     and the next dealer sits down at once.
 #   - "only way to lose is run out of money".
 #   - Choose Low, Bet and High in Classic, or Low, High and Pursuit in the Hunt. Doubling still works.
-#   - Spells: "you can only use the spells once per round ... like a red stamp in balatro, or we can do glass use as
-#     many times as you want but 1-4 it will break the spell. i think max 5 spells, but you can sell or trash them".
+#   - Spells: four slots on a fresh run, three from Crowded Table onward. Dark spells use no slots.
 #     Each spell is cast once a round. A red seal makes it twice; a glass seal any number of times, with a 1 in 4
-#     chance each cast that it shatters. Seals come from charm packs. Five spells at most: a sixth replaces one.
+#     chance each cast that it shatters. Seals come from charm packs. At capacity, swap one or keep the current set.
 #   - Patrons are joker-sized cards on your rail with room for art; each spell has its own colour and motif.
 # After a game you WIN you take one of three rewards (Claude's call: not after every game). When the dealer changes
 # you visit the Moonlit Market: patrons and packs, a reroll, and you can sell a patron or a spell.
@@ -27,6 +26,7 @@ const COURTS := ["Spring", "Summer", "Autumn", "Winter"]
 const COURT_INK := ["#3f8a4a", "#c7742a", "#a4472f", "#3f6fa8"]
 const MobileGrimoire := preload("res://scripts/mobile_grimoire.gd")
 const DeckPicker := preload("res://scripts/deck_picker.gd")
+const BossIntro := preload("res://scripts/boss_intro.gd")
 const TableButtons := preload("res://art/arcade/controls/table_buttons.gd")
 const FeltFX := preload("res://art/arcade/felt_fx/felt.gd")
 const HandPayout := preload("res://art/arcade/felt_fx/payout.gd")
@@ -35,7 +35,7 @@ const DealRoute := preload("res://art/arcade/felt_fx/deal_route.gd")
 const SHOE_LEVELS := preload("res://art/arcade/felt_fx/shoe_levels.png")
 const START_GOLD := 12
 const START_SEATS := 5
-const START_SPELLS := 5
+const START_SPELLS := 4
 const MOST_SEATS := 6
 const GAMES := 5
 const SELL_PATRON := 3
@@ -159,7 +159,7 @@ const OATHS := [
 	["Deeper Purses", "Every dealer's purse is a quarter deeper."],
 	# (Z's sheet, 12 Dec: Early Cut and Lean Start dropped; Dear Market and Crowded Table reworked)
 	["Dear Market", "Patrons and spells are cheap rentals that break after two dealers."],
-	["Crowded Table", "-1 charm slot, -2 spell slots, +2 patron seats."],
+	["Crowded Table", "-1 charm slot, -1 spell slot, +2 patron seats."],
 	["Bitter Losses", "Lost games cost a quarter more."],
 	["The Boss's Due", "Every boss's purse is half again as deep."],
 ]
@@ -581,6 +581,8 @@ const HUNT_PACE_GAME := 10
 var crown_losses := 0            # one mark per net loss on the main deal, across both Queen forms
 var first_guard := false         # first win against a new final form, cleared even by a small win
 var guard_blocked := false
+var queen_bonus := 0             # fixed when the player meets Aurelith
+var queen_guard_left := -1       # remaining damage allowed during this deal only
 var purse_finished := false      # reward emptied a long Hunt table, so the farewell owes no second reward
 var crack_at := -10.0           # clock when her face last cracked
 var bar_ghost := 0.0            # the gold bar's white trail as it chips away
@@ -744,7 +746,7 @@ var sheet_at := 0.0             # when it started (clock)
 var sheets := {}                # dealer id -> table.png sheet, or null
 var sheet_frame := 0            # which frame of its clip the sheet is on
 var unmask_tex: Texture2D = null
-var boss_title_art: Texture2D       # the finished plate for the current entrance
+var boss_intro := BossIntro.new()
 var boss_hide_at := INF              # fade early when the player starts dealing
 var stages := {}                # setting id -> {"bg", "amb", "table"} (Z's table and background pack, 11 Dec), or {}
 var twitch_t := 0.0
@@ -841,6 +843,7 @@ func _init(h) -> void:
 			var old_fight := _final_table() and game_no > 1
 			crown_losses = clampi(int(saved.get("crown_losses", CROWN_LIMIT if old_fight else 0)), 0, CROWN_LIMIT)
 			first_guard = _final_table() and bool(saved.get("first_guard", not old_fight))
+			queen_bonus = int(saved.get("queen_bonus", 0))
 			stack_shown = dealer_stack
 			if not _hunt_table() or boss != "":
 				queen_full = maxi(queen_full, dealer_stack)
@@ -876,6 +879,11 @@ func music() -> String:
 	return "gloaming_table_main" if round_no % 2 == 1 else "gloaming_table_main_2"
 
 
+func spell_keys() -> String:
+	# Fifth key stays available for older saves and extra dark spells.
+	return "1-%d" % mini(5, maxi(max_spells, spells.size()))
+
+
 func hint() -> String:
 	if _af_busy():
 		return "DEALER DEFEATED"
@@ -885,7 +893,7 @@ func hint() -> String:
 		return "CLICK, SPACE OR ENTER TO PLAY   ESC LEAVE"
 	if phase == "decks":
 		return "1-%d PICK A DECK   ARROWS OATH   ENTER PLAY   ESC LEAVE" % DECKS.size()
-	return "H HIT   S END TURN   D DOUBLE   P SPLIT   1-5 SPELLS   ESC LEAVE"
+	return "H HIT   S END TURN   D DOUBLE   P SPLIT   %s SPELLS   ESC LEAVE" % spell_keys()
 
 
 func _fresh_run() -> void:
@@ -899,7 +907,7 @@ func _fresh_run() -> void:
 	seals.clear()
 	dark.clear()
 	seats = START_SEATS + (2 if _oath(4) else 0)
-	max_spells = START_SPELLS - (2 if _oath(4) else 0)
+	max_spells = START_SPELLS - (1 if _oath(4) else 0)
 	rented.clear()
 	prism.clear()
 	patrons.clear()
@@ -1456,6 +1464,8 @@ func _begin_round() -> void:
 			dealer_stack = ceili(dealer_stack * pow(HUNT_GROWTH, maxi(0, round_no - 1)))
 		else:                            # the final boss grows too, so she's still the biggest table (Z, 12 Dec)
 			dealer_stack = ceili(dealer_stack * pow(HUNT_GROWTH, 3))
+	queen_bonus = _queen_bonus_for(gold, dealer_stack) if dealer == "queen" and not house_broken else 0
+	dealer_stack += queen_bonus
 	if deck_id == "hunt":
 		dealer_stack = int(dealer_stack * 1.5)
 	dealer_stack = _oath_purse(dealer_stack)
@@ -3065,19 +3075,34 @@ func _final_table() -> bool:
 
 # Score the main deal after ALL split hands and before any end wager or reward.
 func _score_final_deal(before: int) -> void:
+	queen_guard_left = -1
 	if _final_table() and gold < before:
 		crown_losses = mini(crown_losses + 1, CROWN_LIMIT)
 
 
-# A new form guards the first winning hit. Players still receive their full winnings.
+# Aurelith judges the player's bankroll once, on arrival. Both forms get the
+# same bonus. Keep the original floor and at most double the base purse.
+func _queen_bonus_for(entry_gold: int, base_purse: int) -> int:
+	return clampi(floori(entry_gold * 0.20) - base_purse, 0, base_purse)
+
+
+# Damage and payouts are separate. Both hands of a split share Aurelith's
+# first-win limit. Her next form starts a new guard. Hunt keeps its exceptions.
 func _take_from_dealer(amount: int, minus_21: bool) -> void:
 	if first_guard and _final_table():
 		first_guard = false
-		if not doubled and not minus_21 and _my_total() != 21:
+		if dealer == "queen":
+			queen_guard_left = floori(queen_full * 0.5)
+		elif not doubled and not minus_21 and _my_total() != 21:
 			var cap := maxi(1, ceili(queen_full * 0.5))
 			guard_blocked = amount > cap
 			amount = mini(amount, cap)
+	if queen_guard_left >= 0:
+		guard_blocked = guard_blocked or amount > queen_guard_left
+		amount = mini(amount, queen_guard_left)
+		queen_guard_left -= amount
 	dealer_stack = maxi(0, dealer_stack - amount)
+
 
 # The end of a game, once its hand (or both hands) are paid: the wager, and whether you're out of gold.
 func _settle_end() -> void:
@@ -4912,7 +4937,7 @@ func _take_reward(i: int) -> void:
 			_resume()
 
 
-# A new spell: straight in if you know fewer than five, otherwise you choose one to replace (or keep yours).
+# A new spell: straight in if there's a free slot, otherwise you choose one to replace (or keep yours).
 func _gain_spell(id: String) -> void:
 	if _spells_used() < max_spells:
 		_rent("spell", id)
@@ -5337,6 +5362,7 @@ func _snapshot(at: String) -> Dictionary:
 	if at == "bet":
 		snapshot["crown_losses"] = crown_losses
 		snapshot["first_guard"] = first_guard
+		snapshot["queen_bonus"] = queen_bonus
 		for field in HAND_FIELDS:
 			snapshot[field] = get(field)
 	return snapshot.duplicate(true)
@@ -5741,7 +5767,7 @@ func _queen_shed() -> void:
 	sounds_due.append([0.45, "gt_crack", 0.6, -2.0])
 	sounds_due.append([SHIFT_SWAP + 0.3, "gt_laugh_shadow_queen", 0.9, -1.0])
 	_talk("crack3")
-	queen_full = _oath_purse(QUEEN_PURSE * int(_bets()[0]))
+	queen_full = _oath_purse(QUEEN_PURSE * int(_bets()[0]) + queen_bonus)
 	dealer_stack = queen_full
 	first_guard = true
 	stack_shown = 0.0                    # (the bar refills before your eyes)
@@ -6444,8 +6470,7 @@ func _af_farewell(who: String) -> void:
 
 
 func _af_encounter(k: int, after: float = 0.0) -> void:
-	# Load the one plate before the reveal. Drawing never has to load a sprite sheet.
-	boss_title_art = _texture("res://art/arcade/ui/boss_titles/title_%s.png" % AF_CAST[k])
+	boss_intro.prepare(str(AF_CAST[k]), _name(), boss == "final")
 	boss_hide_at = INF
 	af_k = k
 	af_kind = "encounter"
@@ -6585,63 +6610,21 @@ func _draw_af_farewell(felt: Rect2) -> void:
 		host.txt_c(c.x, box.position.y + 12, tag, "label", Color(host.IVORY, cover))
 
 
-# Reveal the original pixels on a continuous clock. Two soft, moving edges meet
-# in the centre and travel outwards. The text never resizes or changes layers.
-func _boss_plate(c: Vector2, progress: float, alpha: float, tint: Color) -> void:
-	if progress <= 0.0 or alpha <= 0.0:
-		return
-	var cv: CanvasItem = host.canvas
-	var size := boss_title_art.get_size()
-	var at := (c - Vector2(size.x * 0.5, 1)).round()
-	var ink := Color(1, 1, 1, alpha)
-	if progress >= 1.0:
-		cv.draw_texture(boss_title_art, at, ink)
-		return
-	var half_w := int(size.x) / 2
-	var feather := 10
-	var reach := (half_w + feather) * smoothstep(0.0, 1.0, progress)
-	var solid := maxi(0, floori(reach) - feather)
-	if solid > 0:
-		var src := Rect2(half_w - solid, 0, 2 * solid, size.y)
-		cv.draw_texture_rect_region(boss_title_art, Rect2(at + src.position, src.size), src, ink)
-	# Partial coverage keeps the leading edge moving between whole pixels at any frame rate.
-	for i in range(solid, mini(half_w, ceili(reach))):
-		ink.a = alpha * smoothstep(0.0, float(feather), reach - i)
-		for x in [half_w - 1 - i, half_w + i]:
-			var src := Rect2(x, 0, 1, size.y)
-			cv.draw_texture_rect_region(boss_title_art, Rect2(at + src.position, src.size), src, ink)
-	var light := alpha * sin(PI * progress)
-	for side in [-1, 1]:
-		var edge := at + Vector2(half_w + side * maxf(0, reach - feather * 0.5), size.y * 0.5)
-		_af_spark(edge, 3.0, tint, light)
-		_af_spark(edge + Vector2(0, -17), 1.5, tint, light * 0.8)
-		_af_spark(edge + Vector2(0, 17), 1.5, tint, light * 0.8)
-
-
-# Aurelith and each Hunt boss share the same three-second entrance.
-func _draw_af_encounter(felt: Rect2) -> void:
+# Aurelith and the Hunt bosses share the same three-second entrance.
+func _intro_alpha() -> float:
 	var t := clock - af_at
 	if af_kind != "encounter" or t < 0.0 or t >= 3.0 or clock >= boss_hide_at + 0.18:
-		return
-	var col := Color(str(AF_TONES[af_k]))
-	var u := clampf((t - 0.05) / 0.72, 0.0, 1.0)
+		return 0.0
 	var out := 1.0 - smoothstep(2.4, 3.0, t)
 	if clock >= boss_hide_at:
 		out *= 1.0 - smoothstep(0.0, 0.18, clock - boss_hide_at)
-	var c := Vector2(felt.get_center().x, felt.position.y + 170)
-	var x := roundf(170.0 * u)
-	if boss_title_art != null:
-		_boss_plate(c, u, out, col)
-	elif x > 5 and out > 0.02:
-		_af_frame(Rect2(c.x - x, c.y, x * 2, 70), Color(col, out))
-		if x >= 160:
-			var small := "AURELITH" if af_k in [10, 11] else ("FINAL BOSS" if boss == "final" else "MINI BOSS")
-			var big := "THE GILDED QUEEN" if af_k == 10 else ("THE SHADOW QUEEN" if af_k == 11 else _name().to_upper())
-			host.txt_c(c.x, c.y + 14, small, "micro", Color(col, out))
-			host.txt_c(c.x, c.y + 30, big, "strong", Color(host.IVORY, out))
-	for i in 18:
-		var a := fmod(t * 0.54 + i * 0.318, 1.0)
-		_af_spark(Vector2(felt.position.x + 50 + (i * 53) % 360, felt.position.y + 150 - 127 * a), 1.6 * sin(a * PI), col, sin(a * PI) * u * out)
+	return out
+
+
+func _draw_af_encounter(felt: Rect2) -> void:
+	var alpha := _intro_alpha()
+	if alpha > 0.0:
+		boss_intro.draw(host.canvas, Vector2(felt.get_center().x, felt.position.y + 209), clock - af_at, alpha)
 
 
 # Now and then, behind the dealer: fireflies, drifting leaves, a flock far off, a shooting star (one every 23 s or so).
@@ -7185,20 +7168,27 @@ func _spell_strip(id: String, inner: Rect2, moving: bool, alpha: float) -> void:
 	var tex = tile_art["bar_" + id]
 	if tex == null:
 		return
+	# The sheet is a vertical stack of 132 x 19 frames. Sample only the
+	# interior of ONE frame, then fill the slot, including both hover passes.
+	# A narrow phone can crop the left pattern to protect the icon at right.
 	var w := minf(inner.size.x, 130.0)
-	# The source animation still has 19px frames even on a taller phone button.
 	var h := minf(inner.size.y, 17.0)
 	var to := Rect2(inner.position + Vector2(inner.size.x - w, floorf((inner.size.y - h) / 2)), Vector2(w, h))
+	var x := 1.0
+	if host.touch and inner.size.y > 17:
+		to = inner
+		w = clampf(roundf(17.0 * inner.size.x / inner.size.y), 94.0, 130.0)
+		x = 131.0 - w
 	var frames: int = maxi(1, (tex as Texture2D).get_height() / 19)
 	if not moving or frames == 1:
-		host.canvas.draw_texture_rect_region(tex, to, Rect2(1, 1, w, h), Color(1, 1, 1, alpha))
+		host.canvas.draw_texture_rect_region(tex, to, Rect2(x, 1, w, h), Color(1, 1, 1, alpha))
 		return
 	# one loop every 2 seconds (the v2 pack's 24 frames at 12 fps), each frame faded into the next so it glides
 	var pos := fposmod(clock / 2.0, 1.0) * frames
 	var f := int(pos) % frames
 	var g := (f + 1) % frames
-	host.canvas.draw_texture_rect_region(tex, to, Rect2(1, f * 19 + 1, w, h), Color(1, 1, 1, alpha))
-	host.canvas.draw_texture_rect_region(tex, to, Rect2(1, g * 19 + 1, w, h), Color(1, 1, 1, alpha * (pos - floorf(pos))))
+	host.canvas.draw_texture_rect_region(tex, to, Rect2(x, f * 19 + 1, w, h), Color(1, 1, 1, alpha))
+	host.canvas.draw_texture_rect_region(tex, to, Rect2(x, g * 19 + 1, w, h), Color(1, 1, 1, alpha * (pos - floorf(pos))))
 
 
 # A band of light sweeping across a picture, left to right, once every `every` seconds (the patrons' hover, 10 Dec).
@@ -7575,7 +7565,7 @@ func draw(area: Rect2) -> void:
 			say = "The horn sounds: this game is the Hunt. Bets doubled."
 		if _final_table():
 			if first_guard:
-				say = "First win drains up to half. A double or 21 breaks through."
+				say = "First win takes at most half, even on a split or 21." if dealer == "queen" else "First win drains up to half. A double or 21 breaks through."
 			elif crown_losses < CROWN_LIMIT:
 				say = "Win before you lose gold on 3 deals to earn a crown."
 			else:
@@ -8449,13 +8439,18 @@ func _spell_button(id: String, r: Rect2, n: int) -> void:
 		cv.draw_rect(r.grow(2), Color(col, 0.3 + 0.12 * sin(clock * 6.0)))
 	cv.draw_rect(r, col if can else host.EDGE)
 	cv.draw_rect(r.grow(-1), host.PANEL_HOVER if lit else (host.PANEL if can else host.BTN_OFF))
-	# its own picture behind the words (art/arcade/spells/<id>.png, tools/dev/gloaming_spell_art.py; 10 Dec): eight
-	# frames, the first at rest, all of them looping, faded one into the next, while the pointer is on it
-	_spell_strip(id, r.grow(-1), host.hover == bid, 1.0 if can else 0.45)
-	if tile_art.get("bar_" + id) != null:
-		if lit:
-			cv.draw_rect(r.grow(-1), Color(1, 1, 1, 0.07))
+	# Keep the charge and rental together at the right. Shift the artwork
+	# just enough for longer status words to leave the symbol visible.
 	var seal := str(seals.get(id, ""))
+	var left := "TIED" if id == tied else "SPUN" if id == spun else ("ANY" if seal == "glass" else str(int(charges.get(id, 0))))
+	var counter := "body" if host.touch and (left.length() == 1 or r.size.x >= 174) else "micro"
+	var count_w: float = host.width(left, counter)
+	var art := r.grow(-1)
+	if host.touch:
+		art.size.x -= maxf(0, ceilf(count_w) - 8)
+	_spell_strip(id, art, host.hover == bid, 1.0 if can else 0.45)
+	if tile_art.get("bar_" + id) != null and lit:
+		cv.draw_rect(r.grow(-1), Color(1, 1, 1, 0.07))
 	var finished: bool = seal != "" or dark.has("spell/" + id)
 	if finished:
 		# a sealed or dark spell wears its finish: the art carries its own mark at the left (prism, crown, crescent, crystal)
@@ -8466,22 +8461,33 @@ func _spell_button(id: String, r: Rect2, n: int) -> void:
 	var both: bool = seal != "" and dark.has("spell/" + id)     # (two marks at the left: the words start after them)
 	var caption := "%d  %s" % [n, SPELLS[id][0]]
 	var face := "label"
+	var offset := 24.0 if both else 20.0
 	if host.touch:
-		var room := r.size.x - (68 if both else 62)
+		if finished:
+			offset = maxf(offset, roundf(r.size.x * 0.118) + 3)
+		var room := art.size.x - offset - 42
 		if host.width(caption, "strong") <= room:
 			face = "strong"
 		elif host.width(caption, "body") <= room:
 			face = "body"
-	host.txt(Vector2(r.position.x + (24 if both else 20), r.get_center().y - (6.5 if face == "label" else 10.0)), caption, face, host.INK if can else host.MUTED)
+		# Fade the pattern under the label, leaving the animated symbol clear.
+		var a := Vector2(r.position.x + offset - 4, r.position.y + 2)
+		var b := Vector2(minf(art.end.x - 19, a.x + host.width(caption, face) + 38), r.end.y - 2)
+		var shade := Color(0.035, 0.02, 0.09, 0.65)
+		var fade := Color(shade, 0)
+		cv.draw_polygon(PackedVector2Array([a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]), PackedColorArray([shade, fade, fade, shade]))
+	host.txt(Vector2(r.position.x + offset, r.get_center().y - (6.5 if face == "label" else 10.0)), caption, face, host.INK if can else host.MUTED)
 	var rl := _rent_left("spell", id)
+	var cy := r.get_center().y
 	if rl > 0:
-		_rent_badge(Vector2(r.end.x - 52, r.position.y + 2), rl)
-	var left := "TIED" if id == tied else "SPUN" if id == spun else ("ANY" if seal == "glass" else str(int(charges.get(id, 0))))
-	var counter := "body" if host.touch and r.size.x >= 174 else "micro"
-	var count_w: float = host.width(left, counter)
+		if host.touch:
+			cy -= 5
+			_rent_badge(Vector2(r.end.x - 20, r.end.y - 13), rl)
+		else:
+			_rent_badge(Vector2(r.end.x - 52, r.position.y + 2), rl)
 	if host.touch:
-		cv.draw_rect(Rect2(r.end.x - count_w - 7, r.get_center().y - 8, count_w + 5, 16), Color(0.05, 0.03, 0.1, 0.82))
-	host.txt(Vector2(r.end.x - 5 - count_w, r.get_center().y - (10.0 if counter == "body" else 6.5)), left, counter, host.RED if id == tied or id == spun else (host.GOLD if can else host.MUTED))
+		cv.draw_rect(Rect2(r.end.x - count_w - 7, cy - 8, count_w + 5, 16), Color(0.05, 0.03, 0.1, 0.82))
+	host.txt(Vector2(r.end.x - 5 - count_w, cy - (10.0 if counter == "body" else 6.5)), left, counter, host.RED if id == tied or id == spun else (host.GOLD if can else host.MUTED))
 	if seal != "" and not finished:
 		var s := Vector2(r.end.x - 34, r.get_center().y)
 		var sc := Color("#e889b8") if seal == "red" else (Color("#ffd75a") if seal == "gold" else Color("#c8f0ff"))
@@ -9327,6 +9333,8 @@ func _draw_shoe(felt: Rect2) -> void:
 			_draw_back(Rect2(c + lift - Vector2(15, 29), Vector2(30, 42)), Color("#ffe0a0"))
 		return
 	var s := _shoe_at()
+	# Leave the count clear of the tall crests. The hit box follows the shoe.
+	s.y -= roundf(15.0 * smoothstep(0.0, 0.42, clock - af_at) * _intro_alpha())
 	# twelve levels, full to nearly empty, by how much of your deck is left in it
 	var lvl := clampi(roundi(11.0 * (1.0 - float(pile.size()) / maxi(1, deck.size()))), 0, 11)
 	cv.draw_texture_rect_region(SHOE_LEVELS, Rect2(s - Vector2(34, 22), Vector2(68, 44)), Rect2(0, lvl * 44, 68, 44))
