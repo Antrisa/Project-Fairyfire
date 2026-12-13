@@ -57,7 +57,7 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 	if total>avail and has_price:
 		spacer=3
 		total-=4
-	if total>avail and id.begins_with("bet/"):
+	if total>avail and id.begins_with("bet/") and price.length()>4:
 		word=word.left(1)
 		total=host.width(word,"label")+spacer+host.width(price,"label")
 	var symbol:int=SYMBOLS.get(id,-1)

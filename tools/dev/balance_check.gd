@@ -350,10 +350,173 @@ func _spinner() -> void:
 					_check(g._outcome()[0] == ("lose" if trick else "win"), "Only the Hag can use a held Toad")
 
 
+# Start a real deal, then use known cards to isolate main-bet settlement.
+func _hunt_deal(button: int, cash: int = 100) -> void:
+	_table()
+	g.round_no = 6
+	g.oath = 1
+	g.gold = cash
+	g._to_bet()
+	g.press("bet/%d" % button)
+	g.mine = [g._sample(10, 1), g._sample(10, 2)]
+	g.theirs = [g._sample(10, 0), g._sample(9, 2)]
+
+
+func _pursuit() -> void:
+	_table()
+	host.best["cards_wins"] = 1
+	host.best["cards_tip_sit"] = 1
+	g.oath_sel = 0
+	g._deck_go()
+	_check(g._bet_names() == ["Low", "Bet", "High"] and g._bets() == [1, 2, 3], "Classic bets")
+	_check(not host.best.has("cards_tip_pursuit"), "Classic does not consume the Hunt lesson")
+	g.oath_sel = 1
+	g._deck_go()
+	_check(g.dealer == "sorrel" and g._bets() == [1, 3, 3] and g._bet_names() == ["Low", "High", "Pursuit"], "Three options at table one")
+	_check(g.said.contains("Pursuit") and g.said.contains("3 gold") and g.said.contains("win 2") and g.said.contains("lose 5") and g.said.contains("full purse"), "Sorrel teaches the trade to a returning player")
+	_check(not g._teach_pursuit(), "Sorrel does not repeat the lesson")
+	g._deck_go()
+	_check(not g.said.contains("Pursuit"), "Subsequent Hunts use regular greetings")
+	g.house_broken = true
+	g.fp_depth = 1
+	_check(g._bets() == [2, 4, 8] and g._bet_names()[2] == "High", "Free Play bets after the Hunt")
+	g._bet(2)
+	_check(g.stake == 8 and g.pursuit_unit == 0, "Free Play High is never Pursuit")
+	_hunt_deal(2, 29)
+	_check(g.phase == "bet" and g.gold == 29 and g.pursuit_unit == 0, "Cannot risk more than available")
+	g.gold = 30
+	g.wagers = ["court"]
+	g.wager_on = "court"
+	g._bet(2)
+	_check(g.phase == "bet" and g.gold == 30, "Side bet fee reserved before Pursuit")
+	g.wager_on = ""
+	g._bet(2)
+	_check(g.phase == "deal" and g.pursuit_unit == 10 and g.stake == 30, "Exact funds allow Pursuit")
+	_hunt_deal(2)
+	g._pay("win", "", false, false)
+	_check(g.gold == 120 and g.dealer_stack == 50 and g.tally.back().amount == 20, "Pursuit earns 20 and drains 50")
+	_hunt_deal(2)
+	var rng_after_deal: int = g.rng.state
+	_hunt_deal(1)
+	_check(g.rng.state == rng_after_deal, "Matching High and Pursuit stakes deal the same seeded hand")
+	g._pay("win", "", false, false)
+	_check(g.stake == 30 and g.gold == 130 and g.dealer_stack == 70, "High pays the ordinary 30")
+	_hunt_deal(2)
+	g._pay("lose", "", false, false)
+	_check(g.gold == 70 and g.dealer_stack == 130 and g.queen_full == 100, "All 30 pass above the starting purse")
+	g._to_bet()
+	g.save_market()
+	g = Game.new(host)
+	_check(g.phase == "bet" and g.pursuit_unit == 0 and g.dealer_stack == 130 and g.queen_full == 100, "Surplus survives a checkpoint without changing the usual cap")
+	g._bet(0)
+	g._pay("lose", "", false, false)
+	_check(g.dealer_stack == 130 and g.gold == 60, "Low does not accidentally erase the surplus")
+	_hunt_deal(1)
+	g.dealer_stack = 98
+	g._pay("lose", "", false, false)
+	_check(g.gold == 70 and g.dealer_stack == 100, "High refills only up to the ordinary cap")
+	_hunt_deal(2)
+	g.warded = true
+	g._pay("lose", "", false, false)
+	_check(g.gold == 100 and g.dealer_stack == 100, "Ward prevents both sides of a loss")
+	_hunt_deal(2)
+	g._pay("push", "", false, false)
+	_check(g.gold == 100 and g.dealer_stack == 100, "No transfer on a push")
+	_hunt_deal(2)
+	g.mine[0].silver = true
+	g._pay("lose", "", false, false)
+	_check(g.gold == 85 and g.dealer_stack == 115, "Transfer only what Silver actually costs")
+	_hunt_deal(2)
+	g.stake *= 2
+	g.doubled = true
+	g._pay("win", "", false, false)
+	_check(g.gold == 150 and g.dealer_stack == 20, "A double adds the extra stake once")
+	_hunt_deal(2)
+	g._pay("win", "", true, false)
+	_check(g.gold == 135 and g.dealer_stack == 35, "Natural bonus kept")
+	_hunt_deal(2)
+	g.patrons = ["thorn", "leprechaun"]
+	g._pay("win", "", false, false)
+	_check(g.gold == 150 and g.dealer_stack == 20 and g.lep_pot == 5, "Trade follows multipliers and precedes the pot")
+	_hunt_deal(2)
+	g.boss = "final"
+	g.first_guard = true
+	g.queen_full = 80
+	g.dealer_stack = 80
+	g._pay("win", "", false, false)
+	_check(g.gold == 120 and g.guard_blocked and g.dealer_stack == 40, "Pursuit respects the first guard")
+	_hunt_deal(2)
+	g.boss = "mid"
+	g._pay("lose", "", false, false)
+	_check(g.gold == 70 and g.dealer_stack == 130 and g.queen_full == 130, "Boss bar still grows")
+	_hunt_deal(2)
+	g.split_done = [{"cards": [g._sample(10, 1), g._sample(8, 0)], "stake": 30, "doubled": false}]
+	g._finish()
+	_check(g.gold == 90 and g.dealer_stack == 80, "Both split hands settle with the same Pursuit terms")
+
+
+func _pack_sales() -> void:
+	_table(["magpie", "cat"])
+	g.seats = 2
+	g.phase = "shop"
+	g.shop_items = [{"kind": "pack", "id": "patron", "price": 6, "sold": false}]
+	g.press("seat/0")
+	g.press("buy/0")
+	g.pack_choices = ["patron/bee", "patron/squirrel", "patron/harper"]
+	g.rented = [["patron", "cat", 0], ["spell", "flip", 0]]
+	var original: Array = g.pack_choices.duplicate()
+	_check(g.sell_what == "" and g.gold == 94 and g.phase == "pack", "New pack clears a shop selection")
+	g.press("pack/0")
+	_check(g.pack_choices == original and g.pack_left == 1, "Full seats do not consume a pick")
+	g.press("seat/0")
+	_check(g._sale_label().contains("Magpie") and g.gold == 94, "Selecting previews a price")
+	g.press("seat/0")
+	_check(g.sell_what == "", "Selecting again cancels")
+	g.press("seat/1")
+	g.press("sell")
+	g.press("sell")
+	_check(g.patrons == ["magpie"] and g.gold == 94 + Game.SELL_PATRON, "One sale, one credit")
+	_check(g.phase == "pack" and g.pack_choices == original and g.pack_left == 1, "Patron sale preserves cards and pick count")
+	g.press("pack/2")
+	_check(g.patrons == ["magpie", "harper"] and g.phase == "shop" and g.sell_what == "", "Keep a patron without skipping")
+	g.max_spells = 2
+	g.spells = ["flip", "peek"]
+	g.seals = {"flip": "gold"}
+	g.charges = {"flip": 0, "peek": 1}
+	g.resume_to = "enter_shop"
+	g._open_pack("mega_spell")
+	g.pack_choices = ["spell/ward", "spell/echo", "spell/trim", "spell/redraw", "spell/hex"]
+	original = g.pack_choices.duplicate()
+	g.press("cast/flip")
+	_check(g._sale_label().contains("Flip") and g.spells.size() == 2, "Spent spell can be selected")
+	g.press("sell")
+	_check(g.phase == "pack" and g.pack_left == 2 and g.pack_choices == original, "Free mega pack retains both picks")
+	_check(g.spells == ["peek"] and not g.charges.has("flip") and not g.seals.has("flip") and g.gold == 97 + Game.SELL_SPELL, "Sold spell leaves no seal or charge")
+	_check(g.rented.is_empty(), "Both sold rentals are retired")
+	g.press("pack/0")
+	_check(g.spells == ["peek", "ward"] and g.pack_left == 1 and g.phase == "pack", "First mega pick uses the empty slot")
+	g.press("cast/peek")
+	g.press("sell")
+	g.press("pack/0")
+	_check(g.spells == ["ward", "echo"] and g.phase == "shop" and g.pack_left == 0, "Second pick returns to the correct market")
+	_table(["leprechaun"])
+	g.lep_pot = 19
+	g.resume_to = "shop"
+	g._open_pack("patron")
+	g.press("seat/0")
+	g.press("sell")
+	_check(g.gold == 119 and g.lep_pot == 0, "Pack sale honours the Leprechaun pot")
+	g.press("cast/peek")
+	g.press("skip")
+	_check(g.sell_what == "" and g.spells.has("peek") and g.gold == 119, "Skip never sells a selection")
+
+
 func _initialize() -> void:
 	seed(10455)
 	host = Host.new()
 	host.touch = false
+	_pursuit()
+	_pack_sales()
 	_wagers()
 	_splits()
 	_copies()

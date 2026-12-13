@@ -137,6 +137,37 @@ func _run() -> void:
 	var was: int = game.gold
 	await _click("buy/0")
 	_check(game.patrons.has("magpie") and game.gold == was - 6, "Mouse purchases once without a second tap")
+	_deal()
+	game.oath = 1
+	game._fresh_run()
+	_key(KEY_2)
+	_check(game.stake == 3 and game.pursuit_unit == 0, "Hunt key 2 is High")
+	game._to_bet()
+	_key(KEY_3)
+	_check(game.pursuit_unit == 1 and game.stake == 3, "Hunt key 3 is Pursuit")
+	game._to_bet()
+	await _click("bet/2")
+	_check(game.pursuit_unit == 1 and game.phase == "deal", "Click Pursuit")
+	game._to_bet()
+	game.resume_to = "shop"
+	game.patrons = ["magpie"]
+	game.seats = 1
+	game._open_pack("patron")
+	game.pack_choices = ["patron/bee", "patron/mouse", "patron/firefly"]
+	game.pack_at = game.clock - 4
+	await _click("seat/0")
+	await _click("sell")
+	await _click("pack/2")
+	_check(game.phase == "shop" and game.patrons == ["firefly"], "Sell a patron while choosing a pack")
+	game.spells = ["flip","peek"]
+	game.max_spells = 2
+	game._open_pack("spell")
+	game.pack_at = game.clock - 4
+	game.pack_choices = ["spell/trim", "spell/ward", "spell/redraw"]
+	await _click("cast/flip")
+	await _click("sell")
+	await _click("pack/1")
+	_check(game.spells == ["peek", "ward"] and game.phase == "shop", "Sell a spell while choosing a pack")
 	host.game = null
 	game = null
 	view.queue_free()

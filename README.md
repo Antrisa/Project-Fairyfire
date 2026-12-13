@@ -5,8 +5,21 @@ A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as 
 
 ## Experimental PC build
 
-This branch brings the [mobile v4 gameplay](https://github.com/Antrisa/Project-Fairyfire/commit/6ba1d13c57a2bff16b233c28a1b0aafaedaf1267) to the desktop table.
-It keeps the original PC layout, mouse input and keyboard shortcuts. Use the mobile branch for the phone UI.
+This branch shares the v5 rules with `experimental-mobile` and keeps the desktop table, mouse controls and keyboard shortcuts.
+
+Sorrel explains Pursuit at the first Hunt table. With a 10-gold minimum and no modifiers, the three bets work as follows.
+
+| Hunt bet | Risk | Win | Dealer loses on a win | Dealer gains on a loss |
+| --- | ---: | ---: | ---: | --- |
+| Low | 10 | 10 | 10 | 10 up to the starting purse |
+| High | 30 | 30 | 30 | 30 up to the starting purse |
+| Pursuit | 30 | 20 | 50 | All 30, even with a full purse |
+
+Bosses always keep your losses. Pursuit trades one minimum bet of profit for two extra minimum bets of damage after multipliers, once per winning hand. A push transfers nothing. Protections and the first boss guard still apply. Classic and Free Play keep their original bets.
+
+While a pack is open, click one of your seated patrons or a spell in the sidebar. Choose **Sell** to collect the displayed price, or select the same item again to cancel. Dragging to the bin discards it for free. Your options and remaining picks stay in the pack.
+
+Press **1** for Low, **2** for High or **3** for Pursuit in the Hunt.
 
 - Hover over a market offer to see its rules, the gold you would have left and an estimate of how many low bets that covers. Borrowed powers can change the next bet.
 - In the Hunt, taking Fairy Gold after a win from deal 10 onward also drains up to one low bet from the dealer.
