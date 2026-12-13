@@ -1,9 +1,56 @@
 extends RefCounted
-# The bitmap fonts the table draws with: letter cells and widths, from Echo Landing's datapad (datapad/art.gd).
-# label, body and strong draw from the hard-edged copies in art/arcade/font_*_crisp.png (scripts/host.gd CRISP);
-# micro and title draw from the sheets here.
-const TEXTURES := {
-	"f_micro": preload("res://art/fonts/f_micro.png"),
-	"f_title": preload("res://art/fonts/f_title.png"),
+# Lay out in table units. Only the glyphs are rasterized at the display resolution.
+# Signika variable font (SIL OFL 1.1, art/fonts/Signika-OFL.txt).
+const FACE := preload("res://art/fonts/Signika.ttf")
+# Font size, baseline from top of the old label cell, weight.
+const STYLES := {
+	"compact": Vector3i(9, 9, 550),
+	"micro": Vector3i(10, 9, 550),
+	"rank": Vector3i(11, 9, 700),
+	"label": Vector3i(11, 11, 550),
+	"body": Vector3i(13, 13, 550),
+	"strong": Vector3i(15, 15, 700),
+	"title": Vector3i(22, 21, 700),
 }
-const FONTS := {"micro":{"cw":13,"ch":17,"advance":[5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5]},"label":{"cw":15,"ch":19,"advance":[3,3,5,7,6,10,8,3,4,4,6,6,3,4,3,5,6,6,6,6,6,6,6,6,6,6,3,3,6,6,6,5,10,8,7,7,8,6,6,8,8,4,4,7,6,10,9,9,7,9,7,6,6,8,7,11,7,7,6,4,5,4,6,5,7,7,7,6,7,6,4,6,7,3,3,7,3,11,7,7,7,7,5,5,5,7,6,9,6,6,5,4,6,4,6]},"body":{"cw":17,"ch":21,"advance":[3,3,5,8,7,11,9,3,4,4,7,7,3,4,3,5,7,7,7,7,7,7,7,7,7,7,3,3,7,7,7,6,12,8,8,8,9,7,7,9,10,4,3,8,7,12,10,10,8,10,8,7,7,9,8,12,8,7,7,4,5,4,7,6,8,7,8,6,8,7,4,7,8,3,3,7,3,12,8,8,8,8,5,6,5,8,7,10,7,7,6,5,7,5,7]},"strong":{"cw":18,"ch":22,"advance":[4,4,7,9,8,13,10,4,5,5,8,8,4,4,4,6,8,8,8,8,8,8,8,8,8,8,4,4,8,8,8,7,13,10,9,9,10,8,8,10,11,5,5,9,8,13,11,11,9,11,9,8,8,11,9,14,9,9,8,5,6,5,7,6,8,8,9,7,9,8,5,8,9,4,4,9,4,14,9,9,9,9,6,7,6,9,8,12,8,8,7,6,8,6,8]},"title":{"cw":29,"ch":33,"advance":[6,7,12,16,14,23,19,7,8,8,14,14,7,8,7,10,14,14,14,14,14,14,14,14,14,14,7,7,14,14,14,12,22,17,17,16,18,14,14,18,19,8,8,17,14,24,20,20,16,20,16,14,14,19,16,24,17,16,14,8,10,8,13,10,15,15,16,13,16,15,10,14,16,8,8,16,8,25,16,15,16,16,11,12,11,16,14,21,14,14,12,10,14,10,14]},"clock":{"cw":25,"ch":29,"advance":[13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13,13]},"mid":{"cw":22,"ch":26,"advance":[5,5,8,12,10,16,14,5,6,6,10,10,5,6,5,7,10,10,10,10,10,10,10,10,10,10,5,5,10,10,10,9,16,12,12,11,13,10,10,13,14,6,6,12,10,17,15,14,11,14,12,10,10,14,12,17,12,11,10,6,7,6,10,7,11,11,11,9,11,11,7,10,12,6,6,11,6,18,12,11,11,11,8,9,8,12,10,15,10,10,9,7,10,7,10]}}
+var faces := {}
+var widths := {}
+
+
+func _init() -> void:
+	for key in STYLES:
+		var style: Vector3i = STYLES[key]
+		if not faces.has(style.z):
+			var font := FontVariation.new()
+			font.base_font = FACE
+			font.variation_opentype = {"weight": style.z}
+			faces[style.z] = font
+		widths[key] = {}
+
+
+func width(s: String, key: String) -> float:
+	var cache: Dictionary = widths[key]
+	if not cache.has(s):
+		var style: Vector3i = STYLES[key]
+		var font: Font = faces[style.z]
+		if cache.size() >= 1024:
+			cache.clear()  # dynamic totals and hand messages need a bounded cache
+		cache[s] = font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, style.x).x
+	return cache[s]
+
+
+func draw(cv: CanvasItem, at: Vector2, s: String, key: String, ink: Color, shadow: bool, zoom: float = 1.0) -> void:
+	if s.is_empty():
+		return
+	var style: Vector3i = STYLES[key]
+	var font: Font = faces[style.z]
+	# This includes both integer and fractional window scaling, even on the splash layer.
+	var pixels := maxf(1.0, cv.get_viewport().get_stretch_transform().get_scale().x * zoom)
+	var origin := ((at + Vector2(0, style.y)) * pixels).round() / pixels
+	if shadow and ink.get_luminance() > 0.35 and ink.a > 0.5:
+		_line(cv, font, origin + Vector2(0, 1.0 / pixels), s, style.x, Color(0.03, 0.02, 0.07, 0.8 * ink.a), pixels)
+	_line(cv, font, origin, s, style.x, ink, pixels)
+
+
+func _line(cv: CanvasItem, font: Font, origin: Vector2, s: String, size: int, ink: Color, pixels: float) -> void:
+	cv.draw_string(font, origin, s, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size, ink,
+			TextServer.JUSTIFICATION_WORD_BOUND, TextServer.DIRECTION_AUTO, TextServer.ORIENTATION_HORIZONTAL, pixels)

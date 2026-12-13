@@ -64,6 +64,7 @@ var music_director              # scripts/music_player.gd (the game asks it for 
 var volumes := {"master": 1.0, "music": 0.8, "sounds": 1.0}
 var fullscreen := true
 static var web := OS.has_feature("web")   # the itch.io browser build
+var _last_window_size := Vector2i.ZERO
 var window_scale := 2           # the window's size: 640 x 360 times this
 var saved_run = null            # a run left earlier, held back while the title is up (Continue brings it back)
 var menu                        # scripts/menus.gd
@@ -72,9 +73,12 @@ var sound_takes := {}           # name -> [AudioStream, ...] when it has several
 var last_take := {}
 var _saved_text := ""           # the save as last written, to write only when it changed
 var _save_wait := 0.0
+var _quitting := false
 
 
 func _ready() -> void:
+	if not web and not OS.has_feature("mobile"):
+		get_tree().auto_accept_quit = false
 	_setup_input()
 	_load_settings()
 	_setup_buses()
@@ -92,7 +96,6 @@ func _ready() -> void:
 	music_director.host = host
 	menu = Menus.new(host, self)
 	host.menu = menu
-	get_tree().root.size_changed.connect(_fit_scale)
 	_apply_window()
 	_fit_scale()
 	if Splash.shown:
@@ -146,12 +149,22 @@ func reset_save() -> void:
 
 
 func quit_game() -> void:
-	if host.game != null:
+	if _quitting:
+		return
+	if host != null and host.game != null:
 		host.game.save_market()
 	save_game()
 	if web:
 		return                           # (a browser page can't close itself; the menus show no Quit there)
-	get_tree().quit()
+	var tree := get_tree()
+	_quitting = true
+	if not tree.auto_accept_quit:
+		# Give the audio thread a chance to release active streams before shutdown.
+		tree.paused = true
+		for player in find_children("*", "AudioStreamPlayer", true, false):
+			player.stop()
+		await tree.create_timer(0.08, true, false, true).timeout
+	tree.quit()
 
 
 static func is_web() -> bool:
@@ -170,6 +183,10 @@ func saved_run_line() -> String:
 
 
 func _process(delta: float) -> void:
+	# An integer-scaled viewport can stay 640 x 360 through a window resize.
+	# The viewport's size_changed signal can miss that change, especially on Web.
+	if get_window().size != _last_window_size:
+		_fit_scale()
 	# the game writes into host.best as it goes (a run's end, a deck picked, a tip seen): save soon after it changes
 	var g = host.game if host != null else null
 	if saved_run != null and g != null and not str(g.phase) in ["title", "decks", "book"]:
@@ -190,7 +207,10 @@ func _notification(what: int) -> void:
 		back.pressed = true
 		Input.parse_input_event(back)
 		return
-	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		quit_game()
+		return
+	if what == NOTIFICATION_APPLICATION_PAUSED:
 		if host != null and host.game != null:
 			host.game.save_market()      # (only keeps anything while the market is open, as in Echo Landing)
 		save_game()
@@ -328,7 +348,8 @@ func _fit_scale() -> void:
 	if web:                              # (the browser's own Esc or F11 may have left fullscreen)
 		fullscreen = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 	var root := get_tree().root
-	var w := Vector2(root.size)
+	_last_window_size = root.size
+	var w := Vector2(_last_window_size)
 	var fit := minf(w.x / 640.0, w.y / 360.0)
 	var whole := floorf(fit)
 	var sharp := whole >= 1.0 and whole / fit >= 0.85

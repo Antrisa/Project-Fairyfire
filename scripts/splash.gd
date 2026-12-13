@@ -17,7 +17,7 @@ static var shown := false
 # In a browser (scripts/main.gd is_web) the splash first waits on black for a click or a key: the browser keeps the
 # sound off until the page is clicked, and the click also gives the game the keyboard.
 var wait_click := false
-var host                          # scripts/host.gd (its bitmap fonts draw the "click to play" words)
+var host                          # scripts/host.gd (its text renderer draws the "click to play" words)
 var words: Node2D
 
 var t := 0.0

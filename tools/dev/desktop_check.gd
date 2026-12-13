@@ -1,0 +1,145 @@
+extends SceneTree
+# godot --headless --audio-driver Dummy --script res://tools/dev/desktop_check.gd
+# Use the real host's hit boxes and input dispatch without touching a player's save or mouse.
+const Host = preload("res://scripts/host.gd")
+const Game = preload("res://scripts/arcade_cards.gd")
+var view := SubViewport.new()
+var host := Host.new()
+var game
+var failed := false
+var checks := 0
+
+
+func _check(ok: bool, what: String) -> void:
+	checks += 1
+	if not ok:
+		failed = true
+		push_error(what)
+
+
+func _click(id: String) -> void:
+	host.canvas.queue_redraw()
+	await process_frame
+	await process_frame
+	var at := Vector2.ZERO
+	for hit in host.hits:
+		if hit[0] == id and hit[2]:
+			at = hit[1].get_center()
+			break
+	_check(at != Vector2.ZERO, "No enabled hit box for " + id)
+	if at == Vector2.ZERO:
+		return
+	var move := InputEventMouseMotion.new()
+	move.position = at
+	view.push_input(move, true)
+	host.handle_input(move)
+	_check(host.hover == id, "Mouse missed " + id)
+	for down in [true, false]:
+		var button := InputEventMouseButton.new()
+		button.button_index = MOUSE_BUTTON_LEFT
+		button.position = at
+		button.pressed = down
+		host.handle_input(button)
+
+
+func _key(code: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	host.handle_input(event)
+
+
+func _deal() -> void:
+	host.best = {}
+	host.start()
+	game = host.game
+	game.rng.seed = 10455
+	game._fresh_run()
+	game._to_bet()
+	game.af_kind = ""
+	game.shift_done = true
+	game.clock = 65
+	game.enter_at = -10
+	game.said_t = 0
+
+
+func _pair() -> void:
+	_deal()
+	_key(KEY_2)
+	_check(game.phase == "deal" and game.stake == game._bets()[1], "Number key selects middle bet")
+	game.queue.clear()
+	game.phase = "turn"
+	game.mine = [game._sample(4, 0), game._sample(4, 1)]
+	game.theirs = [game._sample(6, 2), game._sample(10, 3)]
+	game.pile = [game._sample(3, 0), game._sample(7, 1)]
+
+
+func _type_check() -> void:
+	for id in Game.PATRONS:
+		var name: String = game._plate(id)
+		var face := "compact" if host.width(name, "micro") > 34 else "micro"
+		_check(host.width(name, face) <= 36, "Patron label too wide for " + id)
+	for tab in Game.BOOK_TABS:
+		var kind: String = tab[1]
+		for id in game._book_ids(kind):
+			var page: String = kind + "/" + id
+			var text: String = Game.DEALERS[id][1] if kind == "dealer" else game._describe(page)[2]
+			var rows := host.lines(412, text, "label")
+			_check(rows <= (2 if kind == "dealer" else 3), "Grimoire rule overlaps a row for " + page)
+			if Game.UNLOCKS.has(page):
+				_check(host.lines(412, "To unlock: " + str(Game.UNLOCKS[page]), "label") <= 1, "Long unlock for " + page)
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	seed(10455)
+	var main := preload("res://scripts/main.gd").new()
+	main._setup_input()
+	main.free()
+	view.size = Vector2i(640, 360)
+	root.add_child(view)
+	view.add_child(host)
+	host.set_process(false)
+	_deal()
+	_type_check()
+	await _click("bet/0")
+	_check(game.phase == "deal" and game.stake == game._bets()[0], "Click selects low bet")
+	_pair()
+	await _click("cast/peek")
+	_check(game.peeked and game.charges.peek == 0, "Click casts Peek once")
+	_check(not host.touch and host.touch_armed.is_empty(), "Mouse must stay in desktop mode")
+	_key(KEY_1)
+	_check(game.mine.back().neg and game.charges.flip == 0, "First spell shortcut")
+	await _click("hit")
+	_check(game.mine.size() == 3, "Hit click draws a card")
+	_key(KEY_S)
+	_check(game.phase == "dealer", "End turn shortcut")
+	_pair()
+	_key(KEY_P)
+	_check(game.split_wait.size() == 1 and game.mine.size() == 2, "Split shortcut")
+	_pair()
+	_key(KEY_D)
+	_check(game.doubled and game.mine.size() == 3, "Double shortcut")
+	_pair()
+	_key(KEY_H)
+	_check(game.mine.size() == 3, "Hit shortcut")
+	await _click("deckview")
+	_check(game.deck_view, "Click opens deck")
+	_key(KEY_SPACE)
+	_check(not game.deck_view and game.phase == "turn", "Space returns to table")
+	game.phase = "shop"
+	game._reserve_next()
+	game._stock()
+	game.shop_items[0] = {"kind": "patron", "id": "magpie", "price": 6, "sold": false}
+	var was: int = game.gold
+	await _click("buy/0")
+	_check(game.patrons.has("magpie") and game.gold == was - 6, "Mouse purchases once without a second tap")
+	host.game = null
+	game = null
+	view.queue_free()
+	await process_frame
+	print("Desktop checks: ", "FAIL" if failed else "PASS", " (", checks, ")")
+	quit(1 if failed else 0)

@@ -64,9 +64,9 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 	if id=="leave_shop" and caption=="Face the Queen": symbol=4
 	var icon_space:=17 if symbol>=0 and enabled and total+17<=avail else 0
 	var scale_x:=minf(1.0,avail/maxf(total,1.0))
-	var at:=pos+Vector2(left+roundf((avail-total*scale_x-icon_space)*.5),1 if h==20 else 0)
+	var at:=pos+Vector2(left+roundf((avail-total*scale_x-icon_space)*.5),roundf((h-14)*.5))
 	if icon_space>0:
-		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,4),Vector2(13,11)),Rect2(symbol*13,100,13,11))
+		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,2),Vector2(13,11)),Rect2(symbol*13,100,13,11))
 		at.x+=icon_space
 	if scale_x<1:
 		cv.draw_set_transform(at,0.0,Vector2(scale_x,1))

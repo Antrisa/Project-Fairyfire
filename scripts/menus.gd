@@ -104,7 +104,7 @@ func cancel() -> bool:
 		return false
 	if str(g.phase) == "title":
 		if title_menu() and not main.is_web():     # (no Quit in a browser)
-			confirm("Quit Glimmerjack?", func(): main.quit_game())
+			confirm("Quit Glimmerjack?", main.quit_game)
 			return true
 		return false
 	if str(g.phase) in ["decks", "book"]:
@@ -135,7 +135,7 @@ func press(id: String) -> void:
 				main.continue_run()
 		"new":
 			if main.saved_run != null:
-				confirm("Start a new run? Your saved run will be lost.", func(): main.new_run())
+				confirm("Start a new run? Your saved run will be lost.", main.new_run)
 			else:
 				main.new_run()
 		"grimoire":
@@ -145,14 +145,14 @@ func press(id: String) -> void:
 		"settings": open("settings")
 		"credits": open("credits")
 		"quit":
-			confirm("Quit Glimmerjack?", func(): main.quit_game())
+			confirm("Quit Glimmerjack?", main.quit_game)
 		"resume": close()
 		"leave":
 			stack.clear()
 			if g != null:
 				g.cancel()               # the run is kept (saved) and the title comes back
 		"quit_run":
-			confirm(("Quit?" if OS.has_feature("mobile") else "Quit to desktop?") + " Your run is saved at the start of this hand.", func(): main.quit_game())
+			confirm(("Quit?" if OS.has_feature("mobile") else "Quit to desktop?") + " Your run is saved at the start of this hand.", main.quit_game)
 		"yes":
 			var yes := ask_yes
 			close()
@@ -165,7 +165,7 @@ func press(id: String) -> void:
 		"scale_up": main.set_window_scale(main.window_scale + 1)
 		"credits_next": credits_page = 1 - credits_page
 		"reset_save":
-			confirm("Reset your save? All wins, decks and stats are lost.", func(): main.reset_save())
+			confirm("Reset your save? All wins, decks and stats are lost.", main.reset_save)
 		_:
 			if id.begins_with("vol/"):
 				var p := id.split("/")
@@ -355,10 +355,12 @@ func _draw_credits(view: Rect2) -> void:
 				y += 11
 			y += 7
 	else:
+		host.txt(Vector2(x, y), "Signika © 2018 The Signika Project Authors. SIL Open Font License 1.1.", "label", host.INK)
+		y += 17
 		host.txt(Vector2(x, y), "This game uses Godot Engine (godotengine.org/license).", "label", host.INK)
 		y += 15
 		var text := Engine.get_license_text().replace("\n\n", " \n ").replace("\n", " ")
 		for para in text.split(" \n ", false):
-			y = host.wrap(Vector2(x, y), w, para.strip_edges(), "micro", host.MUTED, 9.0) + 3
+			y = host.wrap(Vector2(x, y), w, para.strip_edges(), "micro", host.MUTED, 11.0) + 3
 	_btn("credits_next", Rect2(r.position.x + 20, r.end.y - 30, 100, BTN_H), "Licences" if credits_page == 0 else "Credits")
 	_btn("back", Rect2(r.end.x - 120, r.end.y - 30, 100, BTN_H), "Back", true)

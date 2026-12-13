@@ -7495,7 +7495,7 @@ func draw(area: Rect2) -> void:
 	if tip != "":
 		# the tip sits above the BEST line; a long one grows upward on its own plate (over the charm slots if it must),
 		# so it never runs past the bottom (Zachary, 10 Dec: "charm text going past bottom")
-		var tw: float = side - 50
+		var tw: float = side - 18
 		var th: float = 12.0 * host.lines(tw, tip, "label")
 		var free_y: float = maxf(panel.end.y - 86, held_y + 46)       # the room under the charm slots
 		var ty: float = maxf(panel.position.y + 4, minf(free_y, panel.end.y - 24 - th))
@@ -7595,7 +7595,7 @@ func _draw_numbers(felt: Rect2, c: Dictionary) -> void:
 func _tag(at: Vector2, s: String, col: Color) -> void:
 	var w: float = host.width(s, "micro") + 8
 	host.canvas.draw_rect(Rect2(at.x, at.y, w, 13), Color(0.04, 0.03, 0.09, 0.78))
-	host.txt(Vector2(at.x + 4, at.y), s, "micro", col)
+	host.txt(Vector2(at.x + 4, at.y + 1), s, "micro", col)
 
 
 func _fireflies(felt: Rect2) -> void:
@@ -7712,6 +7712,24 @@ func _card_marks(c: Dictionary, at: Vector2) -> void:
 		host.txt(at + Vector2(14, 31), "+%d" % bloom, "micro", Color("#d0408a"))
 
 
+# Cover only the tiny printed index on the face-up sprite. Keep the original suits,
+# court paintings, gilt border and card backs at the table's pixel resolution.
+func _draw_rank(c: Dictionary, at: Vector2) -> void:
+	var rank := int(c.rank)
+	var court := rank >= 11
+	var neg := bool(c.neg)
+	var label := ("-" if neg else "") + str(RANKS[rank])
+	var ink := Color(COURT_INK[int(c.suit)])
+	ink = ink.lightened(0.55) if neg else ink.darkened(0.29)
+	var glyphs: float = host.width(label, "rank")
+	var w := maxf(7.0 if court else (13.0 if rank == 10 else 8.0), glyphs + 1.0)
+	var inset := 1.5 if court else 2.0
+	var index := Rect2(at + Vector2(inset, inset), Vector2(w, 8.5 if court else 9.0))
+	host.canvas.draw_rect(index, Color("#2a2238") if neg else Color("#f2efe7"))
+	var pos := Vector2(index.get_center().x - glyphs * 0.5, index.position.y - 1.0)
+	host.typeface.draw(host.canvas, pos, label, "rank", ink, false)
+
+
 func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: String = "") -> void:
 	var cv: CanvasItem = host.canvas
 	var r := Rect2(at, Vector2(30, 42))
@@ -7743,6 +7761,7 @@ func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: 
 		cv.draw_texture_rect_region(sheet, r, Rect2((int(c["rank"]) - 1) * 30, (int(c["suit"]) + (4 if neg else 0)) * 42, 30, 42))
 		if bool(c["gilt"]):
 			cv.draw_texture_rect_region(sheet, r, Rect2(3 * 30, 8 * 42, 30, 42))
+		_draw_rank(c, at)
 		return
 	var face := Color("#f2efe7")
 	if star:
@@ -8007,7 +8026,8 @@ func _patron_card(i: int, r: Rect2, carried: bool = false) -> void:
 	cv.draw_rect(Rect2(divider - Vector2(0,1), Vector2(1,3)), Color("#ffe7aa"))
 	var label := Color("#ffb5c2") if bargain or taken else (Color("#ffe391") if bright else Color("#fff2d2"))
 	var caption := _plate(id)
-	host.txt_c(r.get_center().x, pic.end.y + 4, caption, "micro", label)
+	var plate_face := "compact" if host.width(caption, "micro") > 34 else "micro"
+	host.txt_c(r.get_center().x, pic.end.y + 4, caption, plate_face, label)
 	if hot and fposmod(clock, 0.6) < 0.05 and rng.randf() < 0.5:
 		_sparks(Vector2(rng.randf_range(r.position.x, r.end.x), r.position.y + 4), 1, edge, 25.0)
 	if taken:
@@ -8099,7 +8119,11 @@ func _spell_button(id: String, r: Rect2, n: int) -> void:
 	if rl > 0:
 		_rent_badge(Vector2(r.end.x - 52, r.position.y + 2), rl)
 	var left := "TIED" if id == tied else "SPUN" if id == spun else ("ANY" if seal == "glass" else str(int(charges.get(id, 0))))
-	host.txt(Vector2(r.end.x - 5 - host.width(left, "micro"), r.position.y + 3), left, "micro", host.RED if id == tied or id == spun else (host.GOLD if can else host.MUTED))
+	# The moving artwork behind this count can be nearly white.
+	var count_w: float = maxf(12, host.width(left, "micro") + 5)
+	var counter := Rect2(r.end.x - count_w - 2, r.position.y + 2, count_w, r.size.y - 4)
+	cv.draw_colored_polygon(host.cut_rect(counter, 2), Color(0.055, 0.04, 0.105, 0.88))
+	host.txt_c(counter.get_center().x, counter.position.y + 2, left, "micro", host.RED if id == tied or id == spun else (host.GOLD if can else host.MUTED))
 	if seal != "" and not finished:
 		var s := Vector2(r.end.x - 34, r.get_center().y)
 		var sc := Color("#e889b8") if seal == "red" else (Color("#ffd75a") if seal == "gold" else Color("#c8f0ff"))
@@ -8158,7 +8182,8 @@ func _draw_side(p: Rect2) -> void:
 		host.canvas.draw_rect(deck_r, host.PANEL_HOVER)
 		tip = "See your whole deck."
 	host.txt(Vector2(x, y), "DECK %d CARDS  (VIEW)" % deck.size(), "micro", host.TEAL if host.hover == "deckview" else host.MUTED)
-	host.txt(Vector2(x, y + 10), "SHADOW %d  TRICK %d  GILT %d" % [negs, stars, gilts], "micro", host.MUTED)
+	var counts := "SHADOW %d  TRICK %d  GILT %d" % [negs, stars, gilts]
+	host.txt(Vector2(x, y + 10), counts, "compact" if host.width(counts, "micro") > p.size.x - 18 else "micro", host.MUTED)
 	y += 24
 	y += 6                               # (no rule here: the sidebar art has its gold inset)
 	host.txt(Vector2(x, y), "SPELLS %d/%d  ONCE A ROUND" % [_spells_used(), max_spells], "micro", host.MUTED)
@@ -8191,6 +8216,9 @@ func _draw_peek(felt: Rect2) -> void:
 	if not phase in ["bet", "deal", "insure", "turn", "dealer", "result"]:
 		return                           # only at the table: it sat over the market's tiles (Z, 12 Dec)
 	var w := Rect2(felt.end.x - 60, felt.end.y - PATRON_H - 82, 48, 66)
+	# Inactive split hands occupy the right edge. Keep their totals visible.
+	if not split_wait.is_empty() or not split_done.is_empty():
+		w.position.x = felt.position.x + 12
 	if not UiFrames.nine(host.canvas, "small_frame", w):
 		host.panel(w)
 	host.canvas.draw_rect(Rect2(w.position + Vector2(3, 2), Vector2(w.size.x - 6, 10)), Color("#8fd0ff", 0.22))
@@ -8686,9 +8714,11 @@ func _draw_book(felt: Rect2) -> void:
 		var cap := str(BOOK_TABS[i][0]).capitalize() + ("" if kind == "stats" else " %d" % found)
 		TableButtons.draw(host, clock, "book_tab/%d" % i, Rect2(tx + i * (tw + 4), felt.position.y + 48, tw, 18), cap, i == book_tab)
 	var kind := str(BOOK_TABS[book_tab][1])
+	# Keep room for the longest three-line rules below the last row of portraits.
+	var nav_y := felt.position.y + 237
 	if kind == "stats":
 		_draw_stats(felt)
-		TableButtons.draw(host, clock, "book_close", Rect2(felt.get_center().x - 50, felt.position.y + 227, 100, 20), "Back", true)
+		TableButtons.draw(host, clock, "book_close", Rect2(felt.get_center().x - 50, nav_y, 100, 20), "Back", true)
 		return
 	var ids := _book_ids(kind)
 	var hover_o := ""
@@ -8715,9 +8745,9 @@ func _draw_book(felt: Rect2) -> void:
 		var leaves := maxi(1, ceili(ids.size() / float(leaf)))
 		book_page = clampi(book_page, 0, leaves - 1)
 		if leaves > 1:
-			TableButtons.draw(host, clock, "book_leaf/-1", Rect2(felt.position.x + 14, felt.position.y + 227, 40, 20), "<", false, book_page > 0)
-			TableButtons.draw(host, clock, "book_leaf/1", Rect2(felt.end.x - 54, felt.position.y + 227, 40, 20), ">", false, book_page < leaves - 1)
-			host.txt_c(felt.end.x - 84, felt.position.y + 232, "%d/%d" % [book_page + 1, leaves], "micro", host.MUTED)
+			TableButtons.draw(host, clock, "book_leaf/-1", Rect2(felt.position.x + 14, nav_y, 40, 20), "<", false, book_page > 0)
+			TableButtons.draw(host, clock, "book_leaf/1", Rect2(felt.end.x - 54, nav_y, 40, 20), ">", false, book_page < leaves - 1)
+			host.txt_c(felt.end.x - 84, nav_y + 5, "%d/%d" % [book_page + 1, leaves], "micro", host.MUTED)
 		ids = ids.slice(book_page * leaf, (book_page + 1) * leaf)
 		for i in ids.size():
 			var o := "%s/%s" % [kind, ids[i]]
@@ -8727,7 +8757,7 @@ func _draw_book(felt: Rect2) -> void:
 			else:
 				cv.draw_rect(r, Color("#0d0a18"))
 				cv.draw_rect(r.grow(-1), Color("#120e1f"))
-				host.txt_c(r.get_center().x, r.get_center().y - 4, "?" if _unlocked(o) else "LOCKED", "strong" if _unlocked(o) else "micro", Color(0.3, 0.26, 0.4))
+				host.txt_c(r.get_center().x, r.get_center().y - 4, "?" if _unlocked(o) else "LOCKED", "strong" if _unlocked(o) else "compact", Color(0.3, 0.26, 0.4))
 			if r.has_point(host.pointer()):
 				hover_o = o
 				cv.draw_polyline(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]), Color("#f0cc60"), 1.0)
@@ -8741,7 +8771,7 @@ func _draw_book(felt: Rect2) -> void:
 			d = _describe(hover_o)
 	var pw: float = felt.size.x - 28
 	var ph: float = 28.0 if d.is_empty() else 16.0 + 12.0 * host.lines(pw - 16, str(d[2]), "label")
-	var plate := Rect2(felt.position.x + 14, felt.position.y + 223 - ph, pw, ph)
+	var plate := Rect2(felt.position.x + 14, nav_y - 4 - ph, pw, ph)
 	cv.draw_colored_polygon(host.cut_rect(plate, 3), Color(0.04, 0.03, 0.09, 0.94))
 	if hover_o == "":
 		host.txt_c(plate.get_center().x, plate.position.y + 10, "POINT AT A PAGE", "micro", host.MUTED)
@@ -8753,7 +8783,7 @@ func _draw_book(felt: Rect2) -> void:
 	else:
 		host.txt(plate.position + Vector2(8, 3), str(d[1]).to_upper(), "micro", host.GOLD)
 		host.wrap(plate.position + Vector2(8, 13), pw - 16, str(d[2]), "label", host.SCREEN_TEXT, 12.0)
-	TableButtons.draw(host, clock, "book_close", Rect2(felt.get_center().x - 50, felt.position.y + 227, 100, 20), "Back", true)
+	TableButtons.draw(host, clock, "book_close", Rect2(felt.get_center().x - 50, nav_y, 100, 20), "Back", true)
 
 
 # A bargain, the Reflecting Pool or anything from a mega pack: it gets a little extra shine as it turns over.
@@ -9308,7 +9338,8 @@ func _draw_over(felt: Rect2) -> void:
 		else:
 			cv.draw_line(Vector2(px, felt.position.y + 70 + 180 * a), Vector2(px - 3, felt.position.y + 79 + 180 * a), Color("#8fd0ff", 0.42 * sin(PI * a)), 1.0)
 	cv.draw_set_transform(Vector2(lx, ly + 70), 0.0, Vector2(2, 2))
-	host.txt_c(0, 0, "VICTORY" if won else "BANKRUPT", "strong", tone)
+	var banner := "VICTORY" if won else "BANKRUPT"
+	host.typeface.draw(cv, Vector2(-host.width(banner, "strong") * 0.5, 0), banner, "strong", tone, host.text_shadow, 2.0)
 	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	host.txt_c(lx, ly + 104, ("THE HUNT IS YOURS." if oath >= 1 else "YOUR NAME IS YOURS AGAIN.") if won else "THE HOUSE KEEPS YOUR NAME.", "micro", host.IVORY)
 	var why := ("\"%s\"  - Sorrel" % flirt_line) if won and flirt_line != "" else (over_why if over_why != "" else ("" if won else _over_line()))

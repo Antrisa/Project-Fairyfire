@@ -3,8 +3,8 @@ extends CanvasLayer
 # arcade cabinet (Project-Deneb scripts/arcade.gd, art24) and keeps the same names, so the game script runs unchanged:
 # canvas, hits, hover, drag_id, dragging, txt/txt_c/wrap/width/lines, button, panel, cut_rect, scope, dot, sfx, best,
 # record, hide_game, main, and the fae colours. Only the fae look is kept; Belt Runner, Three in a row and the
-# datapad look stay in Echo Landing. Drawn in the base 640 x 360 canvas (the window shows it at a whole multiple).
-const Pad = preload("res://scripts/fonts.gd")
+# datapad look stay in Echo Landing. The table stays in 640 x 360 units.
+const Typography = preload("res://scripts/fonts.gd")
 const Cards = preload("res://scripts/arcade_cards.gd")
 const Menus = preload("res://scripts/menus.gd")
 
@@ -36,6 +36,7 @@ var BTN_OFF := Color("#221b36")
 var PANEL_HOVER := Color("#3a2f5c")
 var BRAND := "Glimmerjack"
 var SUB := "FAE CASINO"
+var typeface := Typography.new()
 var text_shadow := true          # light words get a dark drop shadow (txt)
 
 var open := false
@@ -454,60 +455,13 @@ func cut_rect(r: Rect2, c: float) -> PackedVector2Array:
 		Vector2(r.position.x, r.end.y - c), r.position + Vector2(0, c)])
 
 
-# The datapad's label, body and strong sheets have soft (anti-aliased) edges, which turn into fuzzy blocks when the
-# window blows the 640 x 360 canvas up 3x or 4x (Zachary, 9 Dec: "some of the words are fuzzy hard to read, cards
-# a little fuzzy on numbers"). The arcade draws them from hard-edged copies instead: same glyphs and spacing, each
-# pixel fully on or off like the micro font's.
-const CRISP := {
-	"label": preload("res://art/arcade/font_label_crisp.png"),
-	"body": preload("res://art/arcade/font_body_crisp.png"),
-	"strong": preload("res://art/arcade/font_strong_crisp.png"),
-}
-
-
-# The label sheet is redrawn by hand for the arcade (10 Dec, Zachary: "alot of the text is also still hard to read";
-# tools/dev/gloaming_font.py): a 5 x 7 pixel font with real descenders, so it has its own advances.
-const LABEL_ADVANCE := [4,2,4,6,6,6,6,2,3,3,6,6,3,5,2,6,6,4,6,6,6,6,6,6,6,6,2,3,5,5,5,6,6,6,6,6,6,6,6,6,6,4,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,3,6,3,6,6,3,6,6,5,6,6,5,6,6,2,4,5,4,6,6,6,6,6,5,5,5,6,6,6,6,6,6,4,2,4,6]
-
-
-func _advance(font: String, idx: int) -> int:
-	if font == "label":
-		return int(LABEL_ADVANCE[idx])
-	return int(Pad.FONTS[font].advance[idx])
-
-
-# Text in one of the datapad's bitmap fonts: micro, label, body or strong.
-# (text_shadow is set at the top: the fae look always has it)
-
-
+# Wrapping and drawing must use the same face and metrics.
 func txt(at: Vector2, s: String, font: String, col: Color) -> void:
-	var f: Dictionary = Pad.FONTS[font]
-	var atlas: Texture2D = CRISP[font] if CRISP.has(font) else Pad.TEXTURES["f_" + font]
-	# (Zachary, 10 Dec: "the text is still kinda hard to read everywhere"): in the fae look, light words sit on a
-	# one-pixel dark shadow, down and to the right, so they stand off the busy felt and the patterned panels
-	if text_shadow and col.get_luminance() > 0.35 and col.a > 0.5:
-		var sx := at.x
-		var sh := Color(0.03, 0.02, 0.07, 0.9 * col.a)
-		for i in s.length():
-			var si := clampi(s.unicode_at(i) - 32, 0, 94)
-			if si != 0:
-				var sa := Rect2((si % 16) * int(f.cw), floori(si / 16.0) * int(f.ch), int(f.cw), int(f.ch))
-				canvas.draw_texture_rect_region(atlas, Rect2(roundf(sx) + 1, roundf(at.y) + 1, int(f.cw), int(f.ch)), sa, sh)
-			sx += _advance(font, si)
-	var x := at.x
-	for i in s.length():
-		var idx := clampi(s.unicode_at(i) - 32, 0, 94)
-		if idx != 0:
-			var area := Rect2((idx % 16) * int(f.cw), floori(idx / 16.0) * int(f.ch), int(f.cw), int(f.ch))
-			canvas.draw_texture_rect_region(atlas, Rect2(roundf(x), roundf(at.y), int(f.cw), int(f.ch)), area, col)
-		x += _advance(font, idx)
+	typeface.draw(canvas, at, s, font, col, text_shadow)
 
 
 func width(s: String, font: String) -> float:
-	var w := 0.0
-	for i in s.length():
-		w += _advance(font, clampi(s.unicode_at(i) - 32, 0, 94))
-	return w
+	return typeface.width(s, font)
 
 
 func txt_c(center_x: float, y: float, s: String, font: String, col: Color) -> void:
