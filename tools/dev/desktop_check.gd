@@ -42,6 +42,30 @@ func _click(id: String) -> void:
 		host.handle_input(button)
 
 
+func _drag_offer(id: String, end: Vector2) -> void:
+	host.canvas.queue_redraw()
+	await process_frame
+	await process_frame
+	var start := Vector2.ZERO
+	for hit in host.hits:
+		if hit[0] == id and hit[2]:
+			start = hit[1].get_center()
+	_check(start != Vector2.ZERO, "Draggable offer exists")
+	for at in [start, end]:
+		var motion := InputEventMouseMotion.new()
+		motion.position = at
+		view.push_input(motion, true)
+		host.handle_input(motion)
+		host.canvas.queue_redraw()
+		await process_frame
+		await process_frame
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = at
+		click.pressed = at == start
+		host.handle_input(click)
+
+
 func _key(code: Key) -> void:
 	var event := InputEventKey.new()
 	event.keycode = code
@@ -136,7 +160,9 @@ func _run() -> void:
 	game.shop_items[0] = {"kind": "patron", "id": "magpie", "price": 6, "sold": false}
 	var was: int = game.gold
 	await _click("buy/0")
-	_check(game.patrons.has("magpie") and game.gold == was - 6, "Mouse purchases once without a second tap")
+	_check(game.gold == was and game.market.pinned, "Clicking pins without spending")
+	await _click("market_accept")
+	_check(game.patrons.has("magpie") and game.gold == was - 6, "Buy button purchases exactly once")
 	_deal()
 	game.oath = 1
 	game._fresh_run()
@@ -158,6 +184,8 @@ func _run() -> void:
 	await _click("seat/0")
 	await _click("sell")
 	await _click("pack/2")
+	_check(game.patrons.is_empty() and game.pack_left == 1, "Inspect without consuming a pick")
+	await _click("market_accept")
 	_check(game.phase == "shop" and game.patrons == ["firefly"], "Sell a patron while choosing a pack")
 	game.spells = ["flip","peek"]
 	game.max_spells = 2
@@ -167,7 +195,36 @@ func _run() -> void:
 	await _click("cast/flip")
 	await _click("sell")
 	await _click("pack/1")
+	await _click("pack/1")
 	_check(game.spells == ["peek", "ward"] and game.phase == "shop", "Sell a spell while choosing a pack")
+	_deal()
+	game.phase = "shop"
+	game.next_dealer = "puck"
+	game.patrons.clear()
+	game.gold = 100
+	game.shop_items = [{"kind":"patron", "id":"horn", "price":6, "sold":false}, {"kind":"patron", "id":"harper", "price":6, "sold":false}]
+	await _drag_offer("buy/1", Vector2(540, 146))
+	_check(game.gold == 100 and game.patrons.is_empty(), "No spending on the wrong bar")
+	await _drag_offer("buy/1", game.seat_row.get_center())
+	_check(game.gold == 94 and game.patrons == ["harper"] and game.shop_items[1].sold, "Drop a Patron into the bar")
+	game._open_pack("spell")
+	game.resume_to = "shop"
+	game.pack_at = game.clock - 4
+	game.pack_choices = ["spell/trim", "spell/ward", "spell/redraw"]
+	await _drag_offer("pack/1", game.side_at.position + Vector2(50, 98))
+	_check(game.spells.has("ward") and game.phase == "shop" and game.gold == 94, "Drop a spell onto the sidebar")
+	game._open_pack("charm")
+	game.pack_at = game.clock - 4
+	game.pack_choices = ["charm/clover", "charm/gilt", "charm/ace"]
+	await _drag_offer("pack/0", Vector2(game.side_at.get_center().x, game.held_y + 24))
+	_check(game.held.size() == 1 and game.held[0].id == "clover" and game.phase == "shop", "Drop a charm into inventory")
+	game.phase = "over"
+	game.beaten = ["Sorrel"]
+	game.dealer = "puck"
+	await _click("record_all")
+	_check(game.record_all, "See more with a single dealer")
+	_key(KEY_ESCAPE)
+	_check(not game.record_all, "Return without restarting")
 	host.game = null
 	game = null
 	view.queue_free()

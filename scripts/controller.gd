@@ -208,12 +208,14 @@ func _matches(id: String, options: Array) -> bool:
 func _allowed(id: String, enabled: bool) -> bool:
 	if screen.begins_with("menu/"):
 		return enabled
+	if id == "market_accept":
+		return false  # A on a focused card already accepts it
 	match screen:
 		"busy", "title", "deal", "dealer", "dying", "farewell": return false
 		"book": return id.begins_with("book/") or (enabled and id.begins_with("book_"))
 		"story": return id == "hunt_story"
 		"deckview": return false
-		"record": return id == "record_all"
+		"record": return enabled and id in ["record_all", "record_prev", "record_next"]
 		"dice": return enabled and (id.begins_with("die/") or id == "die_ok")
 		"switch": return id.begins_with("glam/")
 		"target": return id.begins_with("hand/")
@@ -221,7 +223,7 @@ func _allowed(id: String, enabled: bool) -> bool:
 		"pickdark": return enabled and _matches(id, ["seat/", "cast/", "skip"])
 		"pick", "pickspell", "swap": return enabled and _matches(id, ["pick/", "seal/", "swap/", "skip", "seal_card"])
 		"pack", "reward", "sweep":
-			if not _matches(id, ["pack/", "offer/", "sweep/", "skip", "sell", "seat/", "cast/", "held/", "deckview", "route/"]):
+			if not _matches(id, ["pack/", "offer/", "sweep/", "skip", "sell", "market_page", "market_cancel", "seat/", "cast/", "held/", "deckview", "route/"]):
 				return false
 	# Unaffordable items still have descriptions. Activation rechecks enabled.
 	return enabled or _matches(id, ["shoe_tip", "chips_tip", "route/", "power/", "pack/", "offer/", "buy/"])
@@ -415,7 +417,7 @@ func _accept(h) -> void:
 
 
 func _can_manage(h) -> bool:
-	return not _menu(h) and h.game.draggable(focus) and screen in ["bet", "insure", "turn", "result", "pack", "shop", "reward", "sweep"]
+	return not _menu(h) and not h.game.market.is_card(h.game, focus) and h.game.draggable(focus) and screen in ["bet", "insure", "turn", "result", "pack", "shop", "reward", "sweep"]
 
 
 func _manage(h) -> void:

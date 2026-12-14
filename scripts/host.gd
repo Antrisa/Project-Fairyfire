@@ -148,6 +148,9 @@ func handle_input(event: InputEvent) -> void:
 		return
 	if pad.handle(self, event):
 		return
+	if game.record_all and event.is_action_pressed("cancel"):
+		game.press("record_all")
+		return
 	if menu != null and (menu.active() or event.is_action_pressed("cancel")):
 		if _menu_input(event):
 			return
@@ -173,6 +176,8 @@ func handle_input(event: InputEvent) -> void:
 		dragging = false
 		if carried:
 			game.drop(held, canvas.get_local_mouse_position())
+		elif game.market.is_card(game, held):
+			game.market.select_card(game, held, true)
 		else:
 			sfx(str(game.press_sound(held)) if game.has_method("press_sound") else "click")
 			game.press(held)
@@ -185,6 +190,9 @@ func handle_input(event: InputEvent) -> void:
 			drag_id = id                 # wait for the release: it may be a drag
 			drag_from = canvas.get_local_mouse_position()
 			dragging = false
+			return
+		if game.market.is_card(game, id):
+			game.market.select_card(game, id, true)
 			return
 		if id != "":
 			# the Gloaming Table's buttons make their own sounds (hit, double, a spell...); the rest a soft tock (10 Dec)
@@ -285,7 +293,7 @@ static func _from_finger(event: InputEvent) -> bool:
 # Tap once to pick, again to use: the things that spend something.
 func _confirm_first(id: String) -> bool:
 	var ph := str(game.phase)
-	if id.begins_with("buy/"):
+	if game.market.is_card(game, id):
 		return true
 	if id.begins_with("cast/"):
 		return not ph in ["shop", "pickdark"]     # (in the shop a tap only marks a spell to sell)
@@ -375,7 +383,11 @@ func _touch_input(event: InputEventMouse) -> void:
 			game.cancel()
 		_park()
 		return
+	if now == "touch_confirm" and game.market.is_card(game, touch_armed):
+		now = touch_armed
 	if _confirm_first(now) and touch_armed != now:
+		if game.market.is_card(game, now):
+			game.market.select_card(game, now)
 		touch_armed = now                         # picked: its tip shows; tap again to use it
 		hover = now
 		sfx("gt_hover", 1.1, -6.0)

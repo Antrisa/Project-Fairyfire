@@ -257,7 +257,11 @@ func _run() -> void:
 	paused = true
 	for player in m.find_children("*", "AudioStreamPlayer", true, false):
 		player.stop()
-	await create_timer(0.12, true, false, true).timeout
+	# Fixed-fps tests can run faster than the mixer. Let the audio thread release the voices.
+	var drain_until := Time.get_ticks_msec() + 250
+	while Time.get_ticks_msec() < drain_until:
+		OS.delay_msec(4)
+		await process_frame
 	g = null
 	h.game = null
 	m.queue_free()
@@ -533,6 +537,18 @@ func _extras() -> void:
 	_tap(JOY_BUTTON_B)
 	await _draw()
 	_check(not g.record_all and pad.focus == "record_all", "Return to results")
+	for i in 15:
+		g.beaten.append("The Moth Queen")
+	await _draw()
+	await _pick("record_all")
+	await _pick("record_next")
+	await _pick("record_next")
+	_check(g.record_all and g.run_record.page == 2, "Pad reaches final dealer")
+	await _pick("record_prev")
+	_check(g.run_record.page == 1, "Pad turns pages back")
+	_tap(JOY_BUTTON_B)
+	await _draw()
+	_check(not g.record_all and pad.focus == "record_all", "Close pagination with B")
 	await _pick("keep")
 	_check(g.phase == "shop", "Continue after winning")
 	var was: int = g.gold
