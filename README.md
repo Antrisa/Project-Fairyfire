@@ -3,9 +3,21 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
-## Experimental PC build
+## Experimental PC build v9
 
-This branch shares the v7 rules with `experimental-mobile` and keeps the desktop table, mouse controls and keyboard shortcuts.
+This branch shares the v9 rules with `experimental-mobile` and keeps the desktop table, mouse controls and keyboard shortcuts.
+
+## Free Play and run records
+
+After the final boss, empty each purse in five deals. Losses refill it. The first target scales from the boss's starting purse. Subsequent tables raise the base stake and the number of Low bets needed to clear the purse. Check the next Low and purse in the Moonlit Market before spending. The Free Play record counts dealers defeated.
+
+On victory or defeat, **See more** opens the numbered list in play order. The loss screen shows who beat you, how the run ended and a line from the dealer. Classic tables survived with gold still in the purse count as clears for the Hunt Horn. Only emptied purses count as defeats. Older saves can show entries marked **Cleared** if the outcome was not recorded.
+
+## Rewards and the Moonlit Market
+
+Patrons, spells and charms use equal-size cards. The illustration reacts once when focused. The separate detail panel shows the effect and any live bonus. Use **More** for long descriptions. The Harper shows its accumulated multiplier. The Hunt Horn shows the multiplier from cleared tables and any Echo Bell copying it. Moon Hare previews the next win.
+
+Hover to compare offers. Click a card to pin it, then use the action button. You can also drag an offer to the matching inventory bar. On a gamepad, move the focus to inspect a card and press **A** to take it.
 
 **Winning hands pay gold. Empty a dealer’s purse for one prize.** In Classic, lasting five games with gold still in the dealer’s purse opens the Moonlit Market without a free choice. In the Hunt you must clear every table. Aurelith’s two forms count as one dealer.
 
@@ -34,14 +46,14 @@ While a pack is open, click one of your seated patrons or a spell in the sidebar
 
 Press **1** for Low, **2** for High or **3** for Pursuit in the Hunt.
 
-- Hover over a market offer to see its rules, the gold you would have left and an estimate of how many low bets that covers. Borrowed powers can change the next bet.
+- Shop cards show the gold remaining after a purchase and warn if it would leave you below the next Low.
 - The Hunt’s final bosses still guard the first winning hand. A winning double, 21 or −21 breaks that guard.
 - Win the final table with fewer than three losing main deals to earn a crown. A split counts once by net result. Both Queen forms count together. See Grimoire > Stats.
 - Signika renders at the window's display scale. The logo, illustrations and frames retain the original pixel art. The [font licence](art/fonts/Signika-OFL.txt) ships inside the game pack.
 
 ## Steam Deck and gamepads
 
-The v8 PC build includes gamepad controls and an x86-64 Linux export. The table keeps its 16:9 layout. On a 1280×800 screen it occupies 1280×720 with 40 pixels at the top and bottom. The same controls work in the Windows build. No external launcher is required.
+The v9 PC build includes gamepad controls and an x86-64 Linux export. The table keeps its 16:9 layout. On a 1280×800 screen it occupies 1280×720 with 40 pixels at the top and bottom. The same controls work in the Windows build. No external launcher is required.
 
 | Control | Action |
 | --- | --- |
@@ -67,13 +79,12 @@ godot --headless --import
 godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/boss_intro_check.gd
 godot --headless --audio-driver Dummy --script res://tools/dev/balance_check.gd
 godot --headless --audio-driver Dummy --script res://tools/dev/desktop_check.gd
-godot --headless --audio-driver Dummy --script res://tools/dev/controller_check.gd
+godot --audio-driver Dummy --fixed-fps 60 --resolution 1280x800 --script res://tools/dev/controller_check.gd
 godot --headless --export-release "Linux" build/linux/Glimmerjack.x86_64
 godot --headless --export-release "Windows Desktop" build/windows/Glimmerjack.exe
-godot --headless --export-release "Web" build/web/index.html
 ```
 
-Linux and Windows x64 each use a single executable with an embedded pack. The Windows build is unsigned. The Web export is single-threaded. Serve the contents of `build/web/` over HTTP or zip them with `index.html` at the archive root for itch.io.
+Linux and Windows x64 each use a single executable with an embedded pack. The Windows build is unsigned.
 
 ## Layout
 
