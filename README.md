@@ -3,7 +3,21 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
-## Mobile test v7
+## Mobile test v9
+
+This branch shares the v9 rules with `experimental-pc` and uses a touch layout that accounts for the camera cutout.
+
+## Free Play and run records
+
+After the final boss, empty each purse in five deals. Losses refill it. The first target scales from the boss's starting purse. Subsequent tables raise the base stake and the number of Low bets needed to clear the purse. Check the next Low and purse in the Moonlit Market before spending. The Free Play record counts dealers defeated.
+
+On victory or defeat, **See more** opens the numbered list in play order. The loss screen shows who beat you, how the run ended and a line from the dealer. Classic tables survived with gold still in the purse count as clears for the Hunt Horn. Only emptied purses count as defeats. Older saves can show entries marked **Cleared** if the outcome was not recorded.
+
+## Rewards and the Moonlit Market
+
+Patrons, spells and charms use equal-size cards. The illustration reacts once when focused. The separate detail panel shows the effect and any live bonus. Use **More** for long descriptions. The Harper shows its accumulated multiplier. The Hunt Horn shows the multiplier from cleared tables and any Echo Bell copying it. Moon Hare previews the next win.
+
+Tap a card to preview it. Use the confirmation button or tap the same card again.
 
 **Winning hands pay gold. Empty a dealer’s purse for one prize.** In Classic, lasting five games with gold still in the dealer’s purse opens the Moonlit Market without a free choice. In the Hunt you must clear every table. Aurelith’s two forms count as one dealer.
 
@@ -29,6 +43,14 @@ Sorrel explains Pursuit at the first Hunt table. With a 10-gold minimum and no m
 Bosses always keep your losses. Pursuit trades one minimum bet of profit for two extra minimum bets of damage after multipliers, once per winning hand. A push transfers nothing. Protections and the first boss guard still apply. Classic and Free Play keep their original bets.
 
 While a pack is open, tap one of your seated patrons or a spell in the sidebar. Choose **Sell** to collect the displayed price, or select the same item again to cancel. Dragging to the bin discards it for free. Your options and remaining picks stay in the pack.
+
+## Android builds
+
+The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 9 and version name 0.9.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
+
+The **Android** preset is for sideloaded debug tests. Its package is `com.zauberfest.glimmerjack.debug`. A Play install has a separate save from the older Mobile Test v7 app. Leave that app installed to keep an old run.
+
+## Checks
 
 Use Godot 4.7.2 for the checks below. Run the two touch checks with a rendering driver.
 
