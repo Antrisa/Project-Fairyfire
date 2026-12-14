@@ -596,10 +596,14 @@ func _pursuit() -> void:
 	g._deck_go()
 	_check(not g.said.contains("Pursuit"), "Subsequent Hunts use regular greetings")
 	g.house_broken = true
-	g.fp_depth = 1
-	_check(g._bets() == [2, 4, 8] and g._bet_names()[2] == "High", "Free Play bets after the Hunt")
+	g.round_no = Game.HUNT_LEN + 1
+	g.queen_full = 2110
+	g.gold = 2500
+	g.next_dealer = "puck"
+	g._begin_round()
+	_check(g._bets() == [83, 166, 332] and g._bet_names()[2] == "High", "Free Play bets after the Hunt")
 	g._bet(2)
-	_check(g.stake == 8 and g.pursuit_unit == 0, "Free Play High is never Pursuit")
+	_check(g.stake == 332 and g.pursuit_unit == 0, "Free Play High is never Pursuit")
 	_hunt_deal(2, 29)
 	_check(g.phase == "bet" and g.gold == 29 and g.pursuit_unit == 0, "Cannot risk more than available")
 	g.gold = 30
@@ -771,11 +775,128 @@ func _spell_slots() -> void:
 	_check(g.max_spells == 4 and g.spells == ["flip", "peek"], "An old save cannot raise the next run's limit")
 
 
+func _free_play() -> void:
+	for mode in [0, 1]:
+		_table()
+		g.oath = mode
+		g.round_no = Game.RUN_LEN + 1 if mode == 0 else Game.HUNT_LEN
+		g.rounds_done = g.round_no
+		g.queen_full = 2110
+		g.house_broken = true
+		g.gold = 10000000
+		g.phase = "won"
+		g.press("keep")
+		_check(g._next_low_bet() >= 83, "First Free Play Low scales to final purse")
+		for depth in range(1, 10):
+			var previous: int = g.queen_full
+			g.next_dealer = "piper" if depth == 2 else "puck"
+			var low: int = g._next_low_bet()
+			var purse: int = g._next_free_purse()
+			g.save_market()
+			g = Game.new(host)
+			_check(g._next_free_purse() == purse and g._next_low_bet() == low, "Preview survives Market resume")
+			g._leave_shop()
+			_check(g.fp_depth == depth and g.queen_full == purse and g.dealer_stack == purse and purse >= ceili(previous * 1.25), "Free Play purse %d" % depth)
+			_check(g._bets() == [low, 2*low, 4*low], "Preview matches first deal even at Piper")
+			_check(g._stats().get("free_play", 0) == depth - 1, "Arrival alone isn't a record")
+			if depth == 3:
+				host.best["glimmerjack_market"] = g._snapshot("bet")
+				g = Game.new(host)
+				_check(g.phase == "bet" and g._bets()[0] == low and g.queen_full == purse, "Free Play hand resume")
+			g.game_no = Game.FREE_DEALS
+			g.dealer_stack = 0
+			g.phase = "result"
+			g._continue_result()
+			_check(g.phase == "reward", "Last deal still earns the dealer reward")
+			g.press("skip")
+			_check(g.phase == "shop" and g._stats().get("free_play", 0) == depth, "Count actual defeats")
+		g._leave_shop()
+		g.game_no = Game.FREE_DEALS - 1
+		g.dealer_stack = 1
+		g.phase = "result"
+		g._after_game()
+		_check(g.phase == "bet" and g.game_no == Game.FREE_DEALS, "Get the last deal")
+		g.phase = "result"
+		g._after_game()
+		_check(g.phase == "over" and g.gold > 0 and g._stats().free_play == 9, "No advancing on a partial clear")
+	_table()
+	g.house_broken = true
+	g.fp_depth = 2
+	g.round_no = 10
+	g.game_no = 2
+	g.phase = "bet"
+	var old: Dictionary = g._snapshot("bet")
+	old.erase("fp_unit")
+	host.best["glimmerjack_market"] = old
+	g = Game.new(host)
+	_check(g.fp_unit == 26 and g._bets()[0] == 26, "Legacy Free Play save keeps its current minimum")
+	g.wagers = ["court"]
+	g.wager_on = "court"
+	g.gold = 27
+	_check(g._selected_wager_fee() == 0, "Reserve at least Low for the hand")
+	g._bet(0)
+	_check(g.stake == 26 and g.wager_paid == 0, "A wager cannot reduce the Free Play minimum")
+
+
+func _live_bonuses() -> void:
+	_table(["echo", "horn"])
+	g.rounds_done = 5
+	_check(g._patron_value("horn") == "x3" and g._patron_status("echo", false, 0).contains("x3"), "Echo copies live Horn")
+	g._pay("win", "", false, false)
+	_check(g.gold == 118, "Shown Horn bonus matches the payout")
+	g.patrons.reverse()
+	_check(g._patron_value("horn") == "x2", "Reorder recalculates the Horn")
+	g.patrons = ["echo"]
+	_check(g._patron_value("horn", true) == "x3", "Market accounts for trailing Bells")
+	_table(["harper", "bee", "moonhare"])
+	g.harp_stacks = 5
+	g.bee_stacks = 3
+	g.moon_run = 2
+	_check(g._patron_value("harper") == "x3.5" and g._patron_value("bee") == "x1.3", "Show current permanent bonuses")
+	_check(g._patron_status("moonhare").begins_with("Next win x2"), "Distinguish the next win from the last one")
+	host.best["glimmerjack_market"] = g._snapshot("bet")
+	g = Game.new(host)
+	_check(g._patron_value("harper") == "x3.5" and g._patron_value("bee") == "x1.3" and g._patron_value("moonhare") == "x2", "Resume with accurate multipliers")
+
+
+func _run_records() -> void:
+	_table()
+	var unique := []
+	for name in Game.AF_CAST:
+		var quote: String = Game.RunRecord.LINES.get(name, "")
+		_check(not quote.is_empty() and not unique.has(quote), "Unique quote for " + name)
+		unique.append(quote)
+		var picture: String = "queen" if name == "shadow_queen" else name
+		var tex: Texture2D = load("res://art/arcade/dealers/%s/portrait.png" % picture)
+		g.queen_phase = Game.SHADOW_AT if name == "shadow_queen" else 0
+		for time in [0.0, 1.0, 3.9]:
+			var cell: Vector2 = g._portrait_cell(picture, "talking", time)
+			_check(tex != null and Rect2(Vector2.ZERO, tex.get_size()).encloses(Rect2(cell*128, Vector2(128,128))), "Valid portrait in " + name)
+	_table()
+	g.dealer_stack = 1
+	g.game_no = Game.GAMES
+	g._advance()
+	_check(g.phase == "shop" and g.rounds_done == 1 and g.beaten.is_empty(), "Outlasting is not a defeat")
+	g.dealer_stack = 0
+	g._enter_shop()
+	_check(g.beaten.size() == 1, "Empty purse on the record")
+	g = Game.new(host)
+	_check(g.beaten.size() == 1 and g.legacy_clears == 0, "Accurate record on resume")
+	var old: Dictionary = g._snapshot("shop")
+	old.erase("legacy_clears")
+	host.best["glimmerjack_market"] = old
+	g = Game.new(host)
+	_check(g.legacy_clears == 1 and g.beaten.size() == 1, "Keep ambiguous older results labelled as clears")
+
+
 func _initialize() -> void:
 	seed(10455)
 	host = Host.new()
 	host.touch = true
 	_spell_slots()
+	_free_play()
+	_run_records()
+	_live_bonuses()
 	_pursuit()
 	_pack_sales()
 	_wagers()

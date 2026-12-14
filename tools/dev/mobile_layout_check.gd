@@ -174,9 +174,12 @@ func _hunt_and_packs(window: Vector2, safe: Rect2, capacity: int) -> void:
 	await _tap("sell")
 	_check(game.gold == 93 and game.pack_left == 2 and game.pack_choices.size() == 5 and not game.patrons.has("cat"), "Sale leaves every option available")
 	await _tap("pack/0")
+	_check(host.touch_armed == "pack/0" and game.pack_left == 2, "Inspect before keeping")
+	await _tap("touch_confirm")
 	_check(game.patrons.has("hare") and game.pack_left == 1, "Use the open seat")
 	await _tap("seat/0")
 	await _tap("sell")
+	await _tap("pack/0")
 	await _tap("pack/0")
 	_check(game.patrons.has("gancanagh") and game.phase == "shop", "Keep both mega picks")
 	game._open_pack("spell")
@@ -187,6 +190,7 @@ func _hunt_and_packs(window: Vector2, safe: Rect2, capacity: int) -> void:
 	_check(game.sell_what == "spell/flip" and host.touch_armed == "" and not _rect("touch_confirm").has_area(), "Select a spell for sale without casting")
 	await _tap("sell")
 	await _tap("pack/1")
+	await _tap("touch_confirm")
 	_check(game.phase == "shop" and game.spells.has("redraw") and not game.spells.has("flip") and game.gold == 98, "Sell and replace a spell from a full row")
 	game._open_pack("patron")
 	game.pack_at = game.clock - 3.0
@@ -207,6 +211,7 @@ func _hunt_and_packs(window: Vector2, safe: Rect2, capacity: int) -> void:
 		await _frame()
 	_check(game.patrons.size() == 4 and game.spells.size() == capacity - 1 and game.gold == 98, "Discarding a patron or spell does not sell it")
 	_check(game.pack_left == 1 and game.pack_choices.size() == 3, "Discard keeps the pack open")
+	await _tap("pack/2")
 	await _tap("pack/2")
 	_check(game.patrons.has("firefly") and game.phase == "shop", "Pick after a discard")
 
@@ -329,6 +334,38 @@ func _run() -> void:
 	for pair in [[Vector2(2340, 1080), Rect2(84, 0, 2256, 1080)], [Vector2(1280, 720), Rect2()], [Vector2(2400, 1080), Rect2(0, 0, 2304, 1032)]]:
 		for capacity in [4, 3, 5]:
 			await _hunt_and_packs(pair[0], pair[1], capacity)
+	game.phase = "reward"
+	game.offers = ["spell/echo", "charm/clover", "gold"]
+	game.offer_at = game.clock - 2
+	game.resume_to = "shop"
+	game.pack_left = 0
+	var before: int = game.gold
+	await _frame()
+	await _tap("offer/2")
+	_check(game.gold == before and host.touch_armed == "offer/2", "Free reward previews before it is taken")
+	var reward: int = game._reward_gold()
+	await _tap("touch_confirm")
+	_check(game.gold == before + reward and game.phase == "shop", "Claim one dealer reward")
+	game.phase = "over"
+	game.dealer = "queen"
+	game.queen_phase = game.SHADOW_AT
+	game.beaten = ["Sorrel"]
+	await _frame()
+	_check(_rect("record_all").size.y >= 36, "See more is a full touch button with one defeat")
+	await _tap("record_all")
+	_check(game.record_all and not _rect("again").has_area(), "Dealer list blocks Play Again")
+	await _tap("record_all")
+	for i in 31:
+		game.beaten.append("Habetrot the Spinner, Crowned")
+	game.phase = "won"
+	await _frame()
+	await _tap("record_all")
+	await _tap("record_next")
+	await _tap("record_next")
+	_check(game.run_record.page == 2 and game.record_all, "Long record pages")
+	await _tap("record_prev")
+	await _tap("record_all")
+	_check(game.phase == "won" and not game.record_all and _rect("keep").has_area(), "Return to victory")
 	host.game = null
 	host.menu = null
 	game = null

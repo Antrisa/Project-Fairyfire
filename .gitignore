@@ -4,3 +4,10 @@ __pycache__/
 *.pyc
 /build/
 /export/
+/android/build/
+*.aab
+*.apk
+*.keystore
+*.jks
+*.p12
+*.dpapi

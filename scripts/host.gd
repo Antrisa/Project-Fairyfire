@@ -136,6 +136,10 @@ func start(_which: String = "cards") -> void:
 		if ch != canvas and ch != top:
 			ch.queue_free()              # (an opening left from before)
 	game = Cards.new(self)
+	# The splash can finish between host ticks. Position the opening before
+	# making the cabinet visible, including overscan behind the camera cutout.
+	if adaptive and game.phase == "title" and game._opening_node() != null:
+		_place_opening()
 	open = true
 	visible = true
 	hover = ""
@@ -200,6 +204,9 @@ func handle_input(event: InputEvent) -> void:
 			return
 	if event is InputEventMouse and _from_finger(event):
 		touch = true
+	if game.record_all and event.is_action_pressed("cancel"):
+		game.press("record_all")
+		return
 	if menu != null and (menu.active() or event.is_action_pressed("cancel")):
 		if _menu_input(event):
 			return
@@ -225,6 +232,8 @@ func handle_input(event: InputEvent) -> void:
 		dragging = false
 		if carried:
 			game.drop(held, canvas.get_local_mouse_position())
+		elif game.market.is_card(game, held):
+			game.market.select_card(game, held, true)
 		else:
 			sfx(str(game.press_sound(held)) if game.has_method("press_sound") else "click")
 			game.press(held)
@@ -237,6 +246,9 @@ func handle_input(event: InputEvent) -> void:
 			drag_id = id                 # wait for the release: it may be a drag
 			drag_from = canvas.get_local_mouse_position()
 			dragging = false
+			return
+		if game.market.is_card(game, id):
+			game.market.select_card(game, id, true)
 			return
 		if id != "":
 			# the Gloaming Table's buttons make their own sounds (hit, double, a spell...); the rest a soft tock (10 Dec)
@@ -453,6 +465,8 @@ func _touch_input(event: InputEventMouse) -> void:
 		now = touch_armed
 	else:
 		_clear_touch_choice()
+		if game.market.is_card(game, now):
+			game.market.select_card(game, now)
 		var label: String = game.touch_action_label(now)
 		if label != "":
 			touch_armed = now
@@ -486,7 +500,7 @@ func _finger_hit(p: Vector2) -> String:
 			if r.has_point(p):
 				return ""  # don't redirect a tap on a disabled button to its neighbour
 			continue
-		if h[0] in ["touch_confirm", "reroll", "sell"] or (h[0] == "skip" and game.phase == "pack"):
+		if h[0] in ["touch_confirm", "market_accept", "market_page", "market_cancel", "reroll", "sell", "leave_shop"] or (h[0] == "skip" and game.phase == "pack"):
 			continue  # destructive actions require a tap inside the visible button
 		var d := Vector2(maxf(maxf(r.position.x - p.x, p.x - r.end.x), 0.0), maxf(maxf(r.position.y - p.y, p.y - r.end.y), 0.0)).length()
 		if d <= best_d:
@@ -539,7 +553,8 @@ func _draw_all() -> void:
 	if touch_armed != "" and (not _choice_valid() or (menu != null and menu.active())):
 		_clear_touch_choice()
 	if adaptive:
-		if game.phase == "title" and is_instance_valid(game.opening):
+		if game.phase == "title" and game._opening_node() != null:
+			canvas.draw_rect(backdrop, Color.BLACK)
 			_place_opening()
 			return
 		canvas.draw_texture_rect(MobileLayout.SKY, backdrop, false, Color("#8c7eb6"))

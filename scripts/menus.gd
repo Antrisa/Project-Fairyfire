@@ -144,6 +144,7 @@ func press(id: String) -> void:
 				g.phase = "book"
 		"settings": open("settings")
 		"credits": open("credits")
+		"privacy": open("privacy")
 		"quit":
 			confirm("Quit Glimmerjack?", main.quit_game)
 		"resume": close()
@@ -195,6 +196,7 @@ func draw(view: Rect2) -> void:
 				"pause": _draw_pause(view)
 				"settings": _draw_settings(view)
 				"credits": _draw_credits(view)
+				"privacy": _draw_privacy(view)
 				"confirm": _draw_confirm(view)
 
 
@@ -341,6 +343,8 @@ func _draw_settings(view: Rect2) -> void:
 	else:
 		_draw_keys(kx, ky)
 	_btn("back", Rect2(r.get_center().x - 50, r.end.y - 10 - button_h, 100, button_h), "Back", true)
+	if host.adaptive:
+		_btn("privacy", Rect2(r.end.x - 154, r.end.y - 10 - button_h, 134, button_h), "Privacy policy")
 	if title_menu():                     # (only from the title, not in the middle of a run)
 		_btn("reset_save", Rect2(r.position.x + 20, r.end.y - 10 - button_h, 100, button_h), "Reset save")
 
@@ -392,3 +396,25 @@ func _draw_credits(view: Rect2) -> void:
 			y = host.wrap(Vector2(x, y), w, para.strip_edges(), "micro", host.MUTED, 9.0) + 3
 	_btn("credits_next", Rect2(r.position.x + 20, r.end.y - 10 - button_h, 100, button_h), "Licences" if credits_page == 0 else "Credits")
 	_btn("back", Rect2(r.end.x - 120, r.end.y - 10 - button_h, 100, button_h), "Back", true)
+
+
+const PRIVACY := [
+	"Glimmerjack runs offline with no account, ads or analytics. ZAUBERFEST Studios does not collect or share personal data through this game.",
+	"Your progress, backup save and settings stay in the app’s private storage until replaced or deleted. To erase all three, clear app storage or uninstall the game. Reset save keeps a backup.",
+	"Taps use vibration. Google Play handles downloads separately.",
+]
+
+func _draw_privacy(view: Rect2) -> void:
+	var w := minf(520, view.size.x - 72)
+	var lines := 0
+	for paragraph in PRIVACY:
+		lines += host.lines(w, paragraph, "read")
+	var gap := minf(19.0, floorf((view.size.y - 158) / maxf(1, lines)))
+	var size := Vector2(w + 44, lines * gap + 141)
+	var r := Rect2((view.get_center() - size / 2.0).round(), size)
+	var y := _box(r, "Privacy policy")
+	var x := r.position.x + 22
+	for paragraph in PRIVACY:
+		y = host.wrap(Vector2(x, y), w, paragraph, "read", host.INK, gap) + 7
+	host.txt(Vector2(x, y), "Privacy questions   zauberfest.studios@gmail.com", "read", host.TEAL)
+	_btn("back", Rect2(r.get_center().x - 66, r.end.y - 46, 132, 34), "Back", true)
