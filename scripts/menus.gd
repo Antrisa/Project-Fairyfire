@@ -195,8 +195,7 @@ func press_sound(id: String) -> String:
 func draw(view: Rect2) -> void:
 	if title_menu() and stack.is_empty():
 		_draw_title_menu(view)
-	# Dim the entire display, including cutouts and letterboxing. Only the controls use the safe area.
-	var shade: Rect2 = host.backdrop.grow(1.0) if host.adaptive and host.backdrop.has_area() else view
+	var shade: Rect2 = host.modal_bounds(view)
 	for screen in stack:
 		host.canvas.draw_rect(shade, Color(0.04, 0.02, 0.08, 0.62))
 		if screen == stack[-1]:

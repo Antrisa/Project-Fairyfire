@@ -3499,7 +3499,7 @@ func _story_say() -> void:
 
 func _draw_hunt_story(felt: Rect2) -> void:
 	var cv: CanvasItem = host.canvas
-	cv.draw_rect(felt, Color(0.04, 0.02, 0.08, 0.72))
+	cv.draw_rect(host.modal_bounds(felt), Color(0.04, 0.02, 0.08, 0.72))
 	var face := "story" if host.touch else "label"
 	var gap := 23.0 if host.touch else 13.0
 	var size := Vector2(380, 148)

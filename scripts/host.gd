@@ -302,6 +302,12 @@ func _menu_hit_at(p: Vector2) -> String:
 	return ""
 
 
+# Full-screen popups dim past the safe area. The extra pixel covers rounding
+# at fractional scales. Layout and touch targets still use their own bounds.
+func modal_bounds(content: Rect2) -> Rect2:
+	return backdrop.grow(1.0) if adaptive and backdrop.has_area() else content
+
+
 func _draw_menus() -> void:
 	if menu == null or game == null:
 		return

@@ -85,6 +85,26 @@ func _opening_edges() -> void:
 	_check(host.width("WWW", "micro") > host.width("iii", "micro"), "Mobile type metrics")
 
 
+func _story_edges() -> void:
+	# Compare the same paused deck picker with and without Sorrel's dialogue.
+	# The extra sky at the camera and the outer border must darken together.
+	var page: int = game.hunt_story
+	var shaded := root.get_texture().get_image()
+	game.hunt_story = -1
+	await _frame()
+	var base := root.get_texture().get_image()
+	game.hunt_story = page
+	await _frame()
+	var w := base.get_width()
+	var h := base.get_height()
+	var samples := [Vector2i(4, h >> 1), Vector2i(w - 5, h >> 1),
+			Vector2i(w >> 1, 4), Vector2i(w >> 1, h - 5)]
+	for point: Vector2i in samples:
+		var wanted := base.get_pixelv(point).blend(Color(0.04, 0.02, 0.08, 0.72))
+		var diff := shaded.get_pixelv(point) - wanted
+		_check(maxf(absf(diff.r), maxf(absf(diff.g), absf(diff.b))) < 0.02, "Story shade misses %s" % point)
+
+
 func _read_book() -> void:
 	var patrons: Array = game._book_ids("patron")
 	var key := "patron/" + str(patrons[1])
@@ -253,10 +273,13 @@ func _run() -> void:
 	saved_run = null
 	await _menu_tap("new")
 	_check(game.phase == "decks" and game.hunt_story == 0, "Menu opens tutorial")
+	await _story_edges()
 	for pages in [game.INTRO_STORY, game.HUNT_STORY]:
 		if pages == game.HUNT_STORY:
+			await _resize(PHONE, RIGHT)
 			game._story_open(pages, game.HUNT_STORY_FACES, "cards_hunt_told", "On to the Hunt")
 			await _frame()
+			await _story_edges()
 		var next := _rect("hunt_story")
 		_check(next.size.y >= 38 and host.view.encloses(next), "Tutorial button")
 		for i in pages.size():
@@ -264,6 +287,7 @@ func _run() -> void:
 			await _tap("hunt_story")
 		_check(game.hunt_story == -1, "Finishes tutorial")
 	_check(_rect("deck_go").has_area(), "Deck screen after tutorial")
+	await _resize(PHONE, LEFT)
 	await _read_book()
 	game.rng.seed = 10
 	game._fresh_run()

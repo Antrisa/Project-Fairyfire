@@ -3,7 +3,9 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
-## Mobile test v10
+## Mobile test v11
+
+Android 0.10.1 extends the dimming behind Sorrel’s first lesson and Hunt story to the edges of the phone. The menu and story use the same display bounds. The dialogue, text and Next button stay in the safe area. The mobile layout test checks rendered pixels on both sides of a camera cutout.
 
 The Android build uses the phone language at first launch. Choose English, Español, 简体中文 or 한국어 in **Settings → Language** at the title or while paused. The selection is stored in settings.cfg independently of the run. Previous checkpoints, card IDs and hand payouts carry over from v9.
 
