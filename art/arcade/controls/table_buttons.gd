@@ -1,4 +1,5 @@
 extends RefCounted
+const Words := preload("res://scripts/words.gd")
 const ART := preload("table_buttons.png")
 const ORIGINS := {40:0, 62:40, 54:102, 44:156, 65:200, 96:265, 86:361, 100:447,80:547,90:627,94:717,118:811,170:929,72:1099,70:1171}
 const SYMBOLS := {"deck_go":0,"keep":1,"again":2,"leave":3,"book":5,"leave_shop":6,"book_close":7,"reroll":8}
@@ -48,7 +49,7 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 	var ink:=Color("#fff3cf") if main or hover else Color("#efe7ff")
 	var amount:=Color("#ffdf7d") if enabled else Color("#aaa0bd")
 	if not enabled: ink=amount
-	var s:=caption.strip_edges()
+	var s:=Words.t(caption).strip_edges()
 	if id=="book": s=s.replace("  "," ")
 	var left:=20 if wager else 8
 	var avail:=w-left-8

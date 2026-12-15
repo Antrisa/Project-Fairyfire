@@ -1,4 +1,5 @@
 extends Node
+const Words := preload("res://scripts/words.gd")
 # Glimmerjack: Fae Casino, standalone. The root of the game: it sets up the window, the sound and music buses, loads
 # the sounds and the save, and opens the table (scripts/host.gd), which runs the game (scripts/arcade_cards.gd).
 # Echo Landing's main.gd did these jobs for the arcade cabinet; this is only the Glimmerjack part of it.
@@ -170,8 +171,8 @@ func saved_run_line() -> String:
 	var r: Dictionary = saved_run
 	var deck := str(r.get("deck_id", "fair"))
 	var deck_name: String = str(host.game.DECKS[deck][0]) if host.game != null and host.game.DECKS.has(deck) else deck.capitalize()
-	var where := "In the market" if str(r.get("at", "shop")) == "shop" else "Game %d" % int(r.get("game_no", 1))
-	return "%s.  Dealer %d.  %s.  %d gold" % [deck_name, int(r.get("rounds_done", 0)) + 1, where, int(r.get("gold", 0))]
+	var where := Words.t("In the market") if str(r.get("at", "shop")) == "shop" else Words.t("Game %d") % int(r.get("game_no", 1))
+	return Words.t("%s.  Dealer %d.  %s.  %d gold") % [Words.t(deck_name), int(r.get("rounds_done", 0)) + 1, where, int(r.get("gold", 0))]
 
 
 func _process(delta: float) -> void:
@@ -275,6 +276,8 @@ func _save_setting(section: String, key: String, value) -> void:
 
 func _load_settings() -> void:
 	var cfg := _settings()
+	if OS.has_feature("mobile") or "--mobile-preview" in OS.get_cmdline_user_args():
+		Words.choose(str(cfg.get_value("language", "locale", OS.get_locale_language())))
 	for k in volumes:
 		volumes[k] = clampf(float(cfg.get_value("volume", k, volumes[k])), 0.0, 1.0)
 	fullscreen = bool(cfg.get_value("window", "fullscreen", fullscreen))

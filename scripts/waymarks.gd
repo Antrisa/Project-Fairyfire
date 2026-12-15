@@ -1,4 +1,5 @@
 extends RefCounted
+const Words := preload("res://scripts/words.gd")
 # Pixel coordinates are on the native 640 x 360 viewport.
 const IDS := ["sorrel","thorn_queen","winter_king","glamourer","puck","moth_queen","piper","spider","coin_hag","changeling","brollachan","mirror_maid","huntress","spinner","bean_nighe","glaistig","cailleach","morrigan","erl_queen","moth_empress","queen","shadow_queen","royal_glamour"]
 const TRICKS := preload("res://art/arcade/waymarks/tricks.png")
@@ -180,33 +181,33 @@ func _hover_panel(g, n: int, x: int, finish: int) -> void:
 	var cv: CanvasItem = h.canvas
 	var id := _who(g,n)
 	var state := _state(g,n)
-	var kind := "DEALER"
+	var kind := Words.t("DEALER")
 	if n == finish:
-		kind = "FINAL BOSS"
+		kind = Words.t("FINAL BOSS")
 	elif g._hunt() and n in g.HUNT_BOSSES:
-		kind = "BOSS"
+		kind = Words.t("BOSS")
 	elif n > finish:
-		kind = "FREE PLAY"
-	var caption := str(["","CLEARED","CURRENT","NEXT"][state])
-	var kicker := (caption+" "+kind).strip_edges()+"   /   TABLE "+str(n)
+		kind = Words.t("FREE PLAY")
+	var caption := str(["",Words.t("CLEARED"),Words.t("CURRENT"),Words.t("NEXT")][state])
+	var kicker := (caption+" "+kind).strip_edges()+Words.t("   /   TABLE ")+str(n)
 	var tint: Color = [h.MUTED,h.TEAL,h.GOLD,Color("#aae2ff")][state]
 	var name := ""
 	var body := ""
 	if id != "":
 		var key := "queen" if id=="shadow_queen" else id
-		name = str(g.DEALERS[key][0])
-		body = str(g.DEALERS[key][1])
+		name = Words.t(g.DEALERS[key][0])
+		body = Words.t(g.DEALERS[key][1])
 		if id == "shadow_queen":
-			name = "The Shadow Queen"
-			body = str(g.QUEEN_POWERS[g.SHADOW_AT])
+			name = Words.t("The Shadow Queen")
+			body = Words.t(g.QUEEN_POWERS[g.SHADOW_AT])
 		elif id == "sorrel":
-			body = "No dealer trick."
+			body = Words.t("No dealer trick.")
 		elif g._hunt() and n == finish:
-			body = str(g.FINAL_BOSSES[g.final_boss][2])
+			body = Words.t(g.FINAL_BOSSES[g.final_boss][2])
 		if not portraits.has(id):
 			portraits[id] = g._texture("res://art/arcade/dealers/%s/power_tile.png" % id)
 	else:
-		body = "Revealed at table %d." % (n-1) if state==SEALED else "Table cleared."
+		body = Words.t("Revealed at table %d.") % (n-1) if state==SEALED else Words.t("Table cleared.")
 	var portrait: Texture2D = portraits.get(id)
 	var tw := 172 if id!="" else 145
 	var margin := 73 if portrait != null else 9
@@ -251,9 +252,9 @@ func notice(h, p: Rect2, can_show: bool) -> void:
 	if drop>0:
 		cv.draw_texture_rect_region(RIBBON,Rect2(q+Vector2(5,0),Vector2(20,drop)),Rect2(0,32-drop,20,drop))
 	if v>0.62:
-		h.txt(q+Vector2(30,6),"GRIMOIRE  +%d"%count,"micro",h.GOLD)
-		var s := first if count==1 else "%d new entries"%count
+		h.txt(q+Vector2(30,6),Words.t("GRIMOIRE  +%d")%count,"micro",h.GOLD)
+		var s := first if count==1 else Words.t("%d new entries")%count
 		if h.width(s,"label")>area.size.x-33:
-			s = "New entry"
+			s = Words.t("New entry")
 		h.txt(q+Vector2(30,17),s,"label",h.INK)
 		glint(cv,q+Vector2(23,8),pow(0.5+0.5*cos(7*age-2.7),4))

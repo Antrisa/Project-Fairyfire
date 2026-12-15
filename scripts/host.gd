@@ -1,4 +1,5 @@
 extends CanvasLayer
+const Words := preload("res://scripts/words.gd")
 # Glimmerjack's host: the table the game (scripts/arcade_cards.gd) draws on and talks to. It started as Echo Landing's
 # arcade cabinet (Project-Deneb scripts/arcade.gd, art24) and keeps the same names, so the game script runs unchanged:
 # canvas, hits, hover, drag_id, dragging, txt/txt_c/wrap/width/lines, button, panel, cut_rect, scope, dot, sfx, best,
@@ -361,7 +362,7 @@ func _choice_valid() -> bool:
 
 # "Click" for a mouse, "Tap" for a finger, in the game's how-to lines.
 func click_word() -> String:
-	return "Tap" if touch else "Click"
+	return Words.t("Tap" if touch else "Click")
 
 
 func _pause_shown() -> bool:
@@ -578,7 +579,7 @@ func _draw_all() -> void:
 	else:
 		txt(Vector2(tx, inner.position.y + 2), BRAND, "strong", OCHRE)
 		tx += width(BRAND, "strong") + 6
-		txt(Vector2(tx, inner.position.y + 5), "|  " + SUB, "micro", MUTED)
+		txt(Vector2(tx, inner.position.y + 5), "|  " + Words.t(SUB), "micro", MUTED)
 	if game.phase == "decks":
 		var hint: String = "TAP TO CHOOSE   HOLD TO READ" if touch else game.hint()
 		txt(Vector2(inner.end.x - 8 - width(hint, "micro"), inner.position.y + 5), hint, "micro", MUTED)
@@ -628,7 +629,7 @@ const BIG_FONTS := {"read": 1.5, "story": 2.0, "headline": 1.5}
 
 func txt(at: Vector2, s: String, font: String, col: Color) -> void:
 	if mobile_type != null:
-		mobile_type.draw(canvas, at, s, font, col, text_shadow)
+		mobile_type.draw(canvas, at, Words.t(s), font, col, text_shadow)
 		return
 	var zoom: float = BIG_FONTS.get(font, 1.0)
 	if zoom != 1.0:
@@ -659,7 +660,7 @@ func txt(at: Vector2, s: String, font: String, col: Color) -> void:
 
 func width(s: String, font: String) -> float:
 	if mobile_type != null:
-		return mobile_type.width(s, font)
+		return mobile_type.width(Words.t(s), font)
 	var zoom: float = BIG_FONTS.get(font, 1.0)
 	if zoom != 1.0:
 		font = "strong" if font == "headline" else "label"
@@ -676,6 +677,11 @@ func txt_c(center_x: float, y: float, s: String, font: String, col: Color) -> vo
 # Words wrapped to a width; returns the y under the last row.
 func wrap(at: Vector2, w: float, s: String, font: String, col: Color, gap: float = 11.0) -> float:
 	var y := at.y
+	if mobile_type != null:
+		for row in mobile_type.rows(Words.t(s), font, w):
+			txt(Vector2(at.x, y), row, font, col)
+			y += gap
+		return y
 	var line := ""
 	for word in s.split(" ", false):
 		var t: String = word if line == "" else line + " " + word
@@ -693,6 +699,8 @@ func wrap(at: Vector2, w: float, s: String, font: String, col: Color, gap: float
 
 # How many lines wrap() would take for s at width w.
 func lines(w: float, s: String, font: String) -> int:
+	if mobile_type != null:
+		return mobile_type.rows(Words.t(s), font, w).size()
 	var n := 0
 	var line := ""
 	for word in s.split(" ", false):

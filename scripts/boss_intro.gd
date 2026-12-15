@@ -1,4 +1,5 @@
 extends RefCounted
+const Words := preload("res://scripts/words.gd")
 # Keep the original 320 x 72 pixel art on the same grid as the dealer and
 # cards. The animated trim and native-resolution lettering are separate.
 const FACE := preload("res://art/fonts/Cinzel.ttf")
@@ -65,6 +66,7 @@ var scale := 0.0
 
 func _init() -> void:
 	font.base_font = FACE
+	font.fallbacks = Words.EAST_ASIAN
 	font.variation_opentype = {"weight": 700}
 
 
@@ -74,8 +76,8 @@ func prepare(id: String, fallback_name: String = "", final: bool = false) -> voi
 		id = "queen"
 		style = ["FINAL BOSS" if final else "MINI BOSS", fallback_name.to_upper(), 54, Color("ffca56"), Mote.STAR]
 	plate = load(PLATES % id)
-	label = style[0]
-	title = style[1]
+	label = Words.t(style[0])
+	title = Words.t(style[1])
 	cut = style[2]
 	accent = style[3]
 	mote = style[4]
@@ -164,7 +166,7 @@ func _rim(cv: CanvasItem, c: Vector2, w: float, ink: Color, y: int, h: int, side
 func _plate(cv: CanvasItem, c: Vector2, w: float, ink: Color) -> void:
 	_rim(cv, c, w, ink, 0, 27, 76)
 	_piece(cv, c, w, ink, Rect2(76, 0, 168, 15), -84)
-	var gap := 39 if label == "FINAL BOSS" else 34
+	var gap := 39 if label == Words.t("FINAL BOSS") else 34
 	_piece(cv, c, w, ink, Rect2(76, 15, 84 - gap, 8), -84)
 	_piece(cv, c, w, ink, Rect2(160 - gap, 15, 1, 8), -gap, 2 * gap)
 	_piece(cv, c, w, ink, Rect2(160 + gap, 15, 84 - gap, 8), gap)

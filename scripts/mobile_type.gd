@@ -1,4 +1,5 @@
 extends RefCounted
+const Words := preload("res://scripts/words.gd")
 # Alternate drawing path for phone displays. Positions stay in table units.
 # Request a glyph raster for the physical display scale, keeping the art pixelated.
 const FACE := preload("res://art/fonts/Signika.ttf")
@@ -19,6 +20,7 @@ var scale := 1.0
 var zoom := 1.0  # extra canvas transform for enlarged cards
 var faces := {}
 var widths := {}
+var _rows := {}
 
 
 func _init() -> void:
@@ -27,6 +29,7 @@ func _init() -> void:
 		if not faces.has(style.z):
 			var font := FontVariation.new()
 			font.base_font = FACE
+			font.fallbacks = Words.EAST_ASIAN
 			font.variation_opentype = {"weight": style.z}
 			faces[style.z] = font
 		widths[key] = {}
@@ -41,6 +44,31 @@ func width(s: String, key: String) -> float:
 			cache.clear()  # dynamic totals and hand messages need a bounded cache
 		cache[s] = font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, style.x).x
 	return cache[s]
+
+
+# The same shaped breaks drive measurement and drawing. Word boundaries also
+# work without spaces (Chinese). A long unbroken word can wrap at a grapheme.
+func rows(s: String, key: String, limit: float) -> Array[String]:
+	var result: Array[String] = []
+	if s.is_empty():
+		return result
+	var id := "%s/%s/%s/%s" % [Words.locale, key, limit, s]
+	if _rows.has(id):
+		return _rows[id]
+	var style: Vector3i = STYLES[key]
+	var paragraph := TextParagraph.new()
+	paragraph.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE | TextServer.BREAK_TRIM_EDGE_SPACES
+	paragraph.width = maxf(1, limit)
+	paragraph.add_string(s, faces[style.z], style.x, Words.locale)
+	for i in paragraph.get_line_count():
+		var bounds := paragraph.get_line_range(i)
+		var line := s.substr(bounds.x, bounds.y - bounds.x).strip_edges()
+		if not line.is_empty():
+			result.append(line)
+	if _rows.size() >= 512:
+		_rows.clear()
+	_rows[id] = result
+	return result
 
 
 func draw(cv: CanvasItem, at: Vector2, s: String, key: String, ink: Color, shadow: bool) -> void:

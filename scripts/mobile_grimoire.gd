@@ -1,4 +1,5 @@
 extends RefCounted
+const Words := preload("res://scripts/words.gd")
 # Phone Grimoire. The table holds the grid, and the sidebar keeps the last
 # tapped entry open. A held finger can preview other icons without changing it.
 const Buttons := preload("res://art/arcade/controls/table_buttons.gd")
@@ -12,7 +13,7 @@ const STEP := Vector2(72, 60)
 static func draw(g, felt: Rect2, panel: Rect2) -> void:
 	var h = g.host
 	var cv: CanvasItem = h.canvas
-	g._dim(felt, "THE GRIMOIRE", "%d OF %d FOUND" % [g._book_found(), g._book_total()])
+	g._dim(felt, "THE GRIMOIRE", Words.t("%d OF %d FOUND") % [g._book_found(), g._book_total()])
 	var counts := []
 	for i in g.BOOK_TABS.size():
 		var group := str(g.BOOK_TABS[i][1])
@@ -21,7 +22,7 @@ static func draw(g, felt: Rect2, panel: Rect2) -> void:
 			if g._seen(group + "/" + id):
 				found += 1
 		counts.append(found)
-		var cap := str(g.BOOK_TABS[i][0]).capitalize()
+		var cap := Words.t(str(g.BOOK_TABS[i][0]).capitalize())
 		if group != "stats":
 			cap += " %d" % found
 		Buttons.draw(h, g.clock, "book_tab/%d" % i, Rect2(felt.position + Vector2(14 + i * 72, 46), Vector2(68, 32)), cap, i == g.book_tab)
@@ -104,7 +105,7 @@ static func _details(g, p: Rect2, key: String, found: int, total: int) -> void:
 	var text := _description(g, key)
 	var w := p.size.x - 26
 	var cx := p.get_center().x
-	var heading := "%s   %d / %d" % [g.BOOK_TABS[g.book_tab][0], found, total]
+	var heading := "%s   %d / %d" % [Words.t(g.BOOK_TABS[g.book_tab][0]), found, total]
 	h.txt_c(cx, p.position.y + 8, heading, "body" if h.width(heading, "body") <= w else "label", h.TEAL)
 	cv.draw_rect(Rect2(p.position.x + 12, p.position.y + 31, w + 2, 1), h.RULE)
 	# Size the illustration to the space left by the text. Narrow screens

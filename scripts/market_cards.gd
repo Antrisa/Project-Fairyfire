@@ -1,4 +1,5 @@
 extends RefCounted
+const Words := preload("res://scripts/words.gd")
 # The shop, dealer reward, sweep and pack all share one set of display and input
 # rules. The table still owns the offers and validates every transaction.
 const Buttons := preload("res://art/arcade/controls/table_buttons.gd")
@@ -229,26 +230,28 @@ func _header(g, f: Rect2) -> void:
 	var hint := ""
 	match g.phase:
 		"reward":
-			title = "DEALER BEATEN"
-			hint = "Choose one reward"
+			title = Words.t("DEALER BEATEN")
+			hint = Words.t("Choose one reward")
 		"pack":
-			title = str(g.PACKS[g.pack_kind][0]).to_upper()
+			title = Words.t(g.PACKS[g.pack_kind][0]).to_upper()
 			var kind := str(g.pack_kind).trim_prefix("mega_").capitalize()
 			hint = "Keep %d %s%s" % [mini(g.pack_left, g.pack_choices.size()), kind, "s" if g.pack_left > 1 and g.pack_choices.size() > 1 else ""]
+			if Words.locale != "en":
+				hint = Words.t("Choose %d") % mini(g.pack_left, g.pack_choices.size())
 			if g.pack_kind.ends_with("patron") and g._seats_used() >= g.seats:
-				hint += "   /   Select a seated Patron to sell"
+				hint += Words.t("   /   Select a seated Patron to sell")
 			elif g.pack_kind.ends_with("spell") and g._spells_used() >= g.max_spells:
-				hint += "   /   Sell or replace a spell"
+				hint += Words.t("   /   Sell or replace a spell")
 		"sweep":
-			title = "CLEAN SWEEP" if g.boss != "mid" else "BOSS BEATEN"
-			hint = "+%d gold   /   Choose a free pack" % g.sweep_gold
+			title = Words.t("CLEAN SWEEP") if g.boss != "mid" else Words.t("BOSS BEATEN")
+			hint = Words.t("+%d gold   /   Choose a free pack") % g.sweep_gold
 		"shop":
 			if g.house_broken:
-				hint = "Free Play %d    /    Purse %d    /    Low %d    /    Empty it in %d deals" % [g.fp_depth + 1, g._next_free_purse(), g._next_low_bet(), g.FREE_DEALS]
+				hint = Words.t("Free Play %d    /    Purse %d    /    Low %d    /    Empty it in %d deals") % [g.fp_depth + 1, g._next_free_purse(), g._next_low_bet(), g.FREE_DEALS]
 			elif g.dealer == "sorrel" and not h.best.has("cards_tip_market_done"):
-				hint = "Sorrel: Patrons help every hand. Open packs for spells and charms."
+				hint = Words.t("Sorrel: Patrons help every hand. Open packs for spells and charms.")
 			else:
-				hint = "Next Low %d   /   Select a Patron or spell to sell" % g._next_low_bet()
+				hint = Words.t("Next Low %d   /   Select a Patron or spell to sell") % g._next_low_bet()
 	var face := _fit(h, title, f.size.x - 166, "title")
 	var c := Vector2(f.get_center().x, f.position.y + 18)
 	var half: float = ceilf(h.width(title, face) * 0.5)
@@ -399,8 +402,8 @@ func _card(g, r: Rect2, i: int, o: String, selected: bool) -> void:
 	cv.draw_colored_polygon(h.cut_rect(top, 3), Color(colour, 0.25))
 	var kind := str(d[0])
 	if g.phase == "shop" and g._rental(g.shop_items[i]):
-		kind = "RENTAL"
-	h.txt_c(mid.x, top.position.y + 1, kind, _fit(h, kind, r.size.x - 14, "label"), WARN if kind == "RENTAL" else colour)
+		kind = Words.t("RENTAL")
+	h.txt_c(mid.x, top.position.y + 1, kind, _fit(h, kind, r.size.x - 14, "label"), WARN if kind == Words.t("RENTAL") else colour)
 	var name_h := 26 if r.size.y >= 113 else 23
 	var window := Rect2(r.position + Vector2(4, 19), r.size - Vector2(8, 19 + name_h))
 	art_window(g, o, window, colour, beat)
@@ -435,6 +438,8 @@ func _card(g, r: Rect2, i: int, o: String, selected: bool) -> void:
 # Measure against the same face used to draw. A run without spaces can break
 # between characters. Long effects get pages rather than a smaller illustration.
 func _wrap(h, s: String, face: String, width: float) -> Array[String]:
+	if h.mobile_type != null:
+		return h.mobile_type.rows(Words.t(s), face, width)
 	var lines: Array[String] = []
 	var line := ""
 	for word in s.split(" ", false):
@@ -481,7 +486,7 @@ func _reason(g, i: int, o: String) -> String:
 	if _sold(g, i):
 		return "Sold"
 	if g.phase == "shop" and g.gold < int(g.shop_items[i].price):
-		return "Need %d gold" % (int(g.shop_items[i].price) - g.gold)
+		return Words.t("Need %d gold") % (int(g.shop_items[i].price) - g.gold)
 	if o.begins_with("patron/"):
 		return "Already seated" if g.patrons.has(o.substr(7)) else "Sell a Patron"
 	return "Wagers full"
@@ -494,7 +499,7 @@ func _note(g, i: int, o: String) -> String:
 		var left: int = g.gold - int(g.shop_items[i].price)
 		if left < g._next_low_bet():
 			return "Below next Low"
-		return "%d gold left" % left
+		return Words.t("%d gold left") % left
 	if g.phase == "sweep":
 		return "Free pack"
 	if o.begins_with("patron/"):
@@ -530,9 +535,9 @@ func _details(g, r: Rect2, o: String, i: int, ready: bool) -> void:
 		status = g._patron_status(o.substr(7), sale.is_empty(), index)
 		var hint: String = g._offer_hint(o)
 		if hint != "":
-			status = hint + " in deck"
+			status = hint + Words.t(" in deck")
 	if g.phase == "shop" and sale.is_empty() and g._rental(g.shop_items[i]):
-		text = "Rental for 2 dealers. " + text
+		text = Words.t("Rental for 2 dealers. ") + text
 	var meta := status if not status.is_empty() else str(d[0])
 	var name := str(d[1])
 	var face := _fit(h, name, width * 0.53)
@@ -547,26 +552,26 @@ func _details(g, r: Rect2, o: String, i: int, ready: bool) -> void:
 	h.txt(Vector2(x + name_w + 14, r.position.y + 6), meta, meta_face, MINT if status != "" else h.MUTED)
 	_effect(h, Rect2(x, r.position.y + 21, width, r.size.y - 26), text)
 	cv.draw_rect(Rect2(divider, r.position.y + 6, 1, r.size.y - 12), Color("#594269"))
-	var caption: String = {"shop":"Buy", "pack":"Keep", "reward":"Take", "sweep":"Open"}[g.phase]
+	var caption: String = {"shop":Words.t("Buy"), "pack":Words.t("Keep"), "reward":Words.t("Take"), "sweep":Words.t("Open")}[g.phase]
 	var id := "market_accept"
 	var note := ""
 	var can := true
 	var colour := MINT
 	if not sale.is_empty():
 		id = "sell"
-		caption = "Sell  +" + sale.get_slice("+", 1)
-		note = "Select to cancel"
+		caption = Words.t("Sell  +") + sale.get_slice("+", 1)
+		note = Words.t("Select to cancel")
 		colour = LIGHT
 	else:
 		can = _can(g, i, o)
 		note = _note(g, i, o)
 		if not can:
-			caption = "Sold" if _sold(g, i) else ("Unavailable" if page_count == 1 else note)
+			caption = Words.t("Sold") if _sold(g, i) else (Words.t("Unavailable") if page_count == 1 else note)
 		elif g.phase == "shop":
-			caption = "Buy  %d" % int(g.shop_items[i].price)
+			caption = Words.t("Buy  %d") % int(g.shop_items[i].price)
 		if h.touch and h.touch_armed == action and not action.is_empty():
 			id = "touch_confirm"
-			caption = "Confirm" if g.phase != "shop" else "Confirm  %d" % int(g.shop_items[i].price)
+			caption = Words.t("Confirm") if g.phase != "shop" else Words.t("Confirm  %d") % int(g.shop_items[i].price)
 		if not can or note == "Below next Low":
 			colour = WARN
 	var height := 36 if h.touch else 20
@@ -575,7 +580,7 @@ func _details(g, r: Rect2, o: String, i: int, ready: bool) -> void:
 	Buttons.draw(h, g.clock, id, button, caption, true, can)
 	if page_count > 1:
 		var more := Rect2(button.position.x, button.end.y + 1, button.size.x, 20)
-		Buttons.draw(h, g.clock, "market_page", more, "More  %d/%d" % [page + 1, page_count])
+		Buttons.draw(h, g.clock, "market_page", more, Words.t("More  %d/%d") % [page + 1, page_count])
 	else:
 		h.txt_c(button.get_center().x, button.end.y + 3, note, _fit(h, note, button.size.x + 3, "label"), colour)
 
@@ -587,17 +592,17 @@ func _next(g) -> Array:
 	var rule := "Empty her purse"
 	var desc := ""
 	if final_hunt:
-		name = str(g.FINAL_BOSSES[g.final_boss][0])
-		rule = "Final boss"
-		desc = str(g.FINAL_BOSSES[g.final_boss][2])
+		name = Words.t(g.FINAL_BOSSES[g.final_boss][0])
+		rule = Words.t("Final boss")
+		desc = Words.t(g.FINAL_BOSSES[g.final_boss][2])
 	elif g.DEALERS.has(g.next_dealer):
-		name = str(g.DEALERS[g.next_dealer][0])
-		rule = str(g.TRICK_SHORT.get(g.next_dealer, "Boss" if mid else "Win your name"))
+		name = Words.t(g.DEALERS[g.next_dealer][0])
+		rule = str(g.TRICK_SHORT.get(g.next_dealer, Words.t("Boss") if mid else Words.t("Win your name")))
 		if "(" in rule:
-			rule = rule.get_slice("(", 1).trim_suffix(")").capitalize()
-		desc = str(g.DEALERS[g.next_dealer][1])
+			rule = rule.get_slice("(", 1).trim_suffix(")").capitalize() if Words.locale == "en" else Words.t(rule)
+		desc = Words.t(g.DEALERS[g.next_dealer][1])
 	if g.next_dealer == "queen" or final_hunt:
-		desc += " Win a crown with fewer than 3 losses."
+		desc += Words.t(" Win a crown with fewer than 3 losses.")
 	var button := "Face the Boss" if mid else "Next Dealer"
 	if final_hunt:
 		button = "Final Boss"
@@ -655,7 +660,7 @@ func _footer(g, f: Rect2) -> void:
 		var next := _next(g)
 		_next_panel(g, next)
 		var price: int = g._reroll_price()
-		var word := "Reroll  free" if price == 0 else "Reroll  %d" % price
+		var word := Words.t("Reroll  free") if price == 0 else Words.t("Reroll  %d") % price
 		Buttons.draw(h, g.clock, "reroll", left, word, false, g.gold >= price)
 		Buttons.draw(h, g.clock, "leave_shop", right, next[3])
 	elif g.phase != "sweep":

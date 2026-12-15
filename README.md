@@ -3,9 +3,13 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
-## Mobile test v9
+## Mobile test v10
 
-This branch shares the v9 rules with `experimental-pc` and uses a touch layout that accounts for the camera cutout.
+The Android build uses the phone language at first launch. Choose English, Español, 简体中文 or 한국어 in **Settings → Language** at the title or while paused. The selection is stored in settings.cfg independently of the run. Previous checkpoints, card IDs and hand payouts carry over from v9.
+
+Menu shading fills the entire display while touch targets stay inside the safe area. The Lucky card tooltip now describes its existing odds.
+
+Translations are in scripts/locale_data.gd, ordered Spanish, Simplified Chinese, Korean. Keep format parameters in order. GlimmerjackSC and GlimmerjackKR are renamed subsets of Noto Sans SC and KR (weight 550). Keep both OFL files in the export. When adding text, run the locale test and update the font subsets if it reports missing characters.
 
 ## Free Play and run records
 
@@ -46,7 +50,7 @@ While a pack is open, tap one of your seated patrons or a spell in the sidebar. 
 
 ## Android builds
 
-The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 9 and version name 0.9.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
+The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 10 and version name 0.10.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
 
 The **Android** preset is for sideloaded debug tests. Its package is `com.zauberfest.glimmerjack.debug`. A Play install has a separate save from the older Mobile Test v7 app. Leave that app installed to keep an old run.
 
@@ -58,6 +62,7 @@ Use Godot 4.7.2 for the checks below. Run the two touch checks with a rendering 
 godot --headless --import
 godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/boss_intro_check.gd
 godot --headless --audio-driver Dummy --script res://tools/dev/balance_check.gd
+godot --headless --audio-driver Dummy --script res://tools/dev/mobile_locale_check.gd -- --mobile-preview
 godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/mobile_controls.gd
 godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/mobile_layout_check.gd -- --mobile-preview
 ```

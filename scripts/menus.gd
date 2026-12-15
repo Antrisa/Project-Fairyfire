@@ -1,4 +1,5 @@
 extends RefCounted
+const Words := preload("res://scripts/words.gd")
 const UiFrames = preload("res://scripts/ui_frames.gd")
 # The standalone game's own screens, drawn over the table by scripts/host.gd in the game's look (the table buttons,
 # the fae panels): the main menu under the title, Settings, the pause menu (Esc in a run), a yes/no box and the
@@ -143,6 +144,7 @@ func press(id: String) -> void:
 			if g != null:
 				g.phase = "book"
 		"settings": open("settings")
+		"language": open("language")
 		"credits": open("credits")
 		"privacy": open("privacy")
 		"quit":
@@ -153,7 +155,7 @@ func press(id: String) -> void:
 			if g != null:
 				g.cancel()               # the run is kept (saved) and the title comes back
 		"quit_run":
-			confirm(("Quit?" if OS.has_feature("mobile") else "Quit to desktop?") + " Your run is saved at the start of this hand.", main.quit_game)
+			confirm(Words.t("Quit?" if OS.has_feature("mobile") else "Quit to desktop?") + Words.t(" Your run is saved at the start of this hand."), main.quit_game)
 		"yes":
 			var yes := ask_yes
 			close()
@@ -168,7 +170,11 @@ func press(id: String) -> void:
 		"reset_save":
 			confirm("Reset your save? All wins, decks and stats are lost.", main.reset_save)
 		_:
-			if id.begins_with("vol/"):
+			if id.begins_with("locale/"):
+				Words.choose(id.get_slice("/", 1))
+				main._save_setting("language", "locale", Words.locale)
+				close()
+			elif id.begins_with("vol/"):
 				var p := id.split("/")
 				var which := p[1]
 				var v: float = float(main.volumes[which])
@@ -189,12 +195,15 @@ func press_sound(id: String) -> String:
 func draw(view: Rect2) -> void:
 	if title_menu() and stack.is_empty():
 		_draw_title_menu(view)
+	# Dim the entire display, including cutouts and letterboxing. Only the controls use the safe area.
+	var shade: Rect2 = host.backdrop.grow(1.0) if host.adaptive and host.backdrop.has_area() else view
 	for screen in stack:
-		host.canvas.draw_rect(view, Color(0.04, 0.02, 0.08, 0.62))     # each screen dims the one under it
+		host.canvas.draw_rect(shade, Color(0.04, 0.02, 0.08, 0.62))
 		if screen == stack[-1]:
 			match screen:
 				"pause": _draw_pause(view)
 				"settings": _draw_settings(view)
+				"language": _draw_language(view)
 				"credits": _draw_credits(view)
 				"privacy": _draw_privacy(view)
 				"confirm": _draw_confirm(view)
@@ -283,6 +292,16 @@ func _draw_confirm(view: Rect2) -> void:
 	_btn("no", Rect2(r.get_center().x + 6, y, 90, button_h), "No")
 
 
+func _draw_language(view: Rect2) -> void:
+	var r := Rect2(view.get_center().round() - Vector2(128, 137), Vector2(256, 274))
+	var y := _box(r, "Language / Idioma")
+	for i in Words.CODES.size():
+		var code: String = Words.CODES[i]
+		_btn("locale/" + code, Rect2(r.position.x + 20, y, 216, 38), Words.NAMES[i], code == Words.locale)
+		y += 45
+	_btn("back", Rect2(r.get_center().x - 65, y + 6, 130, 36), "Back")
+
+
 func _draw_settings(view: Rect2) -> void:
 	var r := Rect2(view.get_center() - Vector2(264, 150), Vector2(528, 300))
 	r.position = r.position.round()
@@ -292,8 +311,8 @@ func _draw_settings(view: Rect2) -> void:
 	var cx := r.position.x + 130
 	var face := "read" if host.adaptive else "label"
 	if host.adaptive:
-		host.txt(Vector2(lx, y + 4), "Display", face, host.INK)
-		host.txt(Vector2(cx, y + 4), "Auto fit", face, host.GOLD)
+		host.txt(Vector2(lx, y + 4), "Language", face, host.INK)
+		_btn("language", Rect2(cx, y, 194, 36), Words.native_name(), true)
 		y += 52
 		button_h = 36
 	else:

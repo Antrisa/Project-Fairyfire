@@ -1,4 +1,5 @@
 extends RefCounted
+const Words := preload("res://scripts/words.gd")
 ## Glimmerjack • deck selection at 640 x 360. Game state and input stay in arcade_cards.gd.
 const Buttons := preload("res://art/arcade/controls/table_buttons.gd")
 const Frames := preload("res://scripts/ui_frames.gd")
@@ -76,23 +77,24 @@ static func _tile(g, at: Vector2, i: int, id: String, wins: int) -> void:
 	elif picked or over:
 		_shine(cv, pos + Vector2(29, 1), GOLD, fposmod(g.clock + i*0.4, 2.8))
 		_shine(cv, at + Vector2(13, 52), tint, fposmod(g.clock + i*0.4 + 1.3, 2.8))
-	var title: String = str(g.DECKS[id][0]).trim_suffix(" Deck") if active else "Locked"
+	var title: String = Words.t(str(g.DECKS[id][0]).trim_suffix(" Deck")) if active else "Locked"
 	var large: bool = h.touch and h.width(title,"body") <= 66
-	h.txt_c(at.x+36, at.y+(84 if large else 87), title, "body" if large else "label", GOLD if picked else (WHITE if active else COOL))
+	var face := "body" if large else ("label" if h.width(title, "label") <= 70 else "micro")
+	h.txt_c(at.x+36, at.y+(84 if large else 87), title, face, GOLD if picked else (WHITE if active else COOL))
 	var text := "Select"
 	if not active:
 		var left := i - wins
-		text = "1 more win" if left == 1 else "%d more wins" % left
+		text = Words.t("1 more win") if left == 1 else Words.t("%d more wins") % left
 	elif picked:
-		text = "Selected"
+		text = Words.t("Selected")
 	elif g._oath_won(id) > 0:
-		text = "Oath %d won" % g._oath_won(id)
+		text = Words.t("Oath %d won") % g._oath_won(id)
 	elif won:
-		text = "Won"
+		text = Words.t("Won")
 	if picked:
 		cv.draw_colored_polygon(h.cut_rect(Rect2(at + Vector2(5, 107), Vector2(62, 18)), 3), Color("#55331e"))
 	large = h.touch and h.width(text, "body") <= 60
-	h.txt_c(at.x+36, at.y+(105 if large else 106), text, "body" if large else "label", GOLD if picked else (tint if active else WHITE))
+	h.txt_c(at.x+36, at.y+(105 if large else 106), text, "body" if large else ("label" if h.width(text, "label") <= 66 else "micro"), GOLD if picked else (tint if active else WHITE))
 
 
 # Extend only the flat middle of each decorative panel.
@@ -113,6 +115,7 @@ static func _panel(g, pos: Vector2, badge: int, title: String, rules: String, co
 	_widen(cv, Details, pos, extra)
 	cv.draw_texture_rect_region(Badges, Rect2(pos+Vector2(6, 3), Vector2(24, 24)), Rect2(badge*24, 0, 24, 24))
 	h.txt(pos + Vector2(35, 5), title, "strong" if h.width(title,"strong") <= extra + (248 if badge == 0 else 135) else "label", color)
+	rules = Words.t(rules)
 	var rows := rules.split("\n", false)
 	var face := "label"
 	var w := 276.0 + extra
@@ -134,17 +137,17 @@ static func _mode(g, at: Vector2, id: String, extra: float) -> void:
 	var cv: CanvasItem = h.canvas
 	var top: int = g._oath_open(id)
 	var k: int = mini(g.oath_sel, top)
-	var title := "Classic" if k == 0 else str(g.OATHS[k][0])
-	var desc: String = OATH_TEXT[k] if k < OATH_TEXT.size() else str(g.OATHS[k][1])
+	var title := "Classic" if k == 0 else Words.t(g.OATHS[k][0])
+	var desc: String = Words.t(OATH_TEXT[k]) if k < OATH_TEXT.size() else Words.t(g.OATHS[k][1])
 	if k >= 2:
-		desc += "\nIncludes Oath 1." if k == 2 else "\nIncludes Oaths 1-%d." % (k-1)
+		desc += Words.t("\nIncludes Oath 1.") if k == 2 else Words.t("\nIncludes Oaths 1-%d.") % (k-1)
 	var pos := at+Vector2(312+extra, 188)
 	_panel(g,pos,1 if k == 0 else 2,title,desc,Color("#ffa480") if k else GOLD, extra)
 	if k > 0:
 		var l := pos + Vector2(178+extra, 5)
 		Buttons.draw(h,g.clock,"oath_down",Rect2(l-Vector2(8,3),Vector2(40,26)) if h.touch else Rect2(l,Vector2(32,20)),"<",false,k>1)
 		Buttons.draw(h,g.clock,"oath_up",Rect2(l+Vector2(82,-3),Vector2(40,26)) if h.touch else Rect2(l+Vector2(82,0),Vector2(32,20)),">",false,k<top)
-		h.txt_c(l.x+57,l.y-2,"Oath %d" % k,"label",GOLD)
+		h.txt_c(l.x+57,l.y-2,Words.t("Oath %d") % k,"label",GOLD)
 		for i in g.OATHS.size()-1:
 			cv.draw_rect(Rect2(l+Vector2(36+i*7,16),Vector2(5,2)),GOLD if i<k else (COOL if i<top else Color("#57506a")))
 	if top >= 1:
@@ -168,7 +171,7 @@ static func draw(g, area: Rect2) -> void:
 	var wins: int = g._wins()
 	var count := mini(ids.size(),wins+1)
 	h.txt_c(at.x+310+extra,at.y+6,"CHOOSE YOUR DECK","strong",GOLD)
-	var sub := "Win a run to unlock the next deck." if count<ids.size() else "All %d decks unlocked" % count
+	var sub := "Win a run to unlock the next deck." if count<ids.size() else Words.t("All %d decks unlocked") % count
 	h.txt_c(at.x+310+extra,at.y+23 if h.touch else at.y+25,sub,"read" if h.touch else "label",WHITE)
 	var show: String = g.deck_sel
 	for i in ids.size():
@@ -176,15 +179,15 @@ static func draw(g, area: Rect2) -> void:
 		if h.hover == "deck/%d"%i and g._deck_open(id):
 			show = id
 		_tile(g,at+Vector2(8+i*76+roundf(extra*2*i/(ids.size()-1)),48),i,id,wins)
-	var caption: String = str(g.DECKS[show][0])
+	var caption: String = Words.t(g.DECKS[show][0])
 	if show != g.deck_sel:
-		caption += "  (preview)"
-	_panel(g,at+Vector2(8,188),0,caption,str(RULES.get(show,g.DECKS[show][1])),Color(TINTS[maxi(0,THEMES.find(show))]),extra)
+		caption += Words.t("  (preview)")
+	_panel(g,at+Vector2(8,188),0,caption,str(RULES.get(show,Words.t(g.DECKS[show][1]))),Color(TINTS[maxi(0,THEMES.find(show))]),extra)
 	_mode(g,at,g.deck_sel,extra)
 	var button_size := Vector2(118+minf(48,extra), 36 if h.touch else 20)
 	var button_y := 296 - button_size.y / 2
 	Buttons.draw(h,g.clock,"deck_go",Rect2(at+Vector2(310+extra-button_size.x/2,button_y),button_size),"New Game",true)
-	Buttons.draw(h,g.clock,"book",Rect2(at+Vector2(611+extra*2-button_size.x,button_y),button_size),"Grimoire  %d/%d" % [g._book_found(),g._book_total()])
+	Buttons.draw(h,g.clock,"book",Rect2(at+Vector2(611+extra*2-button_size.x,button_y),button_size),Words.t("Grimoire  %d/%d") % [g._book_found(),g._book_total()])
 	if g.hunt_story >= 0:
 		h.hits.clear()
 		g._draw_hunt_story(area)
