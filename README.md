@@ -3,6 +3,18 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
+## Mobile test v12
+
+Android 0.11.0 adds the Wild Hunt to the eight-table route. The riders start 24 deals behind after the first miniboss. They advance once per settled deal on tables 4, 5 and 7, including a push or a split. Clearing tables 4, 5 and 6 earns four deals apiece. The horn sounds at six. Emptying the last purse on the final deal still counts. New checkpoints store the lead. An older Hunt that has already cleared table 3 starts with the full lead.
+
+To test **False Trail**, choose the free Charm pack after table 3 and keep the horseshoe. At one to six deals left, select it before the bet or during your turn. Confirm or tap it again to push the riders back one route tile (eight deals). It takes a charm slot, works once, cannot be copied and leaves the bar when the chase ends.
+
+At Hunt tables without a moving chase, a net win drains one extra Low bet on deal 10, two on deal 11 and so on. The gate closes after deal 36. A net win at a chase table still drains one extra Low from deal 10 onward. Classic and Free Play retain their own deal rules.
+
+Market prices grow by 15% of base per visit after the first, rounded up. Rerolls keep their previous formula. The usual Patron resale value is half the current purchase price rounded down. The Wyrm and Leprechaun retain their special rules. Dear Market halves eligible prices before resale.
+
+Run `res://tools/dev/hunt_route_check.gd` headless for the new pacing, reward and price cases. Run `res://tools/dev/hunt_touch_check.gd` with a rendering driver, fixed 60 fps and `-- --mobile-preview` to exercise both confirmation gestures in all four languages.
+
 ## Mobile test v11
 
 Android 0.10.1 extends the dimming behind Sorrel’s first lesson and Hunt story to the edges of the phone. The menu and story use the same display bounds. The dialogue, text and Next button stay in the safe area. The mobile layout test checks rendered pixels on both sides of a camera cutout.

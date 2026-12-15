@@ -65,6 +65,8 @@ func _defeat_name(g) -> String:
 func _cause(g) -> String:
 	if g._free_missed():
 		return Words.t("%d deals used  /  %d gold left in purse") % [g.FREE_DEALS, g.dealer_stack]
+	if g.over_why == g.RIDE_FELL or g.over_why == g.GATE_SHUT:
+		return Words.t(g.over_why)
 	if g.over_why != "":
 		return Words.t("Deal %d  /  Needed %d gold for Low") % [g.game_no, g._bets()[0]]
 	return Words.t("Deal %d  /  Out of gold") % g.game_no

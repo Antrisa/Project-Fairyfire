@@ -76,6 +76,7 @@ func _sold(g, i: int) -> bool:
 
 
 func _can(g, i: int, o: String) -> bool:
+	if o == "charm/false_trail": return g._held_used() < g._charm_slots()
 	if g.phase == "shop":
 		return g._can_buy(g.shop_items[i])
 	if o.begins_with("patron/"):
@@ -245,6 +246,7 @@ func _header(g, f: Rect2) -> void:
 		"sweep":
 			title = Words.t("CLEAN SWEEP") if g.boss != "mid" else Words.t("BOSS BEATEN")
 			hint = Words.t("+%d gold   /   Choose a free pack") % g.sweep_gold
+			if g._trail_possible(): hint = Words.t("+%d gold   /   The Charm pack includes False Trail (+8 deals)") % g.sweep_gold
 		"shop":
 			if g.house_broken:
 				hint = Words.t("Free Play %d    /    Purse %d    /    Low %d    /    Empty it in %d deals") % [g.fp_depth + 1, g._next_free_purse(), g._next_low_bet(), g.FREE_DEALS]
@@ -342,7 +344,10 @@ func art_window(g, o: String, r: Rect2, colour: Color, beat: float) -> void:
 	var frame := 0
 	var motion := ""
 	if beat > 0.0 and beat < 1.0:
-		if o == "patron/moonhare":
+		if o == "charm/false_trail":
+			motion = "shop_motion/charm_false_trail"
+			frame = clampi(floori(beat * 16), 0, 15)
+		elif o == "patron/moonhare":
 			motion = "patrons/moonhare_idle_big"
 			frame = HARE_FRAMES[int(beat * HARE_FRAMES.size())]
 		elif o.begins_with("wager/") or o.begins_with("pack/") or o == "gold":
@@ -373,7 +378,7 @@ func art_window(g, o: String, r: Rect2, colour: Color, beat: float) -> void:
 				_star(cv, mid + Vector2(d * (r.size.x / 2 - 5), 0), 1, colour)
 			_star(cv, mid, 2, colour)
 	if beat > 0.0 and beat < 1.0:
-		accent(cv, dst, o, beat, colour)
+		if o != "charm/false_trail": accent(cv, dst, o, beat, colour)
 
 
 func _coin(h, p: Vector2) -> void:
@@ -391,7 +396,8 @@ func _card(g, r: Rect2, i: int, o: String, selected: bool) -> void:
 	var mid := r.get_center()
 	var sold := _sold(g, i)
 	var lit := selected and not sold
-	var beat := clampf((g.clock - started) / BURST, 0.0, 1.0) if lit else 0.0
+	var duration := 0.96 if o == "charm/false_trail" else BURST
+	var beat := clampf((g.clock - started) / duration, 0.0, 1.0) if lit else 0.0
 	cv.draw_colored_polygon(h.cut_rect(Rect2(r.position + Vector2(2, 5), r.size), 6), Color("#090517bb"))
 	if lit:
 		for k in range(6, 0, -1):
@@ -493,6 +499,7 @@ func _reason(g, i: int, o: String) -> String:
 
 
 func _note(g, i: int, o: String) -> String:
+	if o == "charm/false_trail" and not _can(g,i,o): return Words.t("Free a slot")
 	if not _can(g, i, o):
 		return _reason(g, i, o)
 	if g.phase == "shop":

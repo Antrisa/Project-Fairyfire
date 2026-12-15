@@ -192,7 +192,10 @@ func _hunt_and_packs(window: Vector2, safe: Rect2, capacity: int) -> void:
 	_finger(miss, false)
 	_check(game.patrons.size() == 5 and game.pack_left == 2, "A near miss cannot sell or skip")
 	await _tap("sell")
-	_check(game.gold == 93 and game.pack_left == 2 and game.pack_choices.size() == 5 and not game.patrons.has("cat"), "Sale leaves every option available")
+	# The three-slot setup uses Dear Market. First-visit Cat and Bee resale is 2 + 1 there, 3 + 3 otherwise.
+	var after_cat := 92 if capacity == 3 else 93
+	var after_sales := 95 if capacity == 3 else 98
+	_check(game.gold == after_cat and game.pack_left == 2 and game.pack_choices.size() == 5 and not game.patrons.has("cat"), "Sale leaves every option available")
 	await _tap("pack/0")
 	_check(host.touch_armed == "pack/0" and game.pack_left == 2, "Inspect before keeping")
 	await _tap("touch_confirm")
@@ -211,7 +214,7 @@ func _hunt_and_packs(window: Vector2, safe: Rect2, capacity: int) -> void:
 	await _tap("sell")
 	await _tap("pack/1")
 	await _tap("touch_confirm")
-	_check(game.phase == "shop" and game.spells.has("redraw") and not game.spells.has("flip") and game.gold == 98, "Sell and replace a spell from a full row")
+	_check(game.phase == "shop" and game.spells.has("redraw") and not game.spells.has("flip") and game.gold == after_sales, "Sell and replace a spell from a full row")
 	game._open_pack("patron")
 	game.pack_at = game.clock - 3.0
 	game.pack_choices = ["patron/hare", "patron/toad", "patron/firefly"]
@@ -229,7 +232,7 @@ func _hunt_and_packs(window: Vector2, safe: Rect2, capacity: int) -> void:
 		host.handle_input(motion)
 		_finger(game.trash_at.get_center(), false)
 		await _frame()
-	_check(game.patrons.size() == 4 and game.spells.size() == capacity - 1 and game.gold == 98, "Discarding a patron or spell does not sell it")
+	_check(game.patrons.size() == 4 and game.spells.size() == capacity - 1 and game.gold == after_sales, "Discarding a patron or spell does not sell it")
 	_check(game.pack_left == 1 and game.pack_choices.size() == 3, "Discard keeps the pack open")
 	await _tap("pack/2")
 	await _tap("pack/2")

@@ -370,9 +370,9 @@ func _late_hunt() -> void:
 			g.oath = 1 if mode > 0 else 0
 			g.house_broken = mode == 2
 			g.game_no = deal
-			var extra: int = g._bets()[0] if mode == 1 and deal >= 10 else 0
+			var extra: int = g._bets()[0] * (deal - 9) if mode == 1 and deal >= 10 else 0
 			g._finish()
-			_check(g.gold == 106 and g.dealer_stack == 94 - extra, "Only the Hunt drains on a late win")
+			_check(g.gold == 106 and g.dealer_stack == maxi(0, 94 - extra), "Only the Hunt drains on a late win")
 	for ranks in [[10, 10], [10, 8], [9, 9], [8, 8]]:
 		_table()
 		g.oath = 1
@@ -697,7 +697,8 @@ func _pack_sales() -> void:
 	g.press("seat/1")
 	g.press("sell")
 	g.press("sell")
-	_check(g.patrons == ["magpie"] and g.gold == 94 + Game.SELL_PATRON, "One sale, one credit")
+	# At market 3 Cat Sith costs ceil(7 * 1.30) = 10. Only one of the two presses sells it.
+	_check(g.patrons == ["magpie"] and g.gold == 94 + 5, "One sale, one credit")
 	_check(g.phase == "pack" and g.pack_choices == original and g.pack_left == 1, "Patron sale preserves cards and pick count")
 	g.press("pack/2")
 	_check(g.patrons == ["magpie", "harper"] and g.phase == "shop" and g.sell_what == "", "Keep a patron without skipping")
@@ -713,7 +714,7 @@ func _pack_sales() -> void:
 	_check(g._sale_label().contains("Flip") and g.spells.size() == 2, "Spent spell can be selected")
 	g.press("sell")
 	_check(g.phase == "pack" and g.pack_left == 2 and g.pack_choices == original, "Free mega pack retains both picks")
-	_check(g.spells == ["peek"] and not g.charges.has("flip") and not g.seals.has("flip") and g.gold == 97 + Game.SELL_SPELL, "Sold spell leaves no seal or charge")
+	_check(g.spells == ["peek"] and not g.charges.has("flip") and not g.seals.has("flip") and g.gold == 99 + Game.SELL_SPELL, "Sold spell leaves no seal or charge")
 	_check(g.rented.is_empty(), "Both sold rentals are retired")
 	g.press("pack/0")
 	_check(g.spells == ["peek", "ward"] and g.pack_left == 1 and g.phase == "pack", "First mega pick uses the empty slot")
