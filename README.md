@@ -3,13 +3,17 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
-## Experimental PC build v9
+## Experimental PC build v13
 
-This branch shares the v9 rules with `experimental-mobile` and keeps the desktop table, mouse controls and keyboard shortcuts.
+Windows and Steam Deck share the new Free Play rules with the mobile beta. The desktop campaign, market prices, controls and save locations are unchanged.
 
 ## Free Play and run records
 
-After the final boss, empty each purse in five deals. Losses refill it. The first target scales from the boss's starting purse. Subsequent tables raise the base stake and the number of Low bets needed to clear the purse. Check the next Low and purse in the Moonlit Market before spending. The Free Play record counts dealers defeated.
+Free Play has no deal limit. Empty each purse to move on. Your run ends if you can't cover Low. The record counts dealers defeated. The Market shows the next Low and purse before you spend. The Piper doubles the posted stakes once. Double and Split remain your choice.
+
+The first base stake scales with the final boss's purse. The next dealers multiply the previous base by 3, 5, 7 and so on, up to 15. The quote is limited by the gold you brought into the Market. Buying, selling and reloading leave the price of Low alone. Keep enough gold for the next bet. The number of Low bets in the target tapers from 32 to 12 as the stakes grow. Each purse starts at least 25% above the last until the numerical ceiling.
+
+Losses refill the purse up to its starting size. Free Play Thorns restore an extra Low per face card on a paid loss. On deal 10 and later, a net win drains extra gold once per deal, even on a split. The extra starts at one Low or 1/64 of the starting purse, whichever is larger, then doubles on deal 11, triples on deal 12 and so on. It leaves your payout intact.
 
 On victory or defeat, **See more** opens the numbered list in play order. The loss screen shows who beat you, how the run ended and a line from the dealer. Classic tables survived with gold still in the purse count as clears for the Hunt Horn. Only emptied purses count as defeats. Older saves can show entries marked **Cleared** if the outcome was not recorded.
 
@@ -53,7 +57,7 @@ Press **1** for Low, **2** for High or **3** for Pursuit in the Hunt.
 
 ## Steam Deck and gamepads
 
-The v9 PC build includes gamepad controls and an x86-64 Linux export. The table keeps its 16:9 layout. On a 1280×800 screen it occupies 1280×720 with 40 pixels at the top and bottom. The same controls work in the Windows build. No external launcher is required.
+The PC build includes gamepad controls and an x86-64 Linux export. The table keeps its 16:9 layout. On a 1280×800 screen it occupies 1280×720 with 40 pixels at the top and bottom. The same controls work in the Windows build. No external launcher is required.
 
 | Control | Action |
 | --- | --- |

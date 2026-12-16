@@ -244,7 +244,7 @@ func _header(g, f: Rect2) -> void:
 			hint = "+%d gold   /   Choose a free pack" % g.sweep_gold
 		"shop":
 			if g.house_broken:
-				hint = "Free Play %d    /    Purse %d    /    Low %d    /    Empty it in %d deals" % [g.fp_depth + 1, g._next_free_purse(), g._next_low_bet(), g.FREE_DEALS]
+				hint = "Free Play %d    /    Purse %d    /    Low %d" % [g.fp_depth + 1, g._next_free_purse(), g._next_low_bet()]
 			elif g.dealer == "sorrel" and not h.best.has("cards_tip_market_done"):
 				hint = "Sorrel: Patrons help every hand. Open packs for spells and charms."
 			else:
@@ -595,7 +595,9 @@ func _next(g) -> Array:
 		rule = str(g.TRICK_SHORT.get(g.next_dealer, "Boss" if mid else "Win your name"))
 		if "(" in rule:
 			rule = rule.get_slice("(", 1).trim_suffix(")").capitalize()
-		desc = str(g.DEALERS[g.next_dealer][1])
+		desc = g._dealer_rule(g.next_dealer, g.house_broken)
+		if g.house_broken and g.next_dealer == "thorn_queen":
+			rule = "Face cards refill her purse"
 	if g.next_dealer == "queen" or final_hunt:
 		desc += " Win a crown with fewer than 3 losses."
 	var button := "Face the Boss" if mid else "Next Dealer"

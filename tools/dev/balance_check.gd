@@ -369,10 +369,15 @@ func _late_hunt() -> void:
 			_table()
 			g.oath = 1 if mode > 0 else 0
 			g.house_broken = mode == 2
+			if mode == 2:
+				g.fp_depth = 1
+				g.fp_unit = 3
 			g.game_no = deal
 			var extra: int = g._bets()[0] if mode == 1 and deal >= 10 else 0
+			if mode == 2 and deal >= 10:
+				extra = 3 * (deal - 9)
 			g._finish()
-			_check(g.gold == 106 and g.dealer_stack == 94 - extra, "Only the Hunt drains on a late win")
+			_check(g.gold == 106 and g.dealer_stack == 94 - extra, "Late drain in Hunt and Free Play leaves Classic unchanged")
 	for ranks in [[10, 10], [10, 8], [9, 9], [8, 8]]:
 		_table()
 		g.oath = 1
@@ -783,7 +788,7 @@ func _free_play() -> void:
 		g.rounds_done = g.round_no
 		g.queen_full = 2110
 		g.house_broken = true
-		g.gold = 10000000
+		g.gold = 100000000000
 		g.phase = "won"
 		g.press("keep")
 		_check(g._next_low_bet() >= 83, "First Free Play Low scales to final purse")
@@ -796,29 +801,148 @@ func _free_play() -> void:
 			g = Game.new(host)
 			_check(g._next_free_purse() == purse and g._next_low_bet() == low, "Preview survives Market resume")
 			g._leave_shop()
-			_check(g.fp_depth == depth and g.queen_full == purse and g.dealer_stack == purse and purse >= ceili(previous * 1.25), "Free Play purse %d" % depth)
+			_check(g.fp_depth == depth and g.queen_full == purse and g.dealer_stack == purse and purse >= mini(Game.FREE_PURSE_LIMIT, ceili(previous * 1.25)), "Free Play purse %d" % depth)
 			_check(g._bets() == [low, 2*low, 4*low], "Preview matches first deal even at Piper")
 			_check(g._stats().get("free_play", 0) == depth - 1, "Arrival alone isn't a record")
+			for number in [5, 6, 10, 40, 100]:
+				g.game_no = number
+				g.phase = "result"
+				g._after_game()
+				_check(g.phase == "bet" and g.game_no == number + 1 and g._bets() == [low, 2*low, 4*low], "No expiry or stake creep after deal %d" % number)
 			if depth == 3:
 				host.best["glimmerjack_market"] = g._snapshot("bet")
 				g = Game.new(host)
-				_check(g.phase == "bet" and g._bets()[0] == low and g.queen_full == purse, "Free Play hand resume")
-			g.game_no = Game.FREE_DEALS
+				_check(g.phase == "bet" and g.game_no == 101 and g._bets()[0] == low and g.queen_full == purse, "Free Play hand resume")
 			g.dealer_stack = 0
 			g.phase = "result"
 			g._continue_result()
-			_check(g.phase == "reward", "Last deal still earns the dealer reward")
+			_check(g.phase == "reward", "Late clear earns the dealer reward")
 			g.press("skip")
 			_check(g.phase == "shop" and g._stats().get("free_play", 0) == depth, "Count actual defeats")
 		g._leave_shop()
-		g.game_no = Game.FREE_DEALS - 1
+		g.game_no = 26
+		g.gold = g._bets()[0]
 		g.dealer_stack = 1
 		g.phase = "result"
 		g._after_game()
-		_check(g.phase == "bet" and g.game_no == Game.FREE_DEALS, "Get the last deal")
+		_check(g.phase == "bet" and g.game_no == 27, "Exact Low is enough after 26 deals")
+		g.gold -= 1
 		g.phase = "result"
 		g._after_game()
-		_check(g.phase == "over" and g.gold > 0 and g._stats().free_play == 9, "No advancing on a partial clear")
+		_check(g.phase == "over" and g.gold > 0 and g.over_why != "" and g._stats().free_play == 9, "Cannot cover Low, no record on partial clear")
+
+	# Model the reported Piper position with five ordinary wins and 2,592 left.
+	_table()
+	g.house_broken = true
+	g.oath = 1
+	g.round_no = Game.HUNT_LEN + 3
+	g.fp_depth = 3
+	g.fp_unit = 324
+	g.dealer = "piper"
+	g.borrowed = ["thorn_queen"]
+	g.game_no = 1
+	g.gold = 35573
+	g.dealer_stack = 5832
+	g.queen_full = g.dealer_stack
+	g._to_bet()
+	for number in range(1, 7):
+		_check(g.phase == "bet" and g.game_no == number and g._bets() == [648,1296,2592], "Piper fixed Low, deal %d" % number)
+		if number == 6:
+			_check(g.gold == 38813 and g.dealer_stack == 2592, "Five wins leave the reported position playable")
+			host.best["glimmerjack_market"] = g._snapshot("bet")
+			g = Game.new(host)
+			_check(g.phase == "bet" and g.game_no == 6 and g._bets()[2] == 2592 and g.dealer_stack == 2592, "Continue after deal five")
+		g._bet(2 if number == 6 else 0)
+		g.mine = [g._sample(10, 1), g._sample(10, 2)]
+		g.theirs = [g._sample(12, 0), g._sample(9, 2)]
+		g._thorn(g.theirs[0])
+		_check(g.stake == (2592 if number == 6 else 648), "No forced mid-hand raise")
+		g._settle("win", "")
+		g._tally_skip()
+		g._after_game()
+	_check(g.dealer_stack == 0 and g.phase == "farewell", "Piper can be beaten on deal six")
+	g._continue_result()
+	_check(g.phase == "reward", "Piper pays a single prize")
+
+	# Keep at least one funded bet when clearing a table on a small bankroll.
+	# Buying, selling and loading a checkpoint must not move the Market quote.
+	_table()
+	g.oath = 1
+	g.house_broken = true
+	g.round_no = Game.HUNT_LEN + 4
+	g.fp_unit = 240
+	g.fp_depth = 4
+	g.queen_full = 3200
+	g.dealer_stack = 0
+	g.gold = 1001
+	g.next_dealer = "piper"
+	g._enter_shop()
+	_check(g._next_low_bet() == 1000, "Even Piper is affordable on entering the Market")
+	g.gold -= 5
+	g.save_market()
+	g = Game.new(host)
+	_check(g.phase == "shop" and g.gold == 996 and g._next_low_bet() == 1000, "Spending and saving cannot discount Low")
+	g.gold += 10
+	_check(g._next_low_bet() == 1000, "Selling does not raise Low")
+	g.patrons = ["horn", "echo"]
+	var one_horn: int = g._next_free_purse()
+	g.patrons.reverse()
+	var two_horns: int = g._next_free_purse()
+	_check(two_horns == ceili(one_horn * 1.5), "Market updates when Echo copies Horn")
+	g._leave_shop()
+	_check(g.phase == "bet" and g._bets()[0] == 1000 and g.dealer_stack == two_horns, "Matching quote after reordering")
+
+	for ranks in [[10, 10], [10, 8], [9, 9], [8, 8]]:
+		_table()
+		g.house_broken = true
+		g.game_no = 12
+		g.fp_depth = 1
+		g.fp_unit = 3
+		g.dealer_stack = 70
+		_split(ranks[0], ranks[1])
+		var net: int = (ranks[0] + ranks[1] - 18) * 6
+		_check(g.gold == 100 + net and g.dealer_stack == 70 - net - (9 if net > 0 else 0), "One Free Play drain per profitable split")
+
+	_table()
+	g.dealer = "thorn_queen"
+	g._thorn(g._sample(11, 2))
+	_check(g.stake == 9, "Campaign Thorns still raise the bet")
+	g.house_broken = true
+	g.fp_unit = 3
+	g.fp_depth = 1
+	g.stake = 3
+	g.dealer_stack = 50
+	g.theirs = [g._sample(12, 0), g._sample(9, 2)]
+	g._pay("lose", "", false, false)
+	_check(g.gold == 97 and g.dealer_stack == 56, "Thorns restore extra purse without charging the player")
+	g.dealer_stack = 99
+	g._pay("lose", "", false, false)
+	_check(g.gold == 94 and g.dealer_stack == 100, "Thorns respect the opening purse")
+	g.won_last = true
+	g.game_no = 9
+	_check(g._free_drain() == 0, "No early table drain")
+	g.game_no = 10
+	g._score_final_deal(g.gold)
+	_check(g.dealer_stack == 100, "No extra drain on even split")
+	g._score_final_deal(g.gold - 1)
+	_check(g.dealer_stack == 97 and g.gold == 94, "One Low of extra damage only on a net win")
+	g.game_no = 11
+	g._score_final_deal(g.gold - 1)
+	_check(g.dealer_stack == 91 and g.gold == 94, "Next win drains two Low bets")
+	g.game_no = 101
+	g._score_final_deal(g.gold - 1)
+	_check(g.dealer_stack == 0 and g.gold == 94, "Drain never goes negative or mints gold")
+
+	# Even at the old maximum purse a weak winning hand can make progress.
+	g.queen_full = Game.FREE_PURSE_LIMIT
+	g.dealer_stack = g.queen_full
+	g.fp_unit = 1000000
+	for number in range(10, 21):
+		g.game_no = number
+		g._score_final_deal(g.gold - 1)
+	_check(g.dealer_stack == 0 and g.gold == 94, "Legacy late tables can be cleared without printing gold")
+
+	# Prior builds saved the fixed unit. Very old saves can still lack it.
 	_table()
 	g.house_broken = true
 	g.fp_depth = 2

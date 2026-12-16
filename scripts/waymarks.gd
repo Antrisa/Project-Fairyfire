@@ -193,7 +193,7 @@ func _hover_panel(g, n: int, x: int, finish: int) -> void:
 	if id != "":
 		var key := "queen" if id=="shadow_queen" else id
 		name = str(g.DEALERS[key][0])
-		body = str(g.DEALERS[key][1])
+		body = g._dealer_rule(key, n > finish)
 		if id == "shadow_queen":
 			name = "The Shadow Queen"
 			body = str(g.QUEEN_POWERS[g.SHADOW_AT])
