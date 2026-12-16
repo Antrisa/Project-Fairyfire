@@ -249,7 +249,7 @@ func _header(g, f: Rect2) -> void:
 			if g._trail_possible(): hint = Words.t("+%d gold   /   The Charm pack includes False Trail (+8 deals)") % g.sweep_gold
 		"shop":
 			if g.house_broken:
-				hint = Words.t("Free Play %d    /    Purse %d    /    Low %d    /    Empty it in %d deals") % [g.fp_depth + 1, g._next_free_purse(), g._next_low_bet(), g.FREE_DEALS]
+				hint = Words.t("Free Play %d    /    Purse %d    /    Low %d") % [g.fp_depth + 1, g._next_free_purse(), g._next_low_bet()]
 			elif g.dealer == "sorrel" and not h.best.has("cards_tip_market_done"):
 				hint = Words.t("Sorrel: Patrons help every hand. Open packs for spells and charms.")
 			else:
@@ -607,7 +607,9 @@ func _next(g) -> Array:
 		rule = str(g.TRICK_SHORT.get(g.next_dealer, Words.t("Boss") if mid else Words.t("Win your name")))
 		if "(" in rule:
 			rule = rule.get_slice("(", 1).trim_suffix(")").capitalize() if Words.locale == "en" else Words.t(rule)
-		desc = Words.t(g.DEALERS[g.next_dealer][1])
+		desc = g._dealer_rule(g.next_dealer, g.house_broken)
+		if g.house_broken and g.next_dealer == "thorn_queen":
+			rule = Words.t("Face cards refill her purse")
 	if g.next_dealer == "queen" or final_hunt:
 		desc += Words.t(" Win a crown with fewer than 3 losses.")
 	var button := "Face the Boss" if mid else "Next Dealer"

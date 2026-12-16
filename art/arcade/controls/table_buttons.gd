@@ -16,7 +16,7 @@ static func _part(cv, at:Vector2, x:int, y:int, w:int, h:int) -> void:
 		cv.draw_texture_rect_region(ART,Rect2(at,Vector2(w,9)),Rect2(x,y,w,9))
 		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,9),Vector2(w,9)),Rect2(x,y+11,w,9))
 
-static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:bool=false, enabled:bool=true) -> void:
+static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:bool=false, enabled:bool=true, stacked:bool=false) -> void:
 	var w:=roundi(rect.size.x)
 	var h:=roundi(rect.size.y)
 	if w<30 or (h!=18 and h<20):
@@ -60,6 +60,20 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 	var has_price:=gap>0 and (wager or id.begins_with("bet/") or id.begins_with("buy/") or id in ["sell","reroll"])
 	var word:=s.left(gap) if has_price else s
 	var price:=s.substr(gap+2) if has_price else ""
+	# Two separate lines keep the full translated name and the exact price.
+	if stacked and has_price and h >= 34:
+		var face := "strong" if h >= 40 else "label"
+		var gap_y := 16 if h >= 40 else 13
+		for row in 2:
+			var value := word if row == 0 else price
+			var size: float = host.width(value, face)
+			var fit := minf(1.0, (w - 10.0) / maxf(size, 1.0))
+			var x := roundf((w - size * fit) * 0.5)
+			var y := floorf((h - gap_y -  (20 if face == "strong" else 18)) * 0.5) + row * gap_y
+			cv.draw_set_transform(pos + Vector2(x, y), 0.0, Vector2(fit, 1))
+			host.txt(Vector2.ZERO, value, face, ink if row == 0 else amount)
+		cv.draw_set_transform(Vector2.ZERO)
+		return
 	var spacer:=7 if has_price else 0
 	var font: String = "label"
 	if h>=28 and (id in ["hit","stand","double","split"] or host.width(word,"strong")+spacer+host.width(price,"strong")<=avail * 1.26):

@@ -678,13 +678,12 @@ var deck_view := false          # your whole deck laid out (click DECK in the si
 var book_focus := ""           # current mobile Grimoire entry, never part of the run save
 var book_tab := 0               # the Grimoire's open page
 var book_page := 0              # ... and which leaf of it, when a page holds more than three rows
-# Free Play raises the minimum bet and the amount a winning build must earn in five deals.
-# The purse is denominated in Low bets. The opening amount is also the floor for the next dealer.
-const FREE_DEALS := GAMES
-const FREE_TARGETS := [32, 50, 76, 112, 146, 180, 220, 268]
-const FREE_UNIT_LIMIT := 1000000
+# Free Play has no deal clock. Only changing dealers advances the stakes.
+const FREE_OPENING_UNITS := 32
+const FREE_UNIT_LIMIT := 1000000000
 const FREE_PURSE_LIMIT := 1000000000000
-var fp_unit := 0                 # before the Piper and the Huntress, held constant for this table
+var fp_unit := 0                 # before the Piper, saved for this entire table
+var fp_entry := 0                # gold on entering the Market, before any purchases
 var fp_depth := 0               # free play: how many dealers past the Queen
 # Packs and rewards as a spectacle (Zachary, 10 Dec: "opening packs from rewards or store should be a spectacle like
 # balatro with sounds to match"): the pack shakes, glows and bursts; the cards fly out and turn over one by one.
@@ -871,6 +870,7 @@ func _init(h) -> void:
 		var unknown := beaten.size() if oath < 1 or fp_depth > 0 else 0
 		legacy_clears = clampi(int(saved.get("legacy_clears", unknown)), 0, beaten.size())
 		fp_unit = clampi(int(saved.get("fp_unit", 0)), 0, FREE_UNIT_LIMIT)
+		fp_entry = maxi(0, int(saved.get("fp_entry", gold))) if house_broken and str(saved.get("at", "shop")) == "shop" else 0
 		if house_broken and fp_depth > 0 and fp_unit == 0:
 			fp_unit = mini(FREE_UNIT_LIMIT, ceili(round_no * pow(1.6, mini(fp_depth, 30))))
 		gold_shown = gold
@@ -981,6 +981,7 @@ func _fresh_run() -> void:
 	armed = -1
 	fp_depth = 0
 	fp_unit = 0
+	fp_entry = 0
 	deck_view = false
 	pile.clear()
 	house.clear()
@@ -1458,6 +1459,7 @@ func _begin_round() -> void:
 	lost_here = 0
 	if house_broken:
 		fp_unit = _next_free_unit()
+		fp_entry = 0
 		fp_depth += 1
 	if has("fetch") and not held.is_empty() and str(held[-1].id) != "false_trail":
 		var last := str(held[held.size() - 1]["id"])
@@ -1626,7 +1628,7 @@ func _trick(id: String) -> bool:
 
 # The Huntress: every third game is the Hunt, and the bets are doubled.
 func _hunt_game() -> bool:
-	return _trick("huntress") and game_no % 3 == 0
+	return not house_broken and _trick("huntress") and game_no % 3 == 0
 
 
 # High and Pursuit risk the same amount. Only the third button trades profit for purse damage.
@@ -1641,19 +1643,25 @@ func _pursuit_hint() -> String:
 	return Words.t("Pursuit   Win +%d, her purse -%d. Lose %d, she keeps it all.") % [2 * low, 5 * low, 3 * low]
 
 
-# Anchor the opening stake to the final boss. Later tables double the base stake.
-# No check of the player's savings: a well-built deck keeps the edge it earned.
+# The first stake comes from the boss. Subsequent base stakes rise by
+# 3x, 5x, 7x... per dealer. A clear always buys a chance at the next
+# table. Freeze that ceiling before shopping so spending never lowers it.
 func _next_free_unit() -> int:
+	var unit := clampi(ceili(queen_full * 1.25 / FREE_OPENING_UNITS), 32, FREE_UNIT_LIMIT)
 	if fp_unit > 0:
-		return mini(FREE_UNIT_LIMIT, fp_unit * 2)
-	return clampi(ceili(queen_full * 1.25 / FREE_TARGETS[0]), 32, FREE_UNIT_LIMIT)
+		unit = mini(FREE_UNIT_LIMIT, fp_unit * mini(15, 2 * fp_depth + 1))
+	if fp_entry > 0:
+		unit = mini(unit, maxi(1, fp_entry / (2 if next_dealer == "piper" else 1)))
+	return unit
+
+
+func _free_low(unit: int, piper: bool) -> int:
+	return maxi(1, unit) * (2 if piper else 1)
 
 
 func _free_purse(depth: int, low: int, last: int) -> int:
-	var units: int = FREE_TARGETS[clampi(depth - 1, 0, FREE_TARGETS.size() - 1)]
-	for i in mini(32, maxi(0, depth - FREE_TARGETS.size())):
-		units = mini(1000000, units * 2)
-	var target := low * units
+	# Avoid compounding both the number of bets required and the price of a bet.
+	var target := low * maxi(12, FREE_OPENING_UNITS - 4 * (depth - 1))
 	if deck_id == "hunt":
 		target = ceili(target * 1.5)
 	if _oath(2):
@@ -1667,11 +1675,19 @@ func _next_free_purse() -> int:
 	return _free_purse(fp_depth + 1, _next_low_bet(), queen_full)
 
 
-func _free_missed() -> bool:
-	return house_broken and dealer_stack > 0 and game_no >= FREE_DEALS
+# Extra damage on a net win starts on deal ten. A purse-relative floor
+# also helps very deep or legacy runs where the stake hit its safety ceiling.
+func _free_drain() -> int:
+	if not house_broken or game_no < HUNT_PACE_GAME:
+		return 0
+	var step := maxi(int(_bets()[0]), ceili(queen_full / 64.0))
+	return mini(dealer_stack, step * (game_no - HUNT_PACE_GAME + 1))
 
 
 func _bets() -> Array:
+	if house_broken and fp_depth > 0:
+		var low := _free_low(fp_unit, _trick("piper"))
+		return [low, low * 2, low * 4]
 	var u: int = round_no * (2 if _trick("piper") else 1)
 	if dealer == "queen" or boss == "final":
 		u = (round_no + queen_games) * (2 if _trick("piper") else 1)   # the stakes rise every game at the final table
@@ -1679,13 +1695,6 @@ func _bets() -> Array:
 		u = ceili(u * pow(HUNT_BET_GROWTH, maxi(0, round_no - 1)))
 	if _hunt_game():
 		u *= 2
-	if house_broken and fp_depth > 0:
-		u = maxi(1, fp_unit)
-		if _trick("piper"):
-			u *= 2
-		if _hunt_game():
-			u *= 2
-		return [u, u * 2, u * 4]
 	if _hunt_table():
 		return [u, u * 3, u * 3]
 	return [u, u * 2, u * 3]
@@ -2035,6 +2044,8 @@ func _draw_theirs() -> void:
 func _house_card(c: Dictionary) -> void:
 	match _hk(c):
 		"horn":
+			if house_broken:
+				return
 			stake += int(_bets()[0])
 			message = Words.t("A horn card: the bet rises to %d.") % stake
 			host.sfx("gt_arrive", 1.4, -8.0)
@@ -2057,9 +2068,15 @@ func _shades_dark() -> bool:
 	return false
 
 
-# The Thorn Queen: each face card she shows raises the bet by the low bet.
+# In Free Play Thorns heal the dealer on a paid loss instead of changing
+# the chosen stake. The regular rule still applies throughout the campaign.
+func _dealer_rule(id: String, free: bool) -> String:
+	if free and id == "thorn_queen":
+		return Words.t("On a loss, each face card she shows restores one extra Low to her purse.")
+	return Words.t(DEALERS[id][1])
+
 func _thorn(c: Dictionary) -> void:
-	if _trick("thorn_queen") and int(c["rank"]) >= 11:
+	if not house_broken and _trick("thorn_queen") and int(c["rank"]) >= 11:
 		stake += int(_bets()[0])
 		message = Words.t("A thorn: the bet rises to %d.") % stake
 		_sheet_play("bloom")
@@ -3150,7 +3167,12 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			elif _hunt_table() or house_broken:
 				# Low and High may refill the opening purse, never erase or refill a Pursuit surplus.
 				var room := maxi(0, queen_full - dealer_stack)
-				dealer_stack += cost if pursuit_unit > 0 else mini(cost, room)
+				var refill := cost
+				if house_broken and cost > 0 and _trick("thorn_queen"):
+					for card in theirs:
+						if int(card.rank) >= 11:
+							refill += int(_bets()[0])
+				dealer_stack += cost if pursuit_unit > 0 else mini(refill, room)
 				grew = pursuit_unit > 0 and cost > room
 			_tally_add({"wait": 0.6, "do": "drain", "amount": cost})
 			message = Words.t("%s  -%d gold%s") % [why, cost, Words.t("  Her purse grows.") if grew else ""]
@@ -3218,10 +3240,10 @@ func _ride_finish() -> bool:
 func _score_final_deal(before: int) -> void:
 	queen_guard_left = -1
 	if won_last and gold > before and dealer_stack > 0 and not hunt_guard_used:
-		var drain := mini(dealer_stack, _hunt_drain())
+		var drain := _free_drain() if house_broken else mini(dealer_stack, _hunt_drain())
 		if drain > 0:
 			dealer_stack -= drain
-			message += Words.t("  Hunt drains %d.") % drain
+			message += (Words.t("  Extra drain: %d.") if house_broken else Words.t("  Hunt drains %d.")) % drain
 	if _final_table() and gold < before:
 		crown_losses = mini(crown_losses + 1, CROWN_LIMIT)
 
@@ -4601,9 +4623,6 @@ func _after_game() -> void:
 		return
 	if _ride_finish():
 		return
-	if _free_missed():
-		_advance()
-		return
 	# Finish the table exit before offering a reward, a sweep pack or the market.
 	# Aurelith has her own change of form and ending.
 	var done: bool = dealer_stack <= 0 if (_hunt_table() or house_broken) else (dealer_stack <= 0 or game_no >= GAMES)
@@ -4656,12 +4675,6 @@ func _advance() -> void:
 	if house_broken:
 		if dealer_stack <= 0:
 			_enter_shop()
-		elif _free_missed():
-			over_why = Words.t("%d deals used. Purse left: %d gold.") % [FREE_DEALS, dealer_stack]
-			phase = "over"
-			over_at = clock
-			new_best = host.record(rounds_done)
-			host.sfx("gt_over")
 		else:
 			game_no += 1
 			_to_bet()
@@ -4743,7 +4756,7 @@ func _hit() -> void:
 	if not _act():
 		return
 	host.sfx("gt_op_hit", rng.randf_range(0.95, 1.05), -4.0)
-	if _trick("glaistig") and mine.size() >= 2:
+	if not house_broken and _trick("glaistig") and mine.size() >= 2:
 		stake += int(_bets()[0])         # the Glaistig: every hit past your second card raises the bet
 		message = Words.t("The Glaistig's toll: the bet rises to %d.") % stake
 	_draw_mine()
@@ -5536,6 +5549,8 @@ func _snapshot(at: String) -> Dictionary:
 		snapshot[field] = get(field)
 	snapshot["legacy_clears"] = legacy_clears
 	snapshot["fp_unit"] = fp_unit
+	if house_broken and at == "shop":
+		snapshot["fp_entry"] = fp_entry
 	snapshot["oath"] = oath
 	snapshot["ride_left"] = ride_left
 	snapshot["trail_spent"] = trail_spent
@@ -5593,6 +5608,8 @@ func _enter_shop() -> void:
 	if next_dealer.is_empty():
 		_reserve_next()
 	phase = "shop"
+	if house_broken:
+		fp_entry = gold
 	save_market()
 	host.sfx("gt_shop")
 	if rounds_done >= RUN_LEN and not house_broken:
@@ -7417,6 +7434,7 @@ func press(id: String) -> void:
 			rerolls = 0
 			_stock()
 			next_dealer = _choose_dealer(round_no + 1)
+			fp_entry = gold
 			save_market()
 	elif id == "leave": host.hide_game()
 
@@ -7807,15 +7825,17 @@ func draw(area: Rect2) -> void:
 	elif dealer == "queen":
 		_draw_queen_bar(felt)
 	else:
-		var trick := Words.t(DEALERS[dealer][1])
+		var trick := _dealer_rule(dealer, house_broken)
 		var tiles_y := 20.0 if host.touch else 15.0
 		if boss != "":
 			_draw_boss_bar(felt)                 # the Hunt's bosses: a health bar like the Queen's
 			tiles_y = (31.0 if _big_bar() else 23.0) + _bar_pad()
 		else:
 			cv.draw_rect(Rect2(felt.position, Vector2(felt.size.x, 17 if host.touch else 12)), Color(0.04, 0.03, 0.09, 0.72))
-			var who := Words.t("%s %d   %s %d OF %d   %s") % [Words.t("FREE PLAY") if house_broken else Words.t("DEALER"), fp_depth if house_broken else round_no, Words.t("DEAL") if house_broken else Words.t("GAME"), game_no, GAMES, Words.t(_name()).to_upper()]
-			if _hunt_table():
+			var who := Words.t("%s %d   %s %d OF %d   %s") % [Words.t("DEALER"), round_no, Words.t("GAME"), game_no, GAMES, Words.t(_name()).to_upper()]
+			if house_broken:
+				who = Words.t("FREE PLAY %d   DEAL %d   %s") % [fp_depth, game_no, Words.t(_name()).to_upper()]
+			elif _hunt_table():
 				who = Words.t("TABLE %d OF %d   GAME %d   %s") % [round_no, HUNT_LEN, game_no, Words.t(_name()).to_upper()]
 			var stack := Words.t("HER GOLD %d") % roundi(stack_shown)
 			var large: bool = host.touch and host.width(who + stack, "body") <= felt.size.x - 32
@@ -7835,7 +7855,7 @@ func draw(area: Rect2) -> void:
 			var lent: bool = i > 0 or trick == ""
 			var short := Words.t(str(TRICK_SHORT.get(id, DEALERS[id][0])).split(" (")[0])
 			_trick_tile(Rect2(felt.position + Vector2(6, tiles_y) + _tile_step(i), Vector2(25, 25)), id,
-				short + (Words.t("  (borrowed from %s)") % Words.t(DEALERS[id][0]) if lent else ""), Words.t(DEALERS[id][1]), Color("#e889b8") if lent else host.GOLD)
+				short + (Words.t("  (borrowed from %s)") % Words.t(DEALERS[id][0]) if lent else ""), _dealer_rule(id, house_broken), Color("#e889b8") if lent else host.GOLD)
 	if phase in ["bet", "deal", "insure", "turn", "dealer", "result", "farewell"]:
 		_draw_mountain()  # Bet labels and cards stay in front of the stacks.
 	var dy := _play_y(true)
@@ -7920,8 +7940,9 @@ func draw(area: Rect2) -> void:
 		elif _riding() and ride_left == 1:
 			say = Words.t("Last deal! Empty her purse to escape.")
 		if house_broken:
-			var remaining := FREE_DEALS - game_no + 1
-			say = "Last deal! Empty her purse now." if remaining == 1 else (Words.t("Doubled bets. ") if _hunt_game() else "") + Words.t("Empty her purse in %d deals. Losses refill it.") % remaining
+			say = Words.t("Empty her purse. Losses refill it.")
+			if _free_drain() > 0:
+				say = Words.t("A net win drains %d extra from her purse.") % _free_drain()
 		if _hunt_table() and host.hover == "bet/2":
 			say = _pursuit_hint()
 	# Bring back the hint as the nameplate clears the felt.
@@ -8044,7 +8065,7 @@ func draw(area: Rect2) -> void:
 			var can := available > 0 and ((i == 0 and not house_broken) or available >= int(bets[i]))
 			var price := mini(int(bets[i]), available) if i == 0 else int(bets[i])
 			var button := Rect2(bet_x, by, widths[i], action_h)
-			TableButtons.draw(host, clock, "bet/%d" % i, button, "%s  %d" % [Words.t(words[i]), price], i == 1 and can, can)
+			TableButtons.draw(host, clock, "bet/%d" % i, button, "%s  %d" % [Words.t(words[i]), price], i == 1 and can, can, house_broken)
 			bet_x += int(widths[i]) + 3
 		# your wagers, above the bets: click one to put it on (or take it off) for this game
 		for i in wagers.size():
@@ -8912,7 +8933,13 @@ func _draw_side(p: Rect2) -> void:
 	var stat_x := x + floorf(p.size.x * 0.5) - 1
 	var stat_face := "body" if wide else "micro"
 	host.txt(Vector2(x, y - (4 if wide else 0)), Words.t("FAIRY GOLD"), stat_face, host.MUTED)
-	host.txt(Vector2(x, y + 9), str(roundi(gold_shown)), "strong", host.GOLD)
+	var cash := str(roundi(gold_shown))
+	var cash_span := stat_x - x - 9.0
+	var cash_face := "strong" if host.width(cash, "strong") <= cash_span else "label"
+	var cash_fit := minf(1.0, cash_span / maxf(1.0, host.width(cash, cash_face)))
+	host.canvas.draw_set_transform(Vector2(x, y + (9 if cash_face == "strong" else 11)), 0.0, Vector2(cash_fit, 1))
+	host.txt(Vector2.ZERO, cash, cash_face, host.GOLD)
+	host.canvas.draw_set_transform(Vector2.ZERO)
 	host.txt(Vector2(stat_x, y - (4 if wide else 0)), "DEALERS", stat_face, host.MUTED)
 	host.txt(Vector2(stat_x, y + 9), str(rounds_done), "strong", host.INK)
 	# (the coin bag beside your gold is off: Z, 12 Dec "it just doesn't fit")
@@ -9921,7 +9948,7 @@ func _next_low_bet() -> int:
 	if _hunt_table():
 		return ceili(low * pow(HUNT_BET_GROWTH, table - 1))
 	if house_broken:
-		return _next_free_unit() * (2 if piper else 1)
+		return _free_low(_next_free_unit(), piper)
 	return low
 
 
@@ -9972,7 +9999,7 @@ func _draw_over(felt: Rect2) -> void:
 			host.wrap(Vector2(lx - 100, ly + 117), 200, Words.t("\"%s\"  - Sorrel") % flirt_line, "label", Color("#8fe8c4"), 11.0)
 		else:
 			host.txt_c(lx, ly + 125, "Free Play", "strong", host.TEAL)
-			host.txt_c(lx, ly + 144, Words.t("Empty each purse in %d deals.") % FREE_DEALS, "body", host.IVORY)
+			host.txt_c(lx, ly + 144, Words.t("Empty each purse. No deal limit."), "body", host.IVORY)
 	else:
 		run_record.defeat(self, felt, tone, t)
 	if unlock_note > 0:
