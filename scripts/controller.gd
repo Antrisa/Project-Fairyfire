@@ -184,7 +184,7 @@ func _context(h) -> String:
 		return "record"
 	if not g.dice_wait.is_empty():
 		return "dice"
-	if g.phase == "decks" and g.hunt_story >= 0:
+	if g._rider_lesson() or (g.phase == "decks" and g.hunt_story >= 0):
 		return "story"
 	if g.phase == "turn":
 		if g.switch_pick:
@@ -517,7 +517,11 @@ func header(h) -> void:
 	var labels := [["B", "Back"]]
 	if not _read_only.has(focus) and not focus.begins_with("look/"):
 		labels.push_front(["A", "Next" if screen in ["result", "dying", "story"] else "Select"])
-	if _can_manage(h):
+	# During the chase keep the confirmation and back prompts left of the horn.
+	if h.game.waymarks.chase_shown(h.game):
+		if labels.size() == 2:
+			labels[1][1] = ""
+	elif _can_manage(h):
 		labels.append(["X", "Items"])
 	else:
 		labels.append(["Y", "Help"])

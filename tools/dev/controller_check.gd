@@ -526,6 +526,32 @@ func _extras() -> void:
 	await _draw()
 	await _pick("skip")
 	_check(g.phase != "pack", "Skip a pack")
+	await _deal(true)
+	g.round_no = 3
+	g.rounds_done = 2
+	g.boss = "mid"
+	g.dealer_stack = 0
+	g.gold = 200
+	g.phase = "result"
+	g._continue_result()
+	await _draw()
+	for page in g.RIDER_STORY.size():
+		_check(g.hunt_story == page and pad.order == ["hunt_story"], "Only Sorrel has focus")
+		await _pick("hunt_story")
+	_check(pad.focus == "sweep/0", "Return to pack selection")
+	await _pick("sweep/0")
+	g.pack_at = g.clock - 3
+	await _draw()
+	await _pick("pack/0")
+	_check(g.held.size() == 1 and g.held[0].id == "false_trail" and g.ride_left == 24, "Take False Trail with A")
+	g._leave_shop()
+	g.af_kind = ""
+	g.enter_at = -10
+	g.ride_left = 6
+	await _draw()
+	_check(g.waymarks.chase_shown(g), "Track the riders on controller")
+	await _pick("held/0")
+	_check(g.ride_left == 14 and g.trail_spent and g.held.is_empty(), "Play False Trail with A")
 	await _deal()
 	g.phase = "won"
 	for i in 14:

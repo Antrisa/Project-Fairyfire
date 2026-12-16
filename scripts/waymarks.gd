@@ -125,7 +125,7 @@ func _connector(cv: CanvasItem, x: int, y: int, state: int, time: float) -> void
 			cv.draw_rect(Rect2(m,12,1,1),Color("#d6fff0"))
 
 func inspecting(g, mouse: Vector2) -> bool:
-	if not has_route(g) or g.deck_view or g.host.dragging or g._af_busy():
+	if g._rider_lesson() or not has_route(g) or g.deck_view or g.host.dragging or g._af_busy():
 		return false
 	if g.host.menu != null and g.host.menu.active():
 		return false
@@ -170,6 +170,8 @@ func route(g, mouse: Vector2) -> void:
 		cv.draw_texture_rect_region(NODES,at,Rect2(state*33,kind*19,33,19))
 		if state == CURRENT or n == hot:
 			glint(cv,Vector2(x-2,9),1.0 if hot==n else pow(0.5+0.5*cos(3.7*g.clock),5))
+	if chase_shown(g):
+		_draw_riders(g,step)
 	if hot > 0:
 		_hover_panel(g,hot,anchor,finish)
 
@@ -250,3 +252,133 @@ func notice(h, p: Rect2, can_show: bool) -> void:
 			s = "New entry"
 		h.txt(q+Vector2(30,17),s,"label",h.INK)
 		glint(cv,q+Vector2(23,8),pow(0.5+0.5*cos(7*age-2.7),4))
+
+
+# The hunt overlay leaves all eight original node positions and hit targets in place.
+const HORSES := preload("res://art/arcade/title/hunt_riders.png")
+const HORN := preload("res://art/arcade/patrons/horn.png")
+var horse_mask: Texture2D
+var burnt_marks: Texture2D
+
+func _burnt() -> Texture2D:
+	if burnt_marks == null:
+		var atlas:=NODES.get_image()
+		if atlas.is_compressed(): atlas.decompress()
+		atlas.convert(Image.FORMAT_RGBA8)
+		for y in atlas.get_height():
+			for x in atlas.get_width():
+				var old:=atlas.get_pixel(x,y)
+				if old.a <= 0.0: continue
+				var shade:=old.get_luminance()
+				var fire:=Color("#2a122a").lerp(Color("#e24849"),pow(shade,1.6))
+				if shade>0.84: fire=fire.lerp(Color("#ffb974"),(shade-0.84)/0.16)
+				atlas.set_pixel(x,y,Color(fire,old.a))
+		burnt_marks=ImageTexture.create_from_image(atlas)
+	return burnt_marks
+
+func chase_shown(g) -> bool:
+	return g._hunt_table() and g.ride_left >= 0 and has_route(g) and g.phase not in ["won","over"]
+
+
+func _sprite(cv: CanvasItem, pos: Vector2, group: int, frame: int, scale: float, ink: Color, edge: Color) -> void:
+	# Reuse the eight gallop poses from the title. Make the silhouette legible at HUD scale.
+	if horse_mask == null:
+		var atlas := HORSES.get_image()
+		if atlas.is_compressed(): atlas.decompress()
+		atlas.convert(Image.FORMAT_RGBA8)
+		for y in atlas.get_height():
+			for x in atlas.get_width():
+				var pixel := atlas.get_pixel(x,y)
+				if pixel.a > 0.0:
+					var shade := clampf(0.72 + pixel.r * 0.57,0.0,1.0)
+					atlas.set_pixel(x,y,Color(shade,shade,shade,pixel.a))
+		horse_mask = ImageTexture.create_from_image(atlas)
+	var sz := Vector2(roundf(64*scale),roundf(48*scale))
+	var source := Rect2(frame*64,group*48,64,48)
+	var at := Rect2((pos-sz*0.5).round(),sz)
+	cv.draw_set_transform(pos.round(),0.0,Vector2(-1,1))
+	at.position-=pos.round()
+	for offset in [Vector2(0,1),Vector2(1,0),Vector2(-1,0),Vector2(0,-1)]:
+		cv.draw_texture_rect_region(horse_mask,Rect2(at.position+offset,sz),source,edge)
+	cv.draw_texture_rect_region(horse_mask,at,source,ink)
+	cv.draw_set_transform(Vector2.ZERO,0.0,Vector2.ONE)
+
+
+func _draw_riders(g, step:float) -> void:
+	var h=g.host
+	var cv:CanvasItem=h.canvas
+	var s:float=g.clock-g.ride_time
+	var finished:bool=g.round_no>=8 or (g.round_no==7 and g.dealer_stack<=0)
+	var held:bool=g.round_no==6 and g.dealer_stack>0 and not finished
+	var paused:bool=g.phase in ["shop","sweep","reward","pack","swap","pick","pickdark","pickspell"] or held
+	var saving:bool=g.ride_gain>0 and s<1.40 and not finished and not held
+	var catching:bool=g.ride_left==0 and not finished
+	var urgent:bool=g.ride_left<=g.RIDE_WARN and not (held or paused or finished)
+	var tint:=Color("#ff704f") if urgent else Color("#ffd085")
+	if held: tint=Color("#92d9ff")
+	elif saving or finished: tint=Color("#91f3c6")
+	var plaque:=Rect2(96,4,76,17)
+	if not h.pad.active and (not h.touch or not h._pause_shown()):
+		if not h.touch: h.txt(Vector2(11,4),"Glimmerjack","strong",h.OCHRE)
+		else: h.txt(Vector2(11,4),"HUNT","strong",h.OCHRE)
+	var fill:=Color("#37203f")
+	if urgent: fill=Color("#701e37").lerp(Color("#a4323a"),0.22*(1.0+sin(g.clock*5.5)))
+	elif held: fill=Color("#1b3356")
+	elif finished or saving: fill=Color("#143f3c")
+	cv.draw_colored_polygon(h.cut_rect(plaque,3),tint.darkened(0.3))
+	cv.draw_colored_polygon(h.cut_rect(plaque.grow(-1),2),fill)
+	if held:
+		for i in 2: cv.draw_rect(Rect2(102+4*i,9,2,7),tint)
+	elif finished:
+		for i in 3: cv.draw_rect(Rect2(101+i,12+i,2,2),tint)
+		for i in 6: cv.draw_rect(Rect2(104+i,14-i,2,2),tint)
+	elif saving:
+		h.txt_c(107,5,"+"+str(g.ride_gain),"body",tint)
+	else:
+		cv.draw_texture_rect(HORN,Rect2(98,5,16,15),false)
+	var label := ("%d DEAL" if g.ride_left == 1 else "%d DEALS") % g.ride_left
+	if held: label = "%d PAUSED" % g.ride_left
+	if finished: label = "CLEAR!"
+	if catching: label = "CAUGHT!"
+	if saving: label = "%d LEFT" % g.ride_left
+	var face:="body" if h.width(label,"body")<=54 else "label"
+	h.txt_c(142,5 if face=="body" else 6,label,face,Color("#fff2bf") if urgent else tint)
+	if finished: return
+	var left:=float(g.ride_left)
+	var bonus:=float(g.ride_gain)
+	if s<0.85 and g.ride_from>=0 and g.ride_from!=g.ride_left and not held:
+		left=lerpf(float(g.ride_from),maxf(1,float(g.ride_left)-bonus) if bonus>0 else float(g.ride_left),smoothstep(0.0,0.30,s))
+		if bonus>0: left=lerpf(left,float(g.ride_left),smoothstep(0.31,0.82,s))
+	var at:=maxi(4,g.round_no)
+	var player:=LEFT+step*(at-1)
+	# 8 deals per full tile. Only the very start is compressed to clear the Menu.
+	var distance:float=step*left/float(g.TRAIL_DEALS)
+	if at==4 and left>16.0: distance-=26.0*clampf((left-16.0)/float(g.TRAIL_DEALS),0.0,1.0)
+	var tip:=roundi(maxf(LEFT+11,player-15.0-distance))
+	if catching: tip=roundi(lerpf(float(tip),player,smoothstep(0.31,0.63,s)))
+	var riding:bool=not paused and g.ride_from!=g.ride_left and s<0.55
+	var beat:float=s*1.95 if riding else 0.0
+	var warn:=Color("#ff4c46") if urgent else Color("#eb604e")
+	if held: warn=Color("#9dd5f1")
+	var track:=Color("#a13448") if not held else Color("#476398")
+	# Ember trail only on the portion the Hunt has overtaken.
+	cv.draw_rect(Rect2(LEFT,12,maxi(0,tip-LEFT),1),track)
+	for n in at-1:
+		var x:=roundi(LEFT+n*step)
+		if x>=tip-4: break
+		var kind:=1 if n+1 in g.HUNT_BOSSES else 0
+		cv.draw_texture_rect_region(_burnt() if not held else NODES,Rect2(x-16,3,33,19),Rect2(33,kind*19,33,19),Color.WHITE if not held else Color("#bbeeff"))
+	for k in 10:
+		var dist:=posmod(7*k+roundi(44.0*beat),43)
+		var px:=tip-12-dist
+		if px<176: continue
+		cv.draw_rect(Rect2(px,12+(k*7)%13-6,2 if k%3==0 else 1,1),Color(warn,(1.0-dist/45.0)*0.95))
+	var edge:=Color("#270f28")
+	# Pack bunches up at the start. Gold remains the active dealer.
+	if tip>235: _sprite(cv,Vector2(tip-47,14),2,(floori(8.0*beat)+2)%8,0.32,Color("#dd515a") if not held else Color("#7992c7"),edge)
+	if tip>218: _sprite(cv,Vector2(tip-30,10),1,(floori(8.0*beat)+5)%8,0.36,Color("#ff8660") if not held else warn,edge)
+	_sprite(cv,Vector2(tip-10,13),0,floori(8.0*beat)%8,0.43,Color("#ffecba") if urgent else (Color("#c6ebff") if held else Color("#ffb885")),track)
+	if urgent and not catching:
+		for k in 2:
+			var px:=tip+1+k*2
+			if px<player-15: cv.draw_rect(Rect2(px,11+k,1,3-2*k),warn)

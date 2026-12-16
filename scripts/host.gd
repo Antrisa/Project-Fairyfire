@@ -474,7 +474,7 @@ func _draw_all() -> void:
 		# fingers have no Esc: in a run the name makes way for a button to the pause menu (Z 12 Dec: on-screen
 		# buttons for keys). Top left, because the dealer crystals run along the rest of this row.
 		button("touch_pause", Rect2(inner.position.x + 3, inner.position.y + 1, 64, 17), "MENU")
-	else:
+	elif not game.waymarks.chase_shown(game):
 		txt(Vector2(tx, inner.position.y + 2), BRAND, "strong", OCHRE)
 		tx += width(BRAND, "strong") + 6
 		txt(Vector2(tx, inner.position.y + 5), "|  " + SUB, "micro", MUTED)

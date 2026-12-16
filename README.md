@@ -7,11 +7,21 @@ A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as 
 
 Windows and Steam Deck share the new Free Play rules with the mobile beta. The desktop campaign, market prices, controls and save locations are unchanged.
 
+## Outrunning the Wild Hunt
+
+Win the first mini-boss fight for a 24-deal lead. Each deal at tables 4, 5 and 7 costs one, including ties. Splitting still costs just one deal. Clear a table for four more, including the boss at table 6. The riders wait at bosses and in the Market. Clear 7 to escape them. Emptying a purse on the last deal counts as a clear. Unchased Hunt tables have a separate 36-deal gate.
+
+Choose the first mini-boss's Charm pack for a chance to take False Trail. When the horn sounds at six deals or fewer, play it from your charm bar to push the riders back one tile, worth eight deals. It works once per Hunt and expires after table 7.
+
 ## Free Play and run records
 
 Free Play has no deal limit. Empty each purse to move on. Your run ends if you can't cover Low. The record counts dealers defeated. The Market shows the next Low and purse before you spend. The Piper doubles the posted stakes once. Double and Split remain your choice.
 
-The first base stake scales with the final boss's purse. The next dealers multiply the previous base by 3, 5, 7 and so on, up to 15. The quote is limited by the gold you brought into the Market. Buying, selling and reloading leave the price of Low alone. Keep enough gold for the next bet. The number of Low bets in the target tapers from 32 to 12 as the stakes grow. Each purse starts at least 25% above the last until the numerical ceiling.
+The first base stake scales with the final boss's purse. Each subsequent dealer multiplies the previous base by 8, 14, 20 and so on up to 50. The ramp eases near the eighth dealer and continues at 50 times the base after that. The Market limits the quote to the gold you bring in. Buying, selling and reloading leave the price of Low alone. Keep enough gold for the next bet. The number of Low bets in the target tapers from 32 to 12 as the stakes grow. Each purse starts at least 25% above the last in gold value.
+
+Very deep runs can outgrow ordinary chips. After the eighth clear, when the next increase could exceed a trillion chips per base bet, the Market exchanges a million chips for one larger chip, rounding up. The sidebar marks the denomination for every amount, including the Market, bets and the dealer's purse. For example, GOLD x1M means a chip is worth one million gold. The denomination stays fixed through the dealer and survives saves.
+
+From the second Free Play table, crowned dealers draw to match your strongest live hand. Stall and Hush can help. Watch the total beside her cards. The second number shows her current bust limit. Each Moth Flame in her hand raises it by one. The house deck gains seven more Flames per table up to 38. More of her borrowed tricks follow a fixed order as you progress.
 
 Losses refill the purse up to its starting size. Free Play Thorns restore an extra Low per face card on a paid loss. On deal 10 and later, a net win drains extra gold once per deal, even on a split. The extra starts at one Low or 1/64 of the starting purse, whichever is larger, then doubles on deal 11, triples on deal 12 and so on. It leaves your payout intact.
 

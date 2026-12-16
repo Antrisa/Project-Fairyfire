@@ -33,7 +33,7 @@ const CREDITS := [            # (Z, 12 Dec: Zauberfest Studios; the AI use is di
 
 # The table's sounds (Echo Landing's ARCADE_SOUNDS, tools/dev/gloaming_sounds.py), plus the three plain ones the game
 # borrows. Each is audio/<name>.ogg or .wav, or several takes audio/<name>_1.ogg, _2.ogg ... played at random.
-const SOUNDS := ["gt_low_purse", "click", "deny", "hurt",
+const SOUNDS := ["riders_horn", "gt_low_purse", "click", "deny", "hurt",
 	"gt_card", "gt_flip", "gt_chip", "gt_coins", "gt_dice", "gt_win", "gt_twentyone", "gt_lose", "gt_bust", "gt_push",
 	"gt_stamp", "gt_spell", "gt_ward", "gt_shatter", "gt_talk", "gt_shop", "gt_buy", "gt_pack", "gt_house", "gt_over", "gt_minus21",
 	"gt_hover", "gt_tick", "gt_patron", "gt_shuffle", "gt_arrive", "gt_glamour", "gt_reroll", "gt_sell", "gt_sparkle",

@@ -62,6 +62,8 @@ func _defeat_name(g) -> String:
 
 
 func _cause(g) -> String:
+	if g.over_why == g.RIDE_FELL or g.over_why == g.GATE_SHUT:
+		return g.over_why
 	if g.over_why != "":
 		return "Deal %d  /  Needed %d gold for Low" % [g.game_no, g._bets()[0]]
 	return "Deal %d  /  Out of gold" % g.game_no
@@ -161,4 +163,3 @@ func draw(g, felt: Rect2, tone: Color) -> void:
 		Buttons.draw(h, g.clock, "record_prev", Rect2(r.position.x + 14, y, 90, tall), "Previous", false, page > 0)
 		Buttons.draw(h, g.clock, "record_next", Rect2(r.end.x - 104, y, 90, tall), "Next", false, page + 1 < pages)
 		h.txt_c(center + 76, y + tall * 0.5 - 7, "%d / %d" % [page + 1, pages], "label", h.MUTED)
-

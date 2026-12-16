@@ -473,6 +473,7 @@ const CHARMS := {
 	"seal_moon": ["Moonstone Seal", "Seal a spell: each cast has a 1 in 3 chance to cost nothing."],
 	# (Z's sheet, 12 Dec)
 	"drops": ["Rainbow Drops", "One of your patrons, at random, is sealed with rainbow: wins pay x1.5. Every other patron is destroyed."],
+	"false_trail": ["False Trail", "At 6 deals or fewer, push the riders back one tile (+8 deals). Once per Hunt. Cannot be copied."],
 }
 const PACKS := {
 	"charm": ["Charm pack", "Keep one of three charms: change a card in your deck, or seal a spell.", 4],
@@ -581,6 +582,20 @@ var queen_phase := 0            # 0 the Gilded Queen ... 3 the Shadow Queen
 var queen_games := 0            # games played against her
 const CROWN_LIMIT := 3
 const HUNT_PACE_GAME := 10
+const HUNT_WINDOW := 36
+const RIDE_WARN := 6
+const TRAIL_DEALS := 8
+const RIDE_REPRIEVE := 4
+const RIDE_FELL := "The Wild Hunt rode you down."
+const GATE_SHUT := "The gate closed after 36 deals."
+const RIDE_START := 24
+var trail_spent := false
+var ride_left := -1
+var ride_from := -1
+var ride_time := -100.0
+var ride_gain := 0
+var ride_clock_last := -1
+
 var crown_losses := 0            # one mark per net loss on the main deal, across both Queen forms
 var first_guard := false         # first win against a new final form, cleared even by a small win
 var guard_blocked := false
@@ -662,8 +677,12 @@ var book_tab := 0               # the Grimoire's open page
 var book_page := 0              # ... and which leaf of it, when a page holds more than three rows
 # Free Play has no deal clock. Only changing dealers advances the stakes.
 const FREE_OPENING_UNITS := 32
-const FREE_UNIT_LIMIT := 1000000000
-const FREE_PURSE_LIMIT := 1000000000000
+const FREE_UNIT_LIMIT := 1000000000000
+const FREE_GROWTH := 50
+const GOLD_BUNDLE := 1000000
+var gold_power := 0  # Late Free Play gold is counted in larger chips. One unit is 10^gold_power.
+const FREE_PURSE_LIMIT := 4000000000000000
+const FREE_TRICKS := ["puck", "moth_queen", "coin_hag", "spider", "glamourer", "winter_king"]
 var fp_unit := 0                 # before the Piper, saved for this entire table
 var fp_entry := 0                # gold on entering the Market, before any purchases
 var fp_depth := 0               # free play: how many dealers past the Queen
@@ -834,6 +853,11 @@ func _init(h) -> void:
 		for field in MARKET_FIELDS:
 			set(field, saved[field])
 		oath = mini(int(saved.get("oath", 0)), OATHS.size() - 1)
+		trail_spent = bool(saved.get("trail_spent",false))
+		# Existing saves have no pursuit counter. Never charge for deals played before this update.
+		var lead := RIDE_START if _hunt_table() and rounds_done >= 3 else -1
+		ride_left = int(saved.get("ride_left", lead))
+		ride_from = ride_left
 		rented = Array(saved.get("rented", []))
 		spells = spells.filter(func(id): return SPELLS.has(id))     # (a spell taken out since the save)
 		prism = Dictionary(saved.get("prism", {}))
@@ -846,6 +870,7 @@ func _init(h) -> void:
 		# without guessing their outcome. Hunt required an empty purse.
 		var unknown := beaten.size() if oath < 1 or fp_depth > 0 else 0
 		legacy_clears = clampi(int(saved.get("legacy_clears", unknown)), 0, beaten.size())
+		gold_power = maxi(0, int(saved.get("gold_power", 0))) if house_broken else 0
 		fp_unit = clampi(int(saved.get("fp_unit", 0)), 0, FREE_UNIT_LIMIT)
 		fp_entry = maxi(0, int(saved.get("fp_entry", gold))) if house_broken and str(saved.get("at", "shop")) == "shop" else 0
 		if house_broken and fp_depth > 0 and fp_unit == 0:
@@ -915,6 +940,13 @@ func hint() -> String:
 
 
 func _fresh_run() -> void:
+	hunt_story = -1
+	ride_left = -1
+	trail_spent = false
+	ride_time = -100.0
+	ride_from = -1
+	ride_gain = 0
+	ride_clock_last = -1
 	waymarks = Waymarks.new()
 	_tally_skip()
 	hand_save = {}
@@ -952,6 +984,7 @@ func _fresh_run() -> void:
 	armed = -1
 	fp_depth = 0
 	fp_unit = 0
+	gold_power = 0
 	fp_entry = 0
 	deck_view = false
 	pile.clear()
@@ -1150,6 +1183,7 @@ func _draw_unlocks(felt: Rect2) -> void:
 func _open_charms() -> Array:
 	var out: Array = []
 	for id in CHARMS:
+		if id == "false_trail": continue
 		if _unlocked("charm/" + str(id)):
 			out.append(id)
 	return out
@@ -1275,7 +1309,9 @@ func _dealer_limit() -> int:
 func _dealer_hits(t: int) -> bool:
 	if hushed and theirs.size() > hush_at:
 		return false                     # (Zachary, 10 Dec: Hush was too strong; she gets one more card if she wants it)
-	if has("kelpie"):
+	# Late Free Play dealers match the strongest live hand. Stall still
+	# returns them to the ordinary shortened draw rule unless Kelpie applies.
+	if has("kelpie") or (_free_pressure() and not stalled):
 		var target: int = mini(_to_beat(), _dealer_limit())
 		return t < target or (t == target and has("cat") and t < _dealer_limit())
 	return t < (18 if dealer == "queen" and queen_phase >= 1 else 17) - (1 if stalled else 0)
@@ -1431,7 +1467,7 @@ func _begin_round() -> void:
 		fp_unit = _next_free_unit()
 		fp_entry = 0
 		fp_depth += 1
-	if has("fetch") and not held.is_empty():
+	if has("fetch") and not held.is_empty() and str(held[-1].id) != "false_trail":
 		var last := str(held[held.size() - 1]["id"])
 		for k in _n("fetch"):
 			held.append({"id": last, "dark": true})   # the Fetch: a shadow double
@@ -1479,7 +1515,7 @@ func _begin_round() -> void:
 				continue
 			if id != dealer and not (id == "winter_king" and not crowned):
 				pool.append(id)
-		borrowed = _some(pool, n)
+		borrowed = _free_tricks(pool, n) if _free_pressure() else _some(pool, n)
 	if not scenes.has(_skin(dealer)):
 		scenes[_skin(dealer)] = _texture("res://art/arcade/gloaming_%s.png" % _skin(dealer))
 	dealer_stack = (QUEEN_PURSE if dealer == "queen" else (12 if crowned else 9)) * _bets()[0]
@@ -1609,20 +1645,57 @@ func _bet_names() -> Array:
 func _pursuit_hint() -> String:
 	var low := int(_bets()[0])
 	if _hunt_drain() > 0 and not (_final_table() and first_guard):
-		return "Pursuit   Win +%d, her purse -%d. Net win drains %d more." % [2 * low, 5 * low, low]
+		return "Pursuit   Win +%d, her purse -%d. Net win drains %d more." % [2 * low, 5 * low, _hunt_drain()]
 	return "Pursuit   Win +%d, her purse -%d. Lose %d, she keeps it all." % [2 * low, 5 * low, 3 * low]
 
 
 # The first stake comes from the boss. Subsequent base stakes rise by
-# 3x, 5x, 7x... per dealer. A clear always buys a chance at the next
+# 8x, 14x, 20x... up to 50x. Give the player a shot at the next
 # table. Freeze that ceiling before shopping so spending never lowers it.
 func _next_free_unit() -> int:
 	var unit := clampi(ceili(queen_full * 1.25 / FREE_OPENING_UNITS), 32, FREE_UNIT_LIMIT)
 	if fp_unit > 0:
-		unit = mini(FREE_UNIT_LIMIT, fp_unit * mini(15, 2 * fp_depth + 1))
+		var growth := mini(FREE_GROWTH, 2 + 6 * fp_depth)
+		unit = mini(FREE_UNIT_LIMIT, fp_unit * growth)
+		# Give the eighth clear some breathing room. Past it the full curve
+		# resumes so even the largest multipliers cannot coast indefinitely.
+		if fp_depth < 8:
+			unit = mini(unit, maxi(10000000000, ceili(fp_unit * 2.5)))
 	if fp_entry > 0:
 		unit = mini(unit, maxi(1, fp_entry / (2 if next_dealer == "piper" else 1)))
 	return unit
+
+
+# Only change denomination BETWEEN dealers. Even in extreme runs this
+# keeps multipliers away from 64-bit overflow without flattening the bets.
+# Round fractional chips up, preserving at least the value of the player's gold.
+func _bundle(value: int) -> int:
+	return value / GOLD_BUNDLE + int(value % GOLD_BUNDLE > 0)
+
+
+func _bundle_free_gold() -> void:
+	if not house_broken or fp_depth < 8 or fp_unit < FREE_UNIT_LIMIT / FREE_GROWTH:
+		return
+	gold_power += 6
+	gold = _bundle(gold)
+	lep_pot = _bundle(lep_pot)
+	peak_gold = _bundle(peak_gold)
+	best_win = _bundle(best_win)
+	for id in mvp_gold:
+		mvp_gold[id] = _bundle(int(mvp_gold[id]))
+	fp_unit = _bundle(fp_unit)
+	queen_full = _bundle(queen_full)
+	gold_shown = float(gold)
+	gold_hold = gold
+	tick_last = gold
+
+
+func _gold_suffix(power: int) -> String:
+	if power == 6:
+		return "M"
+	if power == 12:
+		return "T"
+	return "" if power == 0 else "e%d" % power
 
 
 func _free_low(unit: int, piper: bool) -> int:
@@ -1631,7 +1704,7 @@ func _free_low(unit: int, piper: bool) -> int:
 
 func _free_purse(depth: int, low: int, last: int) -> int:
 	# Avoid compounding both the number of bets required and the price of a bet.
-	var target := low * maxi(12, FREE_OPENING_UNITS - 4 * (depth - 1))
+	var target := low * maxi(12, FREE_OPENING_UNITS - 5 * (depth - 1))
 	if deck_id == "hunt":
 		target = ceili(target * 1.5)
 	if _oath(2):
@@ -1639,6 +1712,23 @@ func _free_purse(depth: int, low: int, last: int) -> int:
 	for i in _n("horn"):
 		target = ceili(target * 1.5)
 	return mini(FREE_PURSE_LIMIT, maxi(target, last + ceili(last * 0.25)))
+
+
+func _free_pressure() -> bool:
+	return house_broken and fp_depth >= 2
+
+
+# Replace one more random trick with a signature trick each table. The
+# caller already removed the dealer's own power and any unquoted Piper.
+func _free_tricks(pool: Array, n: int) -> Array:
+	var picks := _some(pool, pool.size())
+	var count := mini(FREE_TRICKS.size(), mini(n, fp_depth - 1))
+	for i in range(count - 1, -1, -1):
+		var key: String = FREE_TRICKS[i]
+		if picks.has(key):
+			picks.erase(key)
+			picks.push_front(key)
+	return picks.slice(0, n)
 
 
 func _next_free_purse() -> int:
@@ -1699,6 +1789,7 @@ func _to_bet() -> void:
 		new_best = host.record(rounds_done)
 		host.sfx("gt_over")
 	if phase == "bet":
+		_warn_riders()
 		hand_save = _snapshot("bet")     # the checkpoint a continued run comes back to
 
 
@@ -1852,6 +1943,9 @@ func _house_kinds() -> Dictionary:
 			out["mirror"] = int(out.get("mirror", 0)) + 2
 		elif b == "brollachan":
 			out["shade"] = int(out.get("shade", 0)) + 2
+	# Mark cards in the existing shuffled deck. Only drawn Flames raise her limit.
+	if _free_pressure():
+		out["flame"] = mini(38, int(out.get("flame", 0)) + 7 * (fp_depth - 1))
 	return out
 
 
@@ -2368,7 +2462,7 @@ const LESSONS := {
 const LESSONS_HUNT := {
 	"pursuit": "Pursuit, love? Risk %d gold. You win %d and I lose %d. If I win, I keep all %d, even with a full purse!",
 	"lost": "Unlucky. On the Hunt, what you lose goes into my purse. Every dealer's the same.",
-	"purse": "On the Hunt there's no game limit. Empty my purse to move on, and every loss refills it.",
+	"purse": "You have 36 deals to empty my purse, love. Every loss fills it back up.",
 	"out": "Cleaned out! Seven more tables, three of them bosses. Beat the last and the realm lets you go.",
 }
 
@@ -3154,8 +3248,62 @@ func _final_table() -> bool:
 
 
 # Keep the old long-table drain, independently of the dealer prize.
+# Net wins erode an unchased purse by 1, 2, 3... Low bets on deals 10, 11, 12...
+# This is never paid to the player and applies once after all split hands.
 func _hunt_drain() -> int:
-	return int(_bets()[0]) if _hunt_table() and game_no >= HUNT_PACE_GAME else 0
+	if not _hunt_table() or game_no < HUNT_PACE_GAME:
+		return 0
+	var scale := game_no - HUNT_PACE_GAME + 1 if not _riding() else 1
+	return int(_bets()[0]) * scale
+
+
+func _start_riders() -> void:
+	ride_left = RIDE_START
+	ride_from = ride_left
+	ride_gain = 0
+	ride_time = clock
+
+
+func _riding() -> bool:
+	return _hunt_table() and round_no in [4,5,7] and boss == ""
+
+
+func _ride_deal() -> void:
+	# Called once, after the full split has been paid. Never tick on an animation,
+	# hit, bet, purchase, reward, pause or second press of Continue.
+	if _hunt_table() and round_no == 6 and dealer_stack <= 0 and ride_left >= 0 and ride_clock_last != games_played:
+		ride_clock_last = games_played
+		ride_from = ride_left
+		ride_gain = RIDE_REPRIEVE
+		ride_left += ride_gain
+		ride_time = clock
+		return
+	if not _riding() or ride_left < 0 or ride_clock_last == games_played:
+		return
+	ride_clock_last = games_played
+	ride_time = clock
+	ride_from = ride_left
+	ride_left = maxi(0, ride_left - 1)
+	ride_gain = RIDE_REPRIEVE if dealer_stack <= 0 else 0
+	ride_left += ride_gain
+	if ride_left == RIDE_WARN and ride_from > RIDE_WARN and dealer_stack > 0 and gold > 0:
+		host.sfx("riders_horn", 1.0, -4.0)
+
+
+func _ride_finish() -> bool:
+	if not _hunt_table() or dealer_stack <= 0:
+		return false
+	if _riding() and ride_left == 0:
+		over_why = RIDE_FELL
+	elif not _riding() and game_no >= HUNT_WINDOW:
+		over_why = GATE_SHUT
+	else:
+		return false
+	phase = "over"
+	over_at = clock
+	new_best = host.record(rounds_done)
+	host.sfx("gt_over")
+	return true
 
 
 # Score the main deal after ALL split hands and before any end wager or reward.
@@ -3198,6 +3346,7 @@ func _take_from_dealer(amount: int, minus_21: bool) -> void:
 # The end of a game, once its hand (or both hands) are paid: the wager, and whether you're out of gold.
 func _settle_end() -> void:
 	var end_note := _wager_end()
+	_ride_deal()
 	if end_note != "":
 		message += "  " + end_note
 	# (Z, 12 Dec: the win badge and its fire should count everything the hand won) the wager's winnings join the count
@@ -3454,10 +3603,35 @@ func _hunt_toggle() -> void:
 # Sorrel tells you about the Hunt, once, the first time you're back at the decks after a win (Z, 12 Dec: "a
 # cutscene after you win the first time of Sorrel explaining what hunt mode is, maybe a line about if you defeat the
 # hunt you can leave the realm... maybe I'll join you").
+const RIDER_STORY := [
+	"Hear those hooves, love? The Wild Hunt is 24 deals behind you. Watch the road above. If they catch you, it's over.",
+	"At tables 4, 5 and 7, they gain one step per deal. Even a split counts just once. Take your time in the Market.",
+	"Clear a table to gain 4 deals. They wait at the next boss, and beating her still earns you 4. Get past table 7 and you're safe.",
+	"Pick False Trail from the Charm pack. When the horn sounds at 6 deals or fewer, use it once to push them back a tile. That's 8 deals!",
+]
+const RIDER_FACES := ["fidget", "talking", "happy", "victory"]
+const RIDER_KEY := "cards_riders_told"
+
+
+func _rider_lesson() -> bool:
+	return phase == "sweep" and hunt_story >= 0 and story_key == RIDER_KEY
+
+
+func _warn_riders() -> void:
+	if phase != "bet" or not _riding() or ride_left != RIDE_WARN or ride_from <= RIDE_WARN:
+		return
+	var ready := _can_throw_trail() and held.any(func(h): return h.id == "false_trail")
+	said = "Six deals left! Use False Trail now to gain eight." if ready else "Hear the horn? Six deals left. Empty my purse to gain four."
+	said_t = 7.0
+	var before := rng.state
+	_voice(said, 0.1)
+	rng.state = before
+
+
 const HUNT_STORY := [
 	"You did it. The Gilded Queen is gone, and your name is yours again. But the realm doesn't let go that easily.",
 	"Now the Wild Hunt rides. Bankrupt every dealer to move on, and whatever you lose refills her purse. Purses grow at every table.",
-	"Bosses wait at tables three and six, the worst at eight. The crystals along the top are your road: point at the blue one to see who's next.",
+	"Bosses guard tables 3, 6 and 8. After the first boss, watch the road above. I'll show you how to shake the riders.",
 	"Beat the Hunt and the way out of the realm opens. You could leave this place for good... and maybe I'll join you.",
 ]
 # Sorrel's welcome on the very first visit to the deck screen (Z, 12 Dec: "for first time runs Sorrel should talk
@@ -3511,8 +3685,11 @@ func _story_say() -> void:
 	sounds_due = sounds_due.filter(func(d): return str(d[1]) != "gt_v_sorrel")
 	if hunt_story < 0 or hunt_story >= story_lines.size():
 		return
+	var before := rng.state
 	var face := str(story_faces[hunt_story]) if hunt_story < story_faces.size() else "talking"
 	_voice_as("sorrel", "sorrel", str(story_lines[hunt_story]), 0.15, float(STORY_MOOD.get(face, 1.0)), 16)
+	if story_key == RIDER_KEY:
+		rng.state = before  # Voice timing must never reroll the reward.
 
 
 func _draw_hunt_story(felt: Rect2) -> void:
@@ -4532,6 +4709,8 @@ func _after_game() -> void:
 	if holding:
 		_tally_skip()                    # the first press hurries the count; the next one moves on
 		return
+	if _ride_finish():
+		return
 	# Finish the table exit before offering a reward, a sweep pack or the market.
 	# Aurelith has her own change of form and ending.
 	var done: bool = dealer_stack <= 0 if (_hunt_table() or house_broken) else (dealer_stack <= 0 or game_no >= GAMES)
@@ -4578,6 +4757,11 @@ func _continue_result() -> void:
 	resume_to = "enter_shop"
 	phase = "sweep"
 	host.sfx("gt_house", 1.12)
+	# Explain the charm before the player chooses a pack, including on v12 upgrades.
+	if _trail_possible():
+		_start_riders()
+		if not host.best.has(RIDER_KEY):
+			_story_open(RIDER_STORY, RIDER_FACES, RIDER_KEY, "Continue")
 
 
 func _advance() -> void:
@@ -5096,6 +5280,9 @@ func _held_press(i: int) -> void:
 	if i < 0 or i >= held.size():
 		return
 	var id := str(held[i]["id"])
+	if id == "false_trail":
+		_throw_trail(i)
+		return
 	if phase == "turn":
 		if id.begins_with("seal_"):
 			if (id == "seal_shadow" and spells.is_empty() and patrons.is_empty()) or (id != "seal_shadow" and spells.is_empty()):
@@ -5240,7 +5427,9 @@ func _held_box(i: int, t: Rect2) -> void:
 	var id := str(h["id"])
 	var bid := "held/%d" % i
 	host.hits.append([bid, t, true])
-	var usable: bool = phase in ["shop", "bet", "turn"]
+	var usable: bool = _can_throw_trail() if id == "false_trail" else phase in ["shop", "bet", "turn"]
+	if usable and id == "false_trail":
+		cv.draw_rect(t.grow(1), Color("#81f3c6"),false,1.0)
 	if armed == i:
 		cv.draw_rect(t.grow(1), Color("#7fd6b4"), false, 1.0)
 	elif host.hover == bid:
@@ -5259,6 +5448,9 @@ func _held_box(i: int, t: Rect2) -> void:
 		cv.draw_rect(t.grow(-1), Color(0.04, 0.03, 0.09, 0.45))
 	if host.hover == bid:
 		cv.draw_rect(t, Color("#7fd6b4", 0.8), false, 1.0)
+		if id == "false_trail":
+			tip = str(CHARMS[id][0]) + "  " + str(CHARMS[id][1])
+			return
 		tip = "%s%s: %s %s" % ["Shadow " if bool(h["dark"]) else "", CHARMS[id][0], CHARMS[id][1],
 			"%s it, then a card in your hand." % host.click_word() if phase == "turn" and not id.begins_with("seal_") else ("Tap again to use it now. Drag it to the bin to throw it away." if host.touch else ("A to use. X to manage." if host.pad.active else "Click to use it now. Drag it to the bin to throw it away."))]
 
@@ -5448,9 +5640,12 @@ func _snapshot(at: String) -> Dictionary:
 		snapshot[field] = get(field)
 	snapshot["legacy_clears"] = legacy_clears
 	snapshot["fp_unit"] = fp_unit
+	snapshot["gold_power"] = gold_power
 	if house_broken and at == "shop":
 		snapshot["fp_entry"] = fp_entry
 	snapshot["oath"] = oath
+	snapshot["ride_left"] = ride_left
+	snapshot["trail_spent"] = trail_spent
 	snapshot["rented"] = rented.duplicate(true)
 	snapshot["prism"] = prism.duplicate()
 	snapshot["cu_ready"] = cu_ready
@@ -5469,11 +5664,17 @@ func _snapshot(at: String) -> Dictionary:
 func _enter_shop() -> void:
 	if house_broken:
 		_stat_max("free_play", fp_depth)
+		_bundle_free_gold()
 	hag_took = ""
 	hag_seat = -1
 	if lost_here == 0:
 		_unlock("charm/ember")
 	rounds_done += 1
+	if _hunt_table() and round_no == 3 and ride_left < 0:
+		_start_riders()
+	if _hunt_table() and round_no == 7:
+		for i in range(held.size()-1,-1,-1):
+			if held[i].id == "false_trail": held.remove_at(i)
 	_stat_add("dealers")
 	if dealer_stack <= 0:
 		beaten.append(_name())
@@ -5749,6 +5950,8 @@ func _open_pack(id: String) -> void:
 		"charm":
 			for c in _some(_open_charms(), n):
 				pack_choices.append("charm/" + str(c))
+			if phase == "sweep" and _trail_possible() and not pack_choices.is_empty():
+				pack_choices[0] = "charm/false_trail"
 		"patron":
 			for p in _some(_unowned(), n):
 				pack_choices.append("patron/" + str(p))
@@ -5774,6 +5977,10 @@ func _pack_pick(i: int) -> void:
 	if phase != "pack" or i < 0 or i >= pack_choices.size():
 		return
 	var o: String = pack_choices[i]
+	if o == "charm/false_trail" and (_held_used() >= _charm_slots() or not _trail_possible()):
+		message = "Free a charm slot first."
+		host.sfx("deny")
+		return
 	if o.begins_with("patron/") and (_seats_used() >= seats or patrons.has(o.substr(7))):
 		return
 	sell_what = ""
@@ -7065,6 +7272,10 @@ var record_all := false
 
 
 func press(id: String) -> void:
+	if _rider_lesson():
+		if id == "hunt_story":
+			_hunt_story_next()
+		return
 	if _af_busy() or _shedding():
 		return
 	if market.active(self) and not deck_view:
@@ -7353,6 +7564,10 @@ func cancel() -> void:
 
 
 func key(code: int) -> void:
+	if _rider_lesson():
+		if code in [KEY_ENTER, KEY_SPACE, KEY_KP_ENTER]:
+			_hunt_story_next()
+		return
 	if record_all:
 		match code:
 			KEY_LEFT, KEY_PAGEUP: press("record_prev")
@@ -7638,6 +7853,8 @@ func draw(area: Rect2) -> void:
 			cv.draw_colored_polygon(host.cut_rect(Rect2(their_at, Vector2(30, 42)), 3), Color(0.88, 0.2, 0.3, 0.28))
 	if not theirs.is_empty():
 		var shown := "?" if hidden or _shades_dark() else str(total(theirs, _dealer_limit()))
+		if _free_pressure() and shown != "?":
+			shown += "/" + str(_dealer_limit())
 		var total_x := dx + (shown_cards - 1) * dstep + 34
 		var tag_width: float = host.width(shown, "micro") + 8
 		if total_x + tag_width > _shoe_at().x - 36:
@@ -7665,8 +7882,23 @@ func draw(area: Rect2) -> void:
 		if _hunt_drain() > 0 and not (_final_table() and first_guard):
 			var lead := "Bets doubled. " if _hunt_game() else ""
 			say = lead + "A net win drains %d extra from her purse." % _hunt_drain()
+		if _hunt_table() and not _riding() and game_no >= HUNT_WINDOW - 5:
+			var open_for := maxi(1, HUNT_WINDOW - game_no + 1)
+			say = "Gate shuts in %d deals. Net win drains %d extra." % [open_for, _hunt_drain()]
+			if open_for == 1:
+				say = "Last deal! Empty her purse before the gate shuts."
+		if _hunt_table() and ride_left > 0 and game_no == 1:
+			if round_no == 4: say = "Each deal brings them closer. Clear a table for +4."
+			if round_no == 6: say = "The riders wait. Beat this boss for +4 deals."
+			if round_no == 7: say = "Clear this table to escape the riders."
+		if _can_throw_trail() and held.any(func(h): return h.id == "false_trail"):
+			say = "Play False Trail to gain 8 deals."
+		elif _riding() and ride_left == 1:
+			say = "Last deal! Empty her purse to escape."
 		if house_broken:
 			say = "Empty her purse. Losses refill it."
+			if _free_pressure():
+				say = "She draws to match you. Each Flame raises her limit by 1."
 			if _free_drain() > 0:
 				say = "A net win drains %d extra from her purse." % _free_drain()
 		if _hunt_table() and host.hover == "bet/2":
@@ -7801,6 +8033,10 @@ func _draw_table_ui(felt: Rect2, area: Rect2, side: float) -> void:
 	var panel := Rect2(felt.end.x + 12, area.position.y, side, area.size.y)
 	side_at = panel
 	_draw_side(panel)
+	if _rider_lesson():
+		host.hits.clear()
+		_draw_hunt_story(area)
+		return
 	match phase:
 		"shop", "pack", "reward", "sweep": market.draw(self, felt)
 		"pickdark":
@@ -8530,7 +8766,7 @@ func _draw_side(p: Rect2) -> void:
 	FX.sidebar(host.canvas, p)
 	var x := p.position.x + 9
 	var y := p.position.y + 8
-	host.txt(Vector2(x, y), "FAIRY GOLD", "micro", host.MUTED)
+	host.txt(Vector2(x, y), ("GOLD" + " x1" + _gold_suffix(gold_power) if gold_power > 0 else "FAIRY GOLD"), "micro", host.MUTED)
 	var cash := str(roundi(gold_shown))
 	var cash_span := 65.0
 	var cash_face := "strong" if host.width(cash, "strong") <= cash_span else "label"
@@ -8899,6 +9135,22 @@ func _stat_add(key: String, n: int = 1) -> void:
 
 func _stat_max(key: String, v: int) -> void:
 	var st := _stats()
+	if key in ["gold", "payout"]:
+		var prev := int(st.get(key, 0))
+		var power := int(st.get(key + "_power", 0))
+		if power == gold_power:
+			if v > prev:
+				st[key] = v
+			return
+		# Compare significant digits across denominations without overflowing.
+		var left := str(v)
+		var right := str(prev)
+		var diff := left.length() + gold_power - right.length() - power
+		var digits := maxi(left.length(), right.length())
+		if v > 0 and (prev == 0 or diff > 0 or (diff == 0 and left.rpad(digits, "0") > right.rpad(digits, "0"))):
+			st[key] = v
+			st[key + "_power"] = gold_power
+		return
 	if v > int(st.get(key, 0)):
 		st[key] = v
 
@@ -8915,8 +9167,8 @@ func _draw_stats(felt: Rect2) -> void:
 		["BEST RUN", "%d DEALERS" % int(host.best.get("cards", 0))],
 		["HANDS PLAYED", str(hands)],
 		["HANDS WON", ("%d  (%d%%)" % [wins, roundi(100.0 * wins / hands)]) if hands > 0 else "0"],
-		["BEST PAYOUT", str(st.get("payout", 0))],
-		["MOST GOLD HELD", str(st.get("gold", 0))],
+		["BEST PAYOUT", str(st.get("payout", 0)) + _gold_suffix(int(st.get("payout_power", 0)))],
+		["MOST GOLD HELD", str(st.get("gold", 0)) + _gold_suffix(int(st.get("gold_power", 0)))],
 		["DEEPEST FREE PLAY", str(st.get("free_play", 0))],
 		["MINUS TWENTY-ONES", str(host.best.get("minus21", 0))],
 	]
@@ -9639,3 +9891,27 @@ func _draw_over(felt: Rect2) -> void:
 	TableButtons.draw(host, clock, "leave", Rect2(br.end.x - 100, br.position.y, 100, 20), "Leave")
 	if record_all:
 		run_record.draw(self, felt, tone)
+
+# Single-use Hunt reward. This is a normal held charm, never a card modifier.
+func _trail_possible() -> bool:
+	return _hunt_table() and round_no == 3 and boss == "mid" and not trail_spent
+
+func _can_throw_trail() -> bool:
+	return phase in ["turn", "bet"] and _riding() and not trail_spent and ride_left > 0 and ride_left <= RIDE_WARN and dealer_stack > 0
+
+func _throw_trail(i:int) -> void:
+	if not _can_throw_trail():
+		message = "Wait for the horn. Use at 6 deals or fewer."
+		host.sfx("deny")
+		return
+	if not _spend_held(i): return
+	trail_spent = true
+	said_t = 0.0
+	ride_time = clock
+	ride_from = ride_left
+	ride_left += TRAIL_DEALS
+	ride_gain = TRAIL_DEALS
+	message = "False Trail! The riders fall back one tile. +8 deals."
+	if phase == "bet": hand_save = _snapshot("bet")
+	host.sfx("gt_sparkle", 0.90, -4.0)
+	_unlock_count("charms", 10, "patron/knocker")
