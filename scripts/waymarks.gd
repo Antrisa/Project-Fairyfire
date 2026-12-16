@@ -130,7 +130,7 @@ func _connector(cv: CanvasItem, x: int, y: int, state: int, time: float) -> void
 			cv.draw_rect(Rect2(m,12,1,1),Color("#d6fff0"))
 
 func inspecting(g, mouse: Vector2) -> bool:
-	if not has_route(g) or g.deck_view or g.host.dragging or g._af_busy():
+	if g._rider_lesson() or not has_route(g) or g.deck_view or g.host.dragging or g._af_busy():
 		return false
 	if g.host.menu != null and g.host.menu.active():
 		return false

@@ -491,6 +491,15 @@ func _dealer_rewards() -> void:
 		_exit_dealer()
 		if kind == "mid":
 			_check(g.phase == "sweep" and g.gold == 100 + 6 * low, "Just the miniboss pack and bounty")
+			_check(g._rider_lesson(), "Sorrel appears before the pack choice")
+			var before: int = g.rng.state
+			g.press("sweep/2")
+			_check(g.hunt_story == 0 and g.phase == "sweep", "No click through the Hunt lesson")
+			for page in Game.RIDER_STORY.size():
+				_check(g.hunt_story == page, "Hunt lesson page %d" % page)
+				if page % 2 == 0: g.key(KEY_ENTER)
+				else: g.press("hunt_story")
+			_check(not g._rider_lesson() and host.best.has(Game.RIDER_KEY) and g.rng.state == before, "Lesson finishes without rerolling")
 			g.press("sweep/2")
 			g.press("skip")
 		else:
@@ -789,14 +798,19 @@ func _free_play() -> void:
 		g.rounds_done = g.round_no
 		g.queen_full = 2110
 		g.house_broken = true
-		g.gold = 100000000000
+		g.gold = 100000000000000
 		g.phase = "won"
 		g.press("keep")
 		_check(g._next_low_bet() >= 83, "First Free Play Low scales to final purse")
+		var last_low := 0
 		for depth in range(1, 10):
 			var previous: int = g.queen_full
 			g.next_dealer = "piper" if depth == 2 else "puck"
 			var low: int = g._next_low_bet()
+			_check(low > last_low, "Low rises at the next funded table %d" % depth)
+			last_low = low
+			if depth <= 3:
+				_check(low == [83, 1328, 9296][depth - 1], "Piper doubles only her own table")
 			var purse: int = g._next_free_purse()
 			g.save_market()
 			g = Game.new(host)
@@ -804,6 +818,10 @@ func _free_play() -> void:
 			g._leave_shop()
 			_check(g.fp_depth == depth and g.queen_full == purse and g.dealer_stack == purse and purse >= mini(Game.FREE_PURSE_LIMIT, ceili(previous * 1.25)), "Free Play purse %d" % depth)
 			_check(g._bets() == [low, 2*low, 4*low], "Preview matches first deal even at Piper")
+			_check(not g.borrowed.has("piper") and not g.borrowed.has(g.dealer), "No unquoted Piper or duplicate power")
+			if depth >= 2:
+				_check(g._trick("puck") and (depth < 3 or g._trick("moth_queen")), "Crowned tricks by depth")
+				_check(g._house_kinds().get("flame", 0) == mini(38, 7 * (depth - 1)), "Progressive Moth Flames")
 			_check(g._stats().get("free_play", 0) == depth - 1, "Arrival alone isn't a record")
 			for number in [5, 6, 10, 40, 100]:
 				g.game_no = number
@@ -831,6 +849,57 @@ func _free_play() -> void:
 		g.phase = "result"
 		g._after_game()
 		_check(g.phase == "over" and g.gold > 0 and g.over_why != "" and g._stats().free_play == 9, "Cannot cover Low, no record on partial clear")
+
+	_table()
+	g.house_broken = true
+	g.fp_depth = 1
+	_check(not g._dealer_hits(17), "First Free Play dealer still stands at 17")
+	g.fp_depth = 2
+	_check(g._dealer_hits(17) and not g._dealer_hits(20), "Later dealers try to match the best live hand")
+	g.stalled = true
+	_check(not g._dealer_hits(16), "Stall still shortens the draw")
+	g.stalled = false
+	g.hushed = true
+	g.hush_at = g.theirs.size()
+	_check(g._dealer_hits(17), "Hush still allows one more card")
+	g.hush_at -= 1
+	_check(not g._dealer_hits(17), "Hush stops the next draw")
+	g.hushed = false
+	g.theirs[0]["hk"] = "flame"
+	_check(g._dealer_limit() == 22, "Only a Flame in hand raises the dealer limit")
+	g.borrowed = ["moth_queen"]
+	_check(g._dealer_limit() == 23, "Flame and Moth Queen stack")
+	g.house_broken = false
+	_check(not g._dealer_hits(17) and not g._house_kinds().has("flame"), "Crowned Free Play pressure cannot leak into the campaign")
+
+	# Past eight, stakes still climb. Crossing the denomination boundary
+	# must not lose money, move mid-deal or apply twice after a save.
+	_table()
+	g.house_broken = true
+	g.fp_depth = 8
+	g.round_no = 18
+	g.fp_unit = 30000000000
+	g.queen_full = 360000000000
+	g.gold = 5555555555555
+	g.peak_gold = g.gold
+	g.lep_pot = 1000001
+	g.best_win = 1000000000
+	g._stat_max("payout", g.best_win)
+	g.dealer_stack = 0
+	g.next_dealer = "puck"
+	g._enter_shop()
+	_check(g.gold_power == 6 and g.gold == 5555556 and g.lep_pot == 2, "High-stakes exchange rounds up")
+	_check(g._next_low_bet() == 1500000 and g._next_free_purse() == 18000000, "Keep raising beyond eight")
+	g._stat_max("payout", 1)
+	_check(g._stats().payout == 1000000000, "Smaller payout cannot replace the record")
+	g._stat_max("payout", 1001)
+	_check(g._stats().payout == 1001 and g._stats().payout_power == 6, "Record preserves denomination")
+	g = Game.new(host)
+	_check(g.gold_power == 6 and g.gold == 5555556 and g._next_low_bet() == 1500000, "Deep Free Play reload")
+	g._leave_shop()
+	_check(g._bets()[0] == 1500000 and g.gold_power == 6 and g.queen_full == 18000000, "Deep preview matches")
+	g._fresh_run()
+	_check(g.gold_power == 0, "New run starts with ordinary gold")
 
 	# Model the reported Piper position with five ordinary wins and 2,592 left.
 	_table()

@@ -104,6 +104,10 @@ func _test_trail() -> void:
 		g.phase = "result"
 		g._continue_result()
 		_check(g.phase == "sweep", "Miniboss pack")
+		_check(g._rider_lesson() == (n == 3), "Only the first mini-boss teaches the chase")
+		_check(n != 3 or g.ride_left == 24 and g.waymarks.chase_shown(g), "Road and lead visible while learning")
+		if n == 3:
+			for page in Game.RIDER_STORY.size(): g.press("hunt_story")
 		g.press("sweep/0")
 		_check(g.pack_choices.count("charm/false_trail") == (1 if n == 3 else 0), "First miniboss pack only")
 		if n == 3:
@@ -143,6 +147,22 @@ func _initialize() -> void:
 	host.touch = true
 	_test_prices()
 	_test_clock()
+	_stage(3, -1)
+	host.best[Game.RIDER_KEY] = 1
+	g.phase = "result"
+	g.dealer_stack = 0
+	g._continue_result()
+	_check(not g._rider_lesson() and g.phase == "sweep", "No repeated lesson after completing it")
+	for carry in [true, false]:
+		_stage(4, 7)
+		g.held = [{"id":"false_trail","dark":false}] if carry else []
+		g._ride_deal()
+		var before: int = g.rng.state
+		g._to_bet()
+		_check(g.said_t > 0 and g.ride_left == 6 and before == g.rng.state, "Warning with no change to deal or lead")
+		if carry:
+			g._held_press(0)
+			_check(g.said_t == 0 and g.ride_left == 14, "Using False Trail clears the warning")
 	_test_trail()
 	g = null
 	host.free()

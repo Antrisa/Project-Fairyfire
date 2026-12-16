@@ -33,8 +33,16 @@ func _run() -> void:
 			game.dealer_stack = 0
 			game.gold = 200
 			game.phase = "result"
+			host.best.erase(game.RIDER_KEY)
 			game._continue_result()
-			game._open_pack("charm")
+			await _frame()
+			var next_tip := _rect("hunt_story")
+			for page in game.RIDER_STORY.size():
+				_check(game.hunt_story == page and next_tip.has_area() and _rect("hunt_story") == next_tip, "Stable story button")
+				_check(not _rect("sweep/0").has_area(), "Reward blocked while Sorrel speaks")
+				await _tap("hunt_story")
+			_check(not game._rider_lesson() and _rect("sweep/0").has_area(), "Offer appears after the last page")
+			game.press("sweep/0")
 			game.pack_at = game.clock - 4.0
 			await _frame()
 			_check(game.pack_choices[0] == "charm/false_trail", "Visible in Charm pack")
