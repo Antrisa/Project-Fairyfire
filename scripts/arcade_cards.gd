@@ -28,6 +28,7 @@ const DeckPicker := preload("res://scripts/deck_picker.gd")
 const BossIntro := preload("res://scripts/boss_intro.gd")
 const RunRecord := preload("res://scripts/run_record.gd")
 var run_record := RunRecord.new()
+const PatronMotion := preload("res://scripts/patron_motion.gd")
 const MarketCards := preload("res://scripts/market_cards.gd")
 var market := MarketCards.new()
 const TableButtons := preload("res://art/arcade/controls/table_buttons.gd")
@@ -3554,6 +3555,7 @@ func _title_go() -> void:
 
 # The deck screen: pick the deck for this run (the last one played is picked to start with).
 func _open_book() -> void:
+	album_focus = ""
 	book_origin = phase
 	phase = "book"
 	if is_instance_valid(opening):
@@ -7424,6 +7426,11 @@ func press(id: String) -> void:
 		return
 	if _af_busy() or _shedding():
 		return
+	if id.begins_with("seat/") and phase in ["turn", "bet", "insure", "result"] and not deck_view and dice_wait.is_empty():
+		var index := id.substr(5).to_int()
+		inspecting_patron = -1 if index == inspecting_patron else index
+		return
+	inspecting_patron = -1
 	if market.active(self) and not deck_view:
 		if id == "market_accept":
 			market.commit(self, market.action)
@@ -7587,6 +7594,7 @@ func draggable(id: String) -> bool:
 
 
 func drop(id: String, at: Vector2) -> void:
+	inspecting_patron = -1
 	if market.is_card(self, id):
 		market.drop(self, id, at)
 		return
@@ -7693,6 +7701,9 @@ func press_sound(id: String) -> String:
 
 
 func click() -> void:
+	if inspecting_patron >= 0 and not deck_view:
+		inspecting_patron = -1
+		return
 	if _pack_revealing() and not deck_view:
 		_reveal_pack()
 		return
@@ -8237,6 +8248,7 @@ func _draw_table_ui(felt: Rect2, area: Rect2, side: float) -> void:
 		return
 	_draw_fx()
 	_draw_af_encounter(felt)
+	_inspector(felt)
 	if deck_view:
 		_draw_deck_view(felt)
 	_draw_carried()
@@ -8656,13 +8668,16 @@ func _patron_socket(r: Rect2) -> void:
 # A single flicker on focus. Inspecting a Patron must never advance the deal RNG.
 func _draw_seats(felt: Rect2) -> void:
 	var focus: String = host.drag_id if host.dragging else host.hover
+	if phase not in ["turn", "bet", "insure", "result"] or inspecting_patron >= patrons.size():
+		inspecting_patron = -1
+	if inspecting_patron >= 0 and focus == "":
+		focus = "seat/%d" % inspecting_patron
 	if seat_focus != focus:
 		seat_focus = focus
 		seat_focus_at = clock
 	var cv: CanvasItem = host.canvas
 	var shown: int = patrons.size() + maxi(0, seats - _seats_used())     # every patron, then the empty seats
-	# 10 Dec (Zachary: "the paterons can be a tiny bit bigger so make room for future artwork"): 40 x 54 cards with a
-	# 36 x 31 picture window. Past five they overlap a little, like a fanned hand, to stay clear of the buttons.
+	# More than five cards fan slightly to keep the buttons clear.
 	var row := _seat_geometry(felt, shown)
 	var x0 := row.x
 	var step := row.y
@@ -8680,7 +8695,7 @@ func _draw_seats(felt: Rect2) -> void:
 			continue
 		var seat_id := "seat/%d" % i
 		host.hits.append([seat_id, r, true])
-		if host.hover == seat_id or (host.dragging and host.drag_id == seat_id):
+		if focus == seat_id:
 			top = i                    # the hovered (or carried) one is drawn last, on top
 			continue
 		_patron_card(i, r)
@@ -8708,8 +8723,81 @@ const PATRON_W := 40.0
 const PATRON_H := 54.0
 
 
+var inspecting_patron := -1
 var seat_focus := ""
 var seat_focus_at := -1.0
+
+
+# One draw path for the table, offers, inspection, dragging and the Grimoire.
+func _draw_print(id: String, pic: Rect2, accent: Color, beat: float, rim_kind: int) -> void:
+	var cv: CanvasItem = host.canvas
+	if PatronMotion.draw(cv, id, pic, accent, beat, rim_kind):
+		return
+	# A newly added Patron may only have a still image.
+	var tex := market._texture(self, "patrons/%s_big" % id)
+	cv.draw_rect(pic, Color("#100c20"))
+	if tex != null:
+		var size := (Vector2(60, 52) * minf(pic.size.x / 60.0, pic.size.y / 52.0)).round()
+		cv.draw_texture_rect(tex, Rect2((pic.get_center() - size * 0.5).round(), size), false)
+
+
+# The plate carries both the rules and the current value, leaving each
+# illustration at full size. It never takes an action or covers a bet button.
+func _inspector(felt: Rect2) -> void:
+	if not seat_focus.begins_with("seat/") or phase not in ["bet", "turn", "insure", "result"]:
+		return
+	if deck_view or not dice_wait.is_empty() or host.dragging or _af_busy() or _shedding():
+		return
+	var idx := seat_focus.substr(5).to_int()
+	if idx < 0 or idx >= patrons.size():
+		return
+	var id := str(patrons[idx])
+	var info := _describe("patron/" + id)
+	var head := str(info[1])
+	var body := str(info[2])
+	var meta := _patron_status(id, false, idx).strip_edges()
+	if idx == _held_seat():
+		meta = ("Held by the dealer")
+	elif id == "echo":
+		var target := _echo_target(idx)
+		if target == "":
+			meta = ("  Incompatible: nothing to its right.").strip_edges()
+		elif not ECHO_OK.has(target):
+			body += ("  Incompatible: %s doesn't stack, so a copy does nothing.") % (PATRONS[target][0])
+		elif target == "cat":
+			body += ("  %d%% chance to win a tie.") % roundi(100.0 * (1.0 - pow(0.5, _n("cat"))))
+	elif id == "pool":
+		meta = (("  READY: sell it or bin it now.") if _pool_ready() else ("  Not yet: beat the next dealer first.")).strip_edges()
+	if idx != _held_seat() and (id == "spider" or (id == "echo" and _echo_target(idx) == "spider")):
+		var charges := ("%d charges per refill") % (1 + _n("spider"))
+		meta = (meta + "   /   " if meta != "" else "") + charges
+	if dark.has("patron/" + id):
+		body += (" (Dark: takes no seat.)")
+	if meta == "":
+		var hint := _offer_hint("patron/" + id)
+		meta = str(info[0]) if hint.is_empty() else hint + (" in deck")
+	var face := "body"
+	var width := 304.0
+	var spacing := 17 if host.touch else 14
+	var meta_face := "label" if host.width(meta, "body") > width else "body"
+	var more: int = maxi(0, host.lines(width, meta, meta_face) - 1) * 15
+	var ht := maxf(104, 52 + more + spacing * host.lines(width, body, face))
+	var r := Rect2(felt.get_center().x - 205, felt.position.y + 30, 410, ht)
+	var cv: CanvasItem = host.canvas
+	var accent: Color = host.RED if PATRONS[id][3] else host.GOLD
+	cv.draw_colored_polygon(host.cut_rect(Rect2(r.position + Vector2(0, 4), r.size), 6), Color("#08051ab5"))
+	market._plate(host, r, accent, 6)
+	var art_height := minf(104, ht - 20)
+	var size := Vector2(roundf(art_height * 5.0 / 7.0), art_height)
+	var origin := r.position + Vector2(47, ht * 0.5) - size * 0.5
+	var print_box := Rect2(origin.round(), size)
+	market._plate(host, print_box.grow(2), accent, 4)
+	var beat := clampf((clock - seat_focus_at) / PatronMotion.SPAN, 0.0, 1.0)
+	_draw_print(id, print_box, accent, beat, PatronMotion.DETAIL)
+	var p := r.position + Vector2(96, 10 if ht == 104 else 4)
+	host.txt(p, head, "strong", accent)
+	host.wrap(p + Vector2(0, 21), width, meta, meta_face, host.TEAL, 15.0)
+	host.wrap(p + Vector2(0, 39 + more), width, body, face, host.INK, spacing)
 
 
 func _patron_picture(id: String, dst: Rect2, beat: float = 0.0) -> void:
@@ -8740,9 +8828,9 @@ func _patron_card(i: int, r: Rect2, carried: bool = false) -> void:
 	var cv: CanvasItem = host.canvas
 	var id: String = patrons[i]
 	var seat_id := "seat/%d" % i
-	var hot: bool = carried or host.hover == seat_id
+	var hot: bool = carried or seat_focus == seat_id
 	if hot and not market.active(self):
-		r = Rect2(r.position + Vector2(-2, -6), r.size + Vector2(4, 4))
+		r = Rect2(r.position + Vector2(-2, -5), r.size + Vector2(4, 4))
 	# called out in the count (Zachary, 10 Dec: "the patrons should move a little or do something when they activate"):
 	# it jumps, swells and wiggles side to side, Balatro-style, with a gold glow, then settles
 	var since := clock - maxf(float(seat_pop.get(id, -10.0)), float(seat_pop_i.get(i, -10.0)))
@@ -8776,57 +8864,22 @@ func _patron_card(i: int, r: Rect2, carried: bool = false) -> void:
 		cv.draw_colored_polygon(host.cut_rect(r, 4), edge)
 		cv.draw_colored_polygon(host.cut_rect(r.grow(-1), 3), host.PANEL)
 	var trim: Color = Color("#ff8496") if bargain or taken else (host.GOLD if bright else Color("#ac8adc"))
+	var beat := clampf((clock - seat_focus_at) / PatronMotion.SPAN, 0.0, 1.0) if hot else 0.0
+	var pic := r.grow(-5)
+	pic.size.y -= 2
+	var edge_col := Color("#8564bb") if cursed else trim
+	# Inset the print to keep the studs and corner cuts clear.
+	_draw_print(id, pic, edge_col, beat, PatronMotion.SEAT)
 	if cursed:
-		cv.draw_rect(Rect2(r.position + Vector2(3, 33), Vector2(r.size.x-6, 14)), Color("#100b1c"))
-	var pic := Rect2(r.position.x + (r.size.x - 34) / 2.0, r.position.y + 3, 34, 30)
-	cv.draw_rect(pic, Color("#17122a"))
-	if not art.has(id):
-		art[id] = _texture("res://art/arcade/patrons/%s.png" % id)
-	var beat := clampf((clock - seat_focus_at) / MarketCards.BURST, 0.0, 1.0) if hot else 0.0
-	var bob := -roundf(sin(beat * PI) * 1.5)
-	if art[id] != null:
-		var dst := Rect2(roundf(pic.position.x + 2), roundf(pic.position.y + 2 + bob), 30, 26)
-		_patron_picture(id, dst, beat)
-		if beat > 0.0 and beat < 1.0:
-			market.accent(cv, dst, "patron/" + id, beat, trim)
-		if dark.has("patron/" + id):
-			FX.marked(cv, "patron", Rect2(roundf(pic.position.x + 2), roundf(pic.position.y + 2 + bob), 30, 26), "", true, clock, i * 8)
-	else:
-		_suit(PATRONS.keys().find(id) % 4, pic.get_center() + Vector2(0, bob), 9.0, Color(edge, 0.85))
-	cv.draw_rect(pic, Color(trim, 0.43), false, 1.0)
-	var divider := Vector2(r.get_center().x, pic.end.y + 1)
-	cv.draw_rect(Rect2(Vector2(r.position.x+3,divider.y), Vector2(r.size.x-6,1)), trim.darkened(0.35))
-	cv.draw_rect(Rect2(divider - Vector2(2,0), Vector2(5,1)), trim)
-	cv.draw_rect(Rect2(divider - Vector2(0,1), Vector2(1,3)), Color("#ffe7aa"))
-	var label := Color("#ffb5c2") if bargain or taken else (Color("#ffe391") if bright else Color("#fff2d2"))
-	var caption := _plate(id)
-	var plate_face := "compact" if host.width(caption, "micro") > 34 else "micro"
-	host.txt_c(r.get_center().x, pic.end.y + 4, caption, plate_face, label)
+		FX.marked(cv, "patron", pic, "", true, clock, i * 8)
 	if taken:
-		cv.draw_rect(pic, Color("#120c24", 0.33))
-		var tag := Rect2(pic.end - Vector2(pic.size.x,11), Vector2(pic.size.x,11))
-		cv.draw_rect(tag, Color("#59182f"))
-		cv.draw_rect(Rect2(tag.position,Vector2(tag.size.x,1)),Color("#ec738e"))
-		host.txt_c(tag.get_center().x, tag.position.y + 1, "TAKEN", "micro", Color("#ffebea"))
-	elif id == "pool":
-		var ready := _pool_ready()
-		var tag := Rect2(pic.position + Vector2(0,19), Vector2(34,11))
-		cv.draw_rect(tag, Color("#133d49") if ready else Color("#28203a"))
-		host.txt_c(tag.get_center().x, tag.position.y+1, "READY" if ready else "WAIT", "micro", Color("#a2ffde") if ready else host.IVORY)
-	elif id == "leprechaun" or id in LIVE_PATRONS:
-		var tag := Rect2(pic.position+Vector2(0,19),Vector2(34,11))
-		var txt := str(_sell_price(id)) if id == "leprechaun" else _patron_value(id)
-		cv.draw_rect(tag, Color("#48320f"))
-		host.txt_c(tag.get_center().x, tag.position.y + 1, txt, "micro" if host.width(txt, "micro") < 34 else "compact", Color("#ffe599"))
-	elif id == "echo":
-		var tgt := _echo_target(i)
-		var ok: bool = tgt != "" and ECHO_OK.has(tgt)
-		var tag := Rect2(pic.position+Vector2(0,19),Vector2(34,11))
-		cv.draw_rect(tag, Color("#13422e") if ok else Color("#5a1f2a"))
-		host.txt_c(tag.get_center().x, tag.position.y+1, "COPY" if ok else "NONE", "micro", Color("#acffcc") if ok else Color("#ffbec5"))
+		cv.draw_rect(pic, Color("#200e27a9"))
+		for sign_x in [-1, 1]:
+			var line := Vector2(sign_x * 6, 6)
+			cv.draw_line(pic.get_center() - line, pic.get_center() + line, host.RED, 2)
 	if tilt != 0.0 or called > 0.0:
 		cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	if host.hover == seat_id:
+	if host.hover == seat_id and phase not in ["bet", "turn", "insure", "result"]:
 		var echo_note := ""
 		if taken:
 			echo_note = "  Held by the dealer this game."
@@ -8844,16 +8897,6 @@ func _patron_card(i: int, r: Rect2, carried: bool = false) -> void:
 		tip = "%s%s: %s%s%s%s" % [PATRONS[id][0], "  /  " + status if status != "" else "", _describe("patron/" + id)[2], " (Dark: takes no seat.)" if dark.has("patron/" + id) else "",
 			("  READY: sell it or bin it now." if _pool_ready() else "  Not yet: beat the next dealer first.") if id == "pool" else "",
 			echo_note]
-
-
-# A patron's name on its card's plate: six letters fit, so the longer ones are shortened by hand, not cut off.
-func _plate(id: String) -> String:
-	var short := {"firefly": "F.FLY", "squirrel": "SQUIRL", "dragonfly": "D.FLY", "banshee": "BANSHE", "hobgoblin": "HOBGOB",
-		"thorn": "THORN", "wisp": "WISP", "pixie": "PIXIE", "bowerbird": "BOWER", "fetch": "FETCH", "moonhare": "M.HARE", "echo": "ECHO", "horn": "HORN", "pool": "POOL", "leprechaun": "LEPRE", "brownie": "BROWNY", "harper": "HARPER", "cat": "CAT",
-		"gancanagh": "GANCA", "salamander": "SALAMA", "heron": "HERON", "cusith": "CUSITH", "ghillie": "GHILLI", "clurichaun": "CLURI"}
-	if short.has(id):
-		return str(short[id])
-	return str(PATRONS[id][0]).split(" ")[-1].substr(0, 6).to_upper()
 
 
 # A spell's button on the side: its colour and motif, its name, and how many casts are left this round.
@@ -9456,6 +9499,32 @@ func _trick_tile(r: Rect2, id: String, title: String, body: String, edge: Color)
 		tip = "%s: %s" % [title, body]
 
 
+# A page has its own focus. Looking through the book cannot retrigger a
+# Patron in the player's line-up, nor does a persistent touch loop a pose.
+var album_focus := ""
+var album_at := -2.0
+
+func _album_card(id: String, r: Rect2, selected: bool) -> void:
+	var cv: CanvasItem = host.canvas
+	if selected and album_focus != id:
+		album_focus = id
+		album_at = clock
+	var bargain := bool(PATRONS[id][3])
+	var trim: Color = host.GOLD if selected else (Color("#ff8496") if bargain else Color("#ac8adc"))
+	var rim := Color("#ff86a0") if bargain else Color.WHITE
+	cv.draw_colored_polygon(host.cut_rect(Rect2(r.position + Vector2(0, 1), r.size), 4), Color("#0c0917"))
+	if selected:
+		cv.draw_colored_polygon(host.cut_rect(r.grow(1), 5), host.GOLD)
+	if not UiFrames.nine(cv, "tile_frame_lit" if selected or bargain else "tile_frame", r, rim):
+		cv.draw_colored_polygon(host.cut_rect(r, 4), trim)
+		cv.draw_colored_polygon(host.cut_rect(r.grow(-1), 3), host.PANEL)
+	var k := minf((r.size.x - 8) / 5.0, (r.size.y - 10) / 7.0)
+	var size := (Vector2(5, 7) * k).round()
+	var pic := Rect2((r.get_center() - Vector2(0, 1) - size * 0.5).round(), size)
+	var pose := clampf((clock - album_at) / PatronMotion.SPAN, 0.0, 1.0) if selected else 0.0
+	_draw_print(id, pic, trim, pose, PatronMotion.SEAT)
+
+
 func _draw_book(felt: Rect2) -> void:
 	var cv: CanvasItem = host.canvas
 	_dim(felt, "THE GRIMOIRE", "%d OF %d FOUND" % [_book_found(), _book_total()])
@@ -9471,6 +9540,9 @@ func _draw_book(felt: Rect2) -> void:
 		var cap := str(BOOK_TABS[i][0]).capitalize() + ("" if kind == "stats" else " %d" % found)
 		TableButtons.draw(host, clock, "book_tab/%d" % i, Rect2(tx + i * (tw + 4), felt.position.y + 48, tw, 18), cap, i == book_tab)
 	var kind := str(BOOK_TABS[book_tab][1])
+	var prints := kind == "patron"
+	if not prints:
+		album_focus = ""
 	# Keep room for the longest three-line rules below the last row of portraits.
 	var nav_y := felt.position.y + 237
 	if kind == "stats":
@@ -9494,11 +9566,14 @@ func _draw_book(felt: Rect2) -> void:
 			if r.has_point(host.pointer()):
 				hover_o = o
 	else:
-		var cell := Vector2(36, 32)
-		var per := int((felt.size.x - 28) / (cell.x + 4))
-		var gx := felt.get_center().x - (per * (cell.x + 4) - 4) / 2.0
-		# three rows a leaf (the full version has more patrons than fit): arrows turn the leaves
-		var leaf := per * 3
+		# 11 x 2 portraits. The reading plate still has three full lines.
+		var cell := Vector2(38, 52) if prints else Vector2(36, 32)
+		var gap := 2 if prints else 4
+		var per := 11 if prints else int((felt.size.x - 28) / (cell.x + gap))
+		var gx := felt.get_center().x - (per * (cell.x + gap) - gap) / 2.0
+		if prints:
+			gx = roundf(gx)
+		var leaf := per * (2 if prints else 3)
 		var leaves := maxi(1, ceili(ids.size() / float(leaf)))
 		book_page = clampi(book_page, 0, leaves - 1)
 		if leaves > 1:
@@ -9508,18 +9583,25 @@ func _draw_book(felt: Rect2) -> void:
 		ids = ids.slice(book_page * leaf, (book_page + 1) * leaf)
 		for i in ids.size():
 			var o := "%s/%s" % [kind, ids[i]]
-			var r := Rect2(gx + (i % per) * (cell.x + 4), felt.position.y + 74 + (i / per) * (cell.y + 4), cell.x, cell.y)
+			var r := Rect2(gx + (i % per) * (cell.x + gap), felt.position.y + (71 if prints else 74) + (i / per) * (cell.y + gap), cell.x, cell.y)
+			var pointed: bool = (host.pad.focus == "book/" + o) if prints and host.pad.active else r.has_point(host.pointer())
 			if host.pad.active:
 				host.hits.append(["book/" + o, r, false])
-			if _seen(o):
+			if prints and _seen(o):
+				_album_card(str(ids[i]), r, pointed)
+			elif _seen(o):
 				_tile_art(o, r)
 			else:
 				cv.draw_rect(r, Color("#0d0a18"))
 				cv.draw_rect(r.grow(-1), Color("#120e1f"))
 				host.txt_c(r.get_center().x, r.get_center().y - 4, "?" if _unlocked(o) else "LOCKED", "strong" if _unlocked(o) else "compact", Color(0.3, 0.26, 0.4))
-			if r.has_point(host.pointer()):
+			if pointed:
 				hover_o = o
+				if prints and _seen(o):
+					continue
 				cv.draw_polyline(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]), Color("#f0cc60"), 1.0)
+	if hover_o.is_empty() or not _seen(hover_o):
+		album_focus = ""
 	# what's under the mouse, on a plate at the foot of the page (taller for a long one)
 	var d: Array = []
 	if hover_o != "" and _seen(hover_o):

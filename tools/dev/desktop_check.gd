@@ -100,9 +100,8 @@ func _pair() -> void:
 
 func _type_check() -> void:
 	for id in Game.PATRONS:
-		var name: String = game._plate(id)
-		var face := "compact" if host.width(name, "micro") > 34 else "micro"
-		_check(host.width(name, face) <= 36, "Patron label too wide for " + id)
+		var name: String = game._describe("patron/" + id)[1]
+		_check(name == Game.PATRONS[id][0] and host.width(name, "strong") <= 304, "Patron inspector " + id)
 	for tab in Game.BOOK_TABS:
 		var kind: String = tab[1]
 		for id in game._book_ids(kind):
