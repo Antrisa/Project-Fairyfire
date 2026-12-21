@@ -507,7 +507,7 @@ func _finger_hit(p: Vector2) -> String:
 			if r.has_point(p):
 				return ""  # don't redirect a tap on a disabled button to its neighbour
 			continue
-		if h[0] in ["touch_confirm", "market_accept", "market_page", "market_cancel", "reroll", "sell", "leave_shop"] or (h[0] == "skip" and game.phase == "pack"):
+		if h[0] in ["hit", "stand", "double", "split", "die_ok", "touch_confirm", "market_accept", "market_page", "market_cancel", "reroll", "sell", "leave_shop"] or (h[0] == "skip" and game.phase == "pack"):
 			continue  # destructive actions require a tap inside the visible button
 		var d := Vector2(maxf(maxf(r.position.x - p.x, p.x - r.end.x), 0.0), maxf(maxf(r.position.y - p.y, p.y - r.end.y), 0.0)).length()
 		if d <= best_d:

@@ -108,7 +108,10 @@ func cancel() -> bool:
 			confirm("Quit Glimmerjack?", main.quit_game)
 			return true
 		return false
-	if str(g.phase) in ["decks", "book"]:
+	if str(g.phase) == "book":
+		g.press("book_close")
+		return true
+	if str(g.phase) == "decks":
 		return false                     # not a run yet: Esc goes back to the title, as before
 	if g._af_busy():
 		return false
@@ -140,9 +143,8 @@ func press(id: String) -> void:
 			else:
 				main.new_run()
 		"grimoire":
-			main.new_run()
 			if g != null:
-				g.phase = "book"
+				g._open_book()
 		"settings": open("settings")
 		"language": open("language")
 		"credits": open("credits")

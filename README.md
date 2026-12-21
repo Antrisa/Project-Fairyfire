@@ -3,6 +3,17 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
+## Mobile test v14
+
+The Moonlit Market protects the next minimum bet, including a borrowed Piper and Shadow tolls.
+Buying, paying for a reroll or using a charm with a Fetch cannot spend that reserve. Selling
+can unlock an offer again. A free reroll stays free. A pre-v14 Classic save stranded at a
+zero-gold bet can play one partial Low.
+
+Long Hand now requires at least five cards within your bust limit. The Grimoire returns you
+to its entry screen. Card value choices stay above dialogue, revealing a pack is separate
+from skipping it, and unlocks leave the Run Record visible.
+
 ## Mobile test v13
 
 Android 0.12.0 removes the five-deal Free Play cutoff after both campaigns. You can continue an older Free Play hand at its existing stakes. The riders still pursue you during the Hunt. The bet buttons show the complete option name and price on separate lines.

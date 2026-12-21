@@ -208,6 +208,8 @@ func _forest(g, f: Rect2) -> void:
 	cv.draw_texture_rect(TREES, Rect2(f.position + Vector2(0, 135), Vector2(f.size.x, 110)), false)
 	cv.draw_rect(Rect2(f.position.x, f.end.y - 87, f.size.x, 87), Color("#100c1b"))
 	cv.draw_texture_rect(GROVE, f, false)
+	# The painted mushrooms should not show through either navigation button.
+	cv.draw_rect(Rect2(f.position.x + 1, f.end.y - 69, f.size.x - 2, 68), Color("#100c1b"))
 	for x in [f.position.x + 50, f.end.x - 50]:
 		var p := Vector2(x, f.position.y + 31)
 		cv.draw_rect(Rect2(p - Vector2(1, 31), Vector2(2, 21)), Color("#80513b"))
@@ -254,6 +256,17 @@ func _header(g, f: Rect2) -> void:
 				hint = Words.t("Sorrel: Patrons help every hand. Open packs for spells and charms.")
 			else:
 				hint = Words.t("Next Low %d   /   Select a Patron or spell to sell") % g._next_low_bet()
+	var warning := false
+	if g.phase == "shop":
+		var cost: int = int(g.shop_items[focus].price) if focus >= 0 and focus < g.shop_items.size() and not _sold(g, focus) else 0
+		if not g._can_reach_bet():
+			hint = Words.t("Sell to cover the next bet. Low is %d.") % g._next_low_bet()
+			warning = true
+		elif not g._market_allows(cost) or not g._market_allows(g._reroll_price()):
+			hint = g._market_warning()
+			warning = true
+		elif g.dealer == "sorrel" and not h.best.has("cards_tip_market_done"):
+			hint = Words.t("Low %d   /   Select a Patron or spell to sell") % g._next_low_bet()
 	var face := _fit(h, title, f.size.x - 166, "title")
 	var c := Vector2(f.get_center().x, f.position.y + 18)
 	var half: float = ceilf(h.width(title, face) * 0.5)
@@ -261,7 +274,7 @@ func _header(g, f: Rect2) -> void:
 		var at := c + Vector2(side * (half + 18), 0)
 		h.canvas.draw_texture_rect_region(WINGS, Rect2(at - Vector2(11, 10), Vector2(22, 20)), Rect2(0 if side == -1 else 229, 0, 51, 47))
 	h.txt_c(c.x, c.y - 11 if face == "title" else c.y - 8, title, face, GOLD)
-	h.txt_c(c.x, f.position.y + 31, hint, _fit(h, hint, f.size.x - 126, "body"), INK)
+	h.txt_c(c.x, f.position.y + 31, hint, _fit(h, hint, f.size.x - 126, "body"), WARN if warning else INK)
 
 
 func _texture(g, key: String) -> Texture2D:
@@ -431,7 +444,7 @@ func _card(g, r: Rect2, i: int, o: String, selected: bool) -> void:
 		var chip := Rect2(roundf(mid.x - 21), r.end.y - 3, 42, 16)
 		_plate(h, chip, GOLD if lit else colour, 3)
 		_coin(h, chip.position + Vector2(12, 8))
-		h.txt_c(chip.position.x + 28, chip.position.y, price, "body", WARN if g.gold < int(price) else GOLD)
+		h.txt_c(chip.position.x + 28, chip.position.y, price, "body", WARN if not g._market_allows(int(price)) else GOLD)
 	if lit:
 		_star(cv, r.position + Vector2(1, 0), 3, LIGHT)
 		_star(cv, r.end - Vector2.ONE, 3, LIGHT)
@@ -491,8 +504,10 @@ func _effect(h, r: Rect2, text: String) -> void:
 func _reason(g, i: int, o: String) -> String:
 	if _sold(g, i):
 		return "Sold"
-	if g.phase == "shop" and g.gold < int(g.shop_items[i].price):
-		return Words.t("Need %d gold") % (int(g.shop_items[i].price) - g.gold)
+	if g.phase == "shop" and not g._market_allows(int(g.shop_items[i].price)):
+		if g.gold - int(g.shop_items[i].price) >= g._next_low_bet():
+			return Words.t("Shadow toll")
+		return Words.t("Keep %d for Low") % g._next_low_bet()
 	if o.begins_with("patron/"):
 		return "Already seated" if g.patrons.has(o.substr(7)) else "Sell a Patron"
 	return "Wagers full"
@@ -504,8 +519,6 @@ func _note(g, i: int, o: String) -> String:
 		return _reason(g, i, o)
 	if g.phase == "shop":
 		var left: int = g.gold - int(g.shop_items[i].price)
-		if left < g._next_low_bet():
-			return "Below next Low"
 		return Words.t("%d gold left") % left
 	if g.phase == "sweep":
 		return "Free pack"
@@ -574,12 +587,14 @@ func _details(g, r: Rect2, o: String, i: int, ready: bool) -> void:
 		note = _note(g, i, o)
 		if not can:
 			caption = Words.t("Sold") if _sold(g, i) else (Words.t("Unavailable") if page_count == 1 else note)
+			if g.phase == "shop" and not _sold(g, i) and not g._market_allows(int(g.shop_items[i].price)):
+				caption = Words.t("Locked") if page_count == 1 else note
 		elif g.phase == "shop":
 			caption = Words.t("Buy  %d") % int(g.shop_items[i].price)
 		if h.touch and h.touch_armed == action and not action.is_empty():
 			id = "touch_confirm"
 			caption = Words.t("Confirm") if g.phase != "shop" else Words.t("Confirm  %d") % int(g.shop_items[i].price)
-		if not can or note == "Below next Low":
+		if not can:
 			colour = WARN
 	var height := 36 if h.touch else 20
 	var y := r.position.y + (6 if h.touch else 11)
@@ -670,13 +685,15 @@ func _footer(g, f: Rect2) -> void:
 		_next_panel(g, next)
 		var price: int = g._reroll_price()
 		var word := Words.t("Reroll  free") if price == 0 else Words.t("Reroll  %d") % price
-		Buttons.draw(h, g.clock, "reroll", left, word, false, g.gold >= price)
-		Buttons.draw(h, g.clock, "leave_shop", right, next[3])
+		Buttons.draw(h, g.clock, "reroll", left, word, false, g._market_allows(price))
+		Buttons.draw(h, g.clock, "leave_shop", right, next[3] if g._can_reach_bet() else Words.t("End run"))
+	elif g._pack_revealing():
+		Buttons.draw(h, g.clock, "pack_reveal", right, Words.t("Reveal"))
 	elif g.phase != "sweep":
-		Buttons.draw(h, g.clock, "skip", right, "Skip")
+		Buttons.draw(h, g.clock, "skip", right, "Skip", false, g.phase != "pack" or g.clock >= g.pack_skip_after)
 	if g.phase != "shop" and g.sell_what != "":
 		Buttons.draw(h, g.clock, "market_cancel", left, "Cancel")
-	var x := f.position.x + 107
+	var x := f.position.x + 109
 	h.txt_c(x, cy - 13, "PATRONS", "micro", h.MUTED)
 	h.txt_c(x, cy, "%d / %d" % [g._seats_used(), g.seats], "body", GOLD)
 
