@@ -3,6 +3,15 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
+## Mobile test v15
+
+Android 0.14.0 gives Patron artwork more room. Tap a Patron to see its name and effect.
+The Charm slots are larger, and **View deck** sits beside the card count under the shoe.
+Tap the bin for help. Drag an item onto it to discard it without getting gold.
+
+Hit, End turn, Double and Split have equal gaps. Sliding off a button cancels the tap.
+The Menu button and the Wild Hunt warning now have separate space on the route.
+
 ## Mobile test v14
 
 The Moonlit Market protects the next minimum bet, including a borrowed Piper and Shadow tolls.
@@ -87,13 +96,13 @@ While a pack is open, tap one of your seated patrons or a spell in the sidebar. 
 
 ## Android builds
 
-The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 10 and version name 0.10.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
+The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 15 and version name 0.14.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
 
 The **Android** preset is for sideloaded debug tests. Its package is `com.zauberfest.glimmerjack.debug`. A Play install has a separate save from the older Mobile Test v7 app. Leave that app installed to keep an old run.
 
 ## Checks
 
-Use Godot 4.7.2 for the checks below. Run the two touch checks with a rendering driver.
+Use Godot 4.7.2 for the checks below. Run the touch checks with a rendering driver and a fresh test profile.
 
 ```sh
 godot --headless --import
@@ -102,6 +111,9 @@ godot --headless --audio-driver Dummy --script res://tools/dev/balance_check.gd
 godot --headless --audio-driver Dummy --script res://tools/dev/mobile_locale_check.gd -- --mobile-preview
 godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/mobile_controls.gd
 godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/mobile_layout_check.gd -- --mobile-preview
+godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/turn_touch_check.gd -- --mobile-preview
+godot --audio-driver Dummy --fixed-fps 60 --script res://tools/dev/sidebar_touch_check.gd -- --mobile-preview
+godot --headless --audio-driver Dummy --script res://tools/dev/patron_motion_check.gd
 ```
 
 ## Layout
