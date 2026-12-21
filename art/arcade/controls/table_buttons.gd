@@ -25,6 +25,9 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 	host.hits.append([id,rect,enabled])
 	var cv=host.canvas
 	var hover:bool=enabled and host.hover==id
+	# A finger can slide off to cancel. Light only the button it started on.
+	if enabled and id in ["hit", "stand", "double", "split"] and host.touch and host.touch_id == id and not host.touch_reading:
+		hover = rect.has_point(host.touch_pos)
 	var wager:=id.begins_with("wager/")
 	var state:=4 if not enabled else (int(main)+2*int(hover))
 	var pos:=rect.position.round()

@@ -1,6 +1,14 @@
 extends RefCounted
 ## English source → Spanish, Simplified Chinese, Korean. Keep printf slots in order.
 const TEXT := {
+	"SHADOW": ["SOMBRA","暗影","그림자"],
+	"View deck": ["Ver mazo","查看牌组","덱 보기"],
+	"TRICK": ["TRUCO","戏法","묘기"],
+	"GILT": ["ORO","镀金","황금"],
+	"No gold back": ["Sin reembolso","不会返还金币","금화 반환 없음"],
+	"Drag to discard": ["Arrastra aquí","拖到此处丢弃","끌어서 버리기"],
+	"Release to discard": ["Suelta para tirar","松开丢弃","놓아서 버리기"],
+	"Drag a Patron, spell or Charm here to discard it.": ["Arrastra aquí un mecenas, hechizo o amuleto para descartarlo.","将赞助者、法术或护符拖到此处丢弃。","후원자, 주문, 부적을 여기로 끌어 버리세요."],
 	"Held by the dealer": ["En manos del crupier","被荷官拿走","딜러가 가져감"],
 	"%d charges per refill": ["%d usos por recarga","每次恢复%d次使用机会","충전할 때마다 %d회 사용"],
 	"Face the Queen": ["Contra la reina","挑战女王","여왕에게 도전"],

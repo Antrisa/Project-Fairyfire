@@ -245,21 +245,27 @@ func notice(h, p: Rect2, can_show: bool) -> void:
 	if count == 0 or not can_show:
 		return
 	var v := smoothstep(0.0,0.21,age)*(1.0-smoothstep(2.3,2.55,age))
-	var q := p.position + Vector2(8,246+roundf(6*(1-v)))
+	if v < 0.05: return
+	var q := p.position
 	var cv: CanvasItem = h.canvas
-	var area := Rect2(q,Vector2(p.size.x-16,34))
-	cv.draw_colored_polygon(h.cut_rect(area,4),Color("#ac7840",v))
-	cv.draw_colored_polygon(h.cut_rect(area.grow(-1),3),Color("#1c142f",v))
-	var drop := floori(32*v)
-	if drop>0:
-		cv.draw_texture_rect_region(RIBBON,Rect2(q+Vector2(5,0),Vector2(20,drop)),Rect2(0,32-drop,20,drop))
-	if v>0.62:
-		h.txt(q+Vector2(30,6),Words.t("GRIMOIRE  +%d")%count,"micro",h.GOLD)
-		var s := first if count==1 else Words.t("%d new entries")%count
-		if h.width(s,"label")>area.size.x-33:
-			s = Words.t("New entry")
-		h.txt(q+Vector2(30,17),s,"label",h.INK)
-		glint(cv,q+Vector2(23,8),pow(0.5+0.5*cos(7*age-2.7),4))
+	var wide := p.size.x >= 111
+	var labels := p.grow(-4)
+	cv.draw_colored_polygon(h.cut_rect(p, 4), Color("#ac7840", v))
+	cv.draw_colored_polygon(h.cut_rect(p.grow(-1), 3), Color("#1c142f", minf(1, v * 3)))
+	var drop := floori(32 * v)
+	if wide:
+		labels.position.x += 23
+		labels.size.x -= 23
+		if drop > 0:
+			cv.draw_texture_rect_region(RIBBON, Rect2(q + Vector2(5, 0), Vector2(20, drop)), Rect2(0, 32 - drop, 20, drop))
+			glint(cv, q + Vector2(23, 8), pow(0.5 + 0.5 * cos(7 * age - 2.7), 4))
+	if v > 0.55:
+		var hud := preload("res://scripts/table_hud.gd")
+		var info := hud.word("GRIMOIRE  +%d")%count
+		var s: String = first if count == 1 else hud.word("%d new entries")%count
+		if h.width(s,"label") > labels.size.x * 1.16: s = hud.word("New entry")
+		hud.center(h, Rect2(labels.position, Vector2(labels.size.x, 13)), info,"micro", h.GOLD)
+		hud.center(h, Rect2(labels.position + Vector2(0, 13), Vector2(labels.size.x, 14)), s,"label", h.INK)
 
 
 # The hunt overlay leaves all eight original node positions and hit targets in place.

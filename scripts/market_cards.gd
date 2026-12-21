@@ -140,7 +140,7 @@ func _destination(g, o: String) -> Rect2:
 	if o.begins_with("spell/") and g._spells_used() < g.max_spells:
 		return Rect2(g.side_at.position + Vector2(6, 68), Vector2(g.side_at.size.x - 12, g.held_y - g.side_at.position.y - 68))
 	if o.begins_with("charm/") and g._held_used() < g._charm_slots():
-		return Rect2(g.side_at.position.x + 6, g.held_y, g.side_at.size.x - 12, 44)
+		return g.charm_area.grow(2)
 	return Rect2()
 
 
@@ -440,6 +440,7 @@ func _card(g, r: Rect2, i: int, o: String, selected: bool) -> void:
 			kind = Words.t("RENTAL")
 		h.txt_c(mid.x, top.position.y + 1, kind, _fit(h, kind, r.size.x - 14, "label"), WARN if kind == Words.t("RENTAL") else colour)
 		var name_h := 26 if r.size.y >= 113 else 23
+		if g.phase == "shop" and h.width(str(d[1]),"micro") > r.size.x - 6: name_h = 30
 		var window := Rect2(r.position + Vector2(4, 19), r.size - Vector2(8, 19 + name_h))
 		art_window(g, o, window, colour, beat)
 		var caption := str(d[1])
@@ -654,39 +655,41 @@ func _next(g) -> Array:
 func _next_panel(g, next: Array) -> void:
 	var h = g.host
 	var p: Rect2 = g.side_at
-	# The trash target stays beside the panel, even with four touch rows.
-	var bottom := p.end.y - 7
-	var y := maxf(g.held_y + 44, bottom - 62)
-	var r := Rect2(p.position.x + 6, y, p.size.x - 41, bottom - y)
-	if r.size.y < 27:
+	if g.show_bin_hint() or (h.dragging and not is_card(g, h.drag_id)):
 		return
+	var bottom := p.end.y - 9
+	var y := maxf(g.charm_area.end.y + 3, bottom - 62)
+	var r := Rect2(p.position.x + 10, y, p.size.x - 62, bottom - y)
+	if r.size.y < 28: return
 	_plate(h, r, Color("#583d76"), 3)
-	var sz := minf(26.0 if r.size.x >= 131 else 22.0, r.size.y - 6)
-	var tile := Rect2(r.position.x + 3, roundf(r.get_center().y - sz / 2), sz, sz)
-	if not str(g.next_dealer).is_empty():
+	var small := r.size.x < 110 and r.size.y <= 42
+	var sz := 0 if small else (24 if r.size.x >= 130 else 19)
+	var col := r.grow(-4)
+	if sz > 0 and not str(g.next_dealer).is_empty():
+		var tile := Rect2(col.position.x, roundf(col.get_center().y - sz * 0.5), sz, sz)
 		g._trick_tile(tile, g.next_dealer, next[0], next[2], GOLD)
-	var col := Rect2(tile.end.x + 3, r.position.y, r.end.x - tile.end.x - 6, r.size.y)
-	var mid := col.get_center()
-	var top := r.size.y > 48
-	if top:
-		h.txt_c(mid.x, r.position.y + 4, "NEXT DEALER", "micro", GOLD)
-	var face := _fit(h, next[0], col.size.x, "body")
-	var lines := _wrap(h, next[0], face, col.size.x)
-	var start := r.position.y + (17 if top else 3)
-	var gap := 13 if face == "body" else 11
-	var summary := _wrap(h, next[1], "micro", col.size.x)
-	var left: float = bottom - start - gap * lines.size()
-	var show_rule := summary.size() * 10 <= left - 3
-	if not show_rule:
-		start += floorf((left - 3) * 0.5)
-	for line in lines:
-		h.txt_c(mid.x, start, line, face, INK)
-		start += gap
+		col.position.x += sz + 3
+		col.size.x -= sz + 3
+	var tall := col.size.y >= 44
+	if tall:
+		g.TableHud.center(h, Rect2(col.position, Vector2(col.size.x, 13)), g.TableHud.word("NEXT DEALER"),"micro", GOLD)
+		col.position.y += 13
+		col.size.y -= 13
+	var name0 := str(next[0])
+	var rule := str(next[1])
+	var face := _fit(h, name0, col.size.x,"body")
+	var two_lines: bool = h.width(name0, face) > col.size.x * 1.10
+	if two_lines:
+		var lines := _wrap(h, name0,"micro", col.size.x)
+		if lines.size() == 2:
+			for i in 2:
+				g.TableHud.center(h, Rect2(col.position.x, col.get_center().y - 12 + 12 * i, col.size.x, 12), lines[i],"micro", INK)
+			return
+	var show_rule: bool = rule != "" and h.width(rule,"micro") <= col.size.x * 1.17
+	var mid := col.get_center().y
+	g.TableHud.center(h, Rect2(col.position.x, mid - 8 - (6 if show_rule else 0), col.size.x, 16), name0, face, INK)
 	if show_rule:
-		start += maxf(1, floorf((left - summary.size() * 10 - 3) * 0.5))
-		for line in summary:
-			h.txt_c(mid.x, start, line, "micro", h.MUTED)
-			start += 10
+		g.TableHud.center(h, Rect2(col.position.x, mid + 1, col.size.x, 12), rule,"micro", h.MUTED)
 
 
 func _footer(g, f: Rect2) -> void:
@@ -822,4 +825,3 @@ func draw(g, felt: Rect2) -> void:
 		h.canvas.draw_colored_polygon(PackedVector2Array([at - Vector2(5, 0), at - Vector2(0, 5), at + Vector2(5, 0)]), NIGHT)
 	_details(g, plate, shown, focus, ready)
 	_footer(g, felt)
-

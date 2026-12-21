@@ -502,6 +502,8 @@ func _finger_hit(p: Vector2) -> String:
 		return id
 	var best_d := FINGER_SLOP
 	for h in hits:
+		if h[0] in ["touch_pause", "trash_help"]:
+			continue  # The whole padded Menu is already live. Keep the adjacent Hunt horn separate.
 		var r: Rect2 = h[1]
 		if not bool(h[2]):
 			if r.has_point(p):
@@ -509,6 +511,9 @@ func _finger_hit(p: Vector2) -> String:
 			continue
 		if h[0] in ["hit", "stand", "double", "split", "die_ok", "touch_confirm", "market_accept", "market_page", "market_cancel", "reroll", "sell", "leave_shop"] or (h[0] == "skip" and game.phase == "pack"):
 			continue  # destructive actions require a tap inside the visible button
+		# Do not start an inspection or drag in the space between Split and the bar.
+		if h[0] == "seat/0" and game.phase == "turn" and p.x < r.position.x and p.y >= r.position.y and p.y < r.end.y:
+			continue
 		var d := Vector2(maxf(maxf(r.position.x - p.x, p.x - r.end.x), 0.0), maxf(maxf(r.position.y - p.y, p.y - r.end.y), 0.0)).length()
 		if d <= best_d:
 			best_d = d
@@ -581,7 +586,7 @@ func _draw_all() -> void:
 	if touch and _pause_shown():
 		# fingers have no Esc: in a run the name makes way for a button to the pause menu (Z 12 Dec: on-screen
 		# buttons for keys). Top left, because the dealer crystals run along the rest of this row.
-		button("touch_pause", Rect2(inner.position.x + 3, 2, 84, 22), "MENU")
+		preload("res://scripts/table_hud.gd").menu(self)
 	elif not game.waymarks.chase_shown(game):
 		txt(Vector2(tx, inner.position.y + 2), BRAND, "strong", OCHRE)
 		tx += width(BRAND, "strong") + 6
