@@ -522,7 +522,9 @@ func _extras() -> void:
 	_check(pad.focus == "sweep/0", "Choose sweep pack")
 	await _pick("sweep/1")
 	_check(g.phase == "pack" and g.pack_kind.ends_with("patron"), "Sweep opens Patron pack")
-	g.pack_at = g.clock - 2
+	await _pick("pack_reveal")
+	_check(not g._pack_revealing() and not pad.items.has("skip"), "Reveal never discards the pack")
+	g.clock += 0.5
 	await _draw()
 	await _pick("skip")
 	_check(g.phase != "pack", "Skip a pack")

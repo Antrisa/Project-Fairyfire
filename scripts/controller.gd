@@ -176,7 +176,7 @@ func _context(h) -> String:
 	var g = h.game
 	if g._af_busy() or g._shedding():
 		return "busy"
-	if (g.phase == "pack" and g.clock - g.pack_at < g.PACK_BURST + 0.34) or (g.phase == "reward" and g.clock - g.offer_at < 0.39):
+	if g.phase == "reward" and g.clock - g.offer_at < 0.39:
 		return "busy"
 	if g.deck_view:
 		return "deckview"
@@ -223,7 +223,7 @@ func _allowed(id: String, enabled: bool) -> bool:
 		"pickdark": return enabled and _matches(id, ["seat/", "cast/", "skip"])
 		"pick", "pickspell", "swap": return enabled and _matches(id, ["pick/", "seal/", "swap/", "skip", "seal_card"])
 		"pack", "reward", "sweep":
-			if not _matches(id, ["pack/", "offer/", "sweep/", "skip", "sell", "market_page", "market_cancel", "seat/", "cast/", "held/", "deckview", "route/"]):
+			if not _matches(id, ["pack/", "offer/", "sweep/", "pack_reveal", "skip", "sell", "market_page", "market_cancel", "seat/", "cast/", "held/", "deckview", "route/"]):
 				return false
 	# Unaffordable items still have descriptions. Activation rechecks enabled.
 	return enabled or _matches(id, ["shoe_tip", "chips_tip", "route/", "power/", "pack/", "offer/", "buy/"])
@@ -244,7 +244,8 @@ func _default(g) -> String:
 		"insure": preferred = ["insure/0"]
 		"result": preferred = ["next"]
 		"shop": preferred = ["buy/", "leave_shop"]
-		"pack", "reward", "sweep": preferred = ["pack/", "offer/", "sweep/", "seat/", "cast/", "skip"]
+		"pack" when g._pack_revealing(): preferred = ["pack_reveal"]
+		"pack", "reward", "sweep": preferred = ["pack/", "offer/", "sweep/", "seat/", "cast/", "pack_reveal", "skip"]
 		"pickdark": preferred = ["cast/", "seat/", "skip"]
 		"pick", "pickspell", "swap": preferred = ["pick/", "seal/", "swap/", "skip"]
 		"over", "won": preferred = ["keep", "again"]
@@ -360,7 +361,7 @@ func _back(h) -> void:
 		pending = "record_all"
 	elif g.phase == "book":
 		g.press("book_close")
-		pending = "book"
+		pending = "grimoire" if g.phase == "title" else "book"
 	elif g.phase == "decks":
 		g.cancel()
 	elif g.phase == "turn" and g.switch_pick:

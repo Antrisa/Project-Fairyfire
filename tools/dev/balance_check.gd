@@ -502,6 +502,11 @@ func _dealer_rewards() -> void:
 			_check(not g._rider_lesson() and host.best.has(Game.RIDER_KEY) and g.rng.state == before, "Lesson finishes without rerolling")
 			g.press("sweep/2")
 			g.press("skip")
+			_check(g.phase == "pack" and not g._pack_revealing(), "First Skip reveals all cards instead of declining")
+			g.press("skip")
+			_check(g.phase == "pack", "Quick repeat cannot discard a revealed prize")
+			g.clock += 0.5
+			g.press("skip")
 		else:
 			_check(g.phase == "reward", "Hunt dealer prize")
 			g._take_reward(g.offers.find("gold"))
@@ -743,6 +748,8 @@ func _pack_sales() -> void:
 	g.press("sell")
 	_check(g.gold == 119 and g.lep_pot == 0, "Pack sale honours the Leprechaun pot")
 	g.press("cast/peek")
+	g.press("pack_reveal")
+	g.clock += 0.5
 	g.press("skip")
 	_check(g.sell_what == "" and g.spells.has("peek") and g.gold == 119, "Skip never sells a selection")
 
@@ -1082,6 +1089,100 @@ func _run_records() -> void:
 	_check(g.legacy_clears == 1 and g.beaten.size() == 1, "Keep ambiguous older results labelled as clears")
 
 
+func _stake_reserve() -> void:
+	for mode in [0, 1]:
+		_table()
+		g.oath = mode
+		g.round_no = 1
+		g.rounds_done = 1
+		g.next_dealer = "piper"
+		g.phase = "shop"
+		var low: int = g._next_low_bet()
+		_check(low == (4 if mode == 0 else 5), "Piper doubles next Low before Hunt growth")
+		g.gold = 4 + low
+		g.shop_items = [
+			{"kind":"patron","id":"jay","price":4,"sold":false},
+			{"kind":"wager","id":"long","price":1,"sold":false},
+			{"kind":"pack","id":"spell","price":1,"sold":false}]
+		g._buy(0)
+		g._buy(1)
+		g._buy(2)
+		_check(g.gold == low and g.patrons == ["jay"] and g.wagers.is_empty() and g.phase == "shop", "Only spend down to the exact minimum")
+		_check(not g.shop_items[1].sold and not g.shop_items[2].sold, "Blocked offers are kept in stock")
+		g._reroll()
+		_check(g.rerolls == 1 and g.gold == low, "Jay may reroll for free at the reserve")
+		var state: int = g.rng.state
+		g._reroll()
+		_check(g.rerolls == 1 and g.gold == low and g.rng.state == state, "Paid reroll preserves stock and gold when blocked")
+		g.press("seat/0")
+		g.press("sell")
+		_check(g.gold > low and g._market_allows(1), "Selling unlocks spending immediately")
+		g.patrons = ["fetch"]
+		g.gold = low + 1
+		g.held = [{"id":"crystal","dark":false}]
+		g._held_press(0)
+		_check(g.held.size() == 1 and g.gold == low + 1, "Fetch cannot spend reserved funds in the shop")
+		g._leave_shop()
+		g._held_press(0)
+		_check(g.phase == "bet" and g.held.size() == 2 and g.held[1].dark and g.gold == low + 1, "Fetch cannot spend reserved funds before the bet")
+		g.gold = low
+		g.wagers = ["long"]
+		g.wager_on = "long"
+		g._bet(0)
+		_check(g.phase == "deal" and g.stake == low and g.wager_paid == 0, "Side wager cannot take the main stake")
+	_table()
+	g.phase = "shop"
+	g.next_dealer = "piper"
+	g.rounds_done = 3
+	g.dark = ["spell/flip"]
+	g.gold = g._next_low_bet() + 2
+	_check(not g._market_allows(2) and g._market_allows(1), "Shadow toll is deducted before the next bet")
+	g.rented = [["spell", "flip", 1]]
+	_check(g._market_allows(2), "A seal leaving with a rental does not raise the reserve")
+	g.patrons = ["pixie"]
+	g.rented = []
+	_check(g._market_allows(2) and not g._market_allows(3), "Pixie can cover a toll but cannot spend principal")
+	_table()
+	g.oath = 1
+	g.round_no = 2
+	g.rounds_done = 2
+	g.phase = "shop"
+	g.next_dealer = "moth_queen"
+	g.market_tricks = ["piper"]
+	var price: int = g._next_low_bet()
+	g.gold = price
+	g.save_market()
+	g = Game.new(host)
+	_check(g.market_tricks == ["piper"] and g._next_low_bet() == price, "Borrowed Piper survives the shop checkpoint")
+	g._leave_shop()
+	_check(g.borrowed == ["piper"] and g._bets()[0] == price and g.phase == "bet", "Reserved price equals the actual mini-boss bet")
+	_table()
+	g.gold = 0
+	var legacy: Dictionary = g._snapshot("bet")
+	legacy.erase("stake_reserved")
+	host.best["glimmerjack_market"] = legacy
+	g = Game.new(host)
+	_check(g.gold == 1 and g.phase == "bet", "Recover a pre-fix Classic bet saved without usable gold")
+	g._bet(0)
+	_check(g.stake == 1 and g.phase == "deal", "A recovered Classic bet can actually be played")
+	_table()
+	g.gold = 0
+	g._to_bet()
+	_check(g.phase == "over" and g.gold == 0, "No free bailout on a new loss")
+
+
+func _long_hand_limits() -> void:
+	for team in [[], ["moth"], ["kelpie"]]:
+		for total in range(20, 25):
+			_table(team)
+			g.mine = [g._sample(2, 0), g._sample(3, 1), g._sample(4, 2), g._sample(5, 3), g._sample(total - 14, 0)]
+			g.wager_on = "long"
+			g.wager_paid = g._wager_cost()
+			var safe: bool = total <= g._limit()
+			g._wager_end()
+			_check(g.gold == (100 + g.stake * 5 if safe else 100) and g._wager_end() == "", "Long Hand at %d with %s pays once only within the limit" % [total, team])
+
+
 func _initialize() -> void:
 	seed(10455)
 	host = Host.new()
@@ -1093,6 +1194,8 @@ func _initialize() -> void:
 	_pursuit()
 	_pack_sales()
 	_wagers()
+	_stake_reserve()
+	_long_hand_limits()
 	_splits()
 	_copies()
 	_patrons()

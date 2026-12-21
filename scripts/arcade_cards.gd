@@ -495,7 +495,7 @@ const WAGERS := {
 	"shadow": ["Shadow Bet", "Your hand ends with a shadow card in it.", 4, 4],
 	"bust": ["She Busts", "The dealer goes over. The more cards she busts with, the more it pays.", 1, 5],
 	"royal": ["Two Crowns", "Your first two cards are both face cards.", 6, 5],
-	"long": ["Long Hand", "You end the game holding five or more cards.", 5, 4],
+	"long": ["Long Hand", "Finish with 5 or more cards at or below your bust limit.", 5, 4],
 	# The full version's wagers (12 Dec, the content plan; Claude's drafts)
 	"seven": ["Lucky Seven", "Your first card is a 7.", 9, 4],
 	"natural": ["Fae's Favour", "Your first two cards make twenty-one.", 12, 5],
@@ -673,6 +673,7 @@ var held: Array = []
 const CUT_AT := 12
 var shuffle_at := -10.0         # clock when she last shuffled and cut (the riffle on the table)
 var deck_view := false          # your whole deck laid out (click DECK in the side panel)
+var book_origin := "decks"
 var book_tab := 0               # the Grimoire's open page
 var book_page := 0              # ... and which leaf of it, when a page holds more than three rows
 # Free Play has no deal clock. Only changing dealers advances the stakes.
@@ -689,6 +690,7 @@ var fp_depth := 0               # free play: how many dealers past the Queen
 # Packs and rewards as a spectacle (Zachary, 10 Dec: "opening packs from rewards or store should be a spectacle like
 # balatro with sounds to match"): the pack shakes, glows and bursts; the cards fly out and turn over one by one.
 const PACK_BURST := 1.1          # the seal breaks (Z's After Dark pack, 12 Dec: the pack rises, then the wax splits)
+var pack_skip_after := -10.0
 var pack_at := -10.0
 var pack_burst := true
 var offer_at := -10.0            # {"id": charm id, "dark": a shadow copy from the Fetch, which takes no slot}
@@ -713,6 +715,7 @@ var pick_cards: Array = []
 var swap_new := ""              # the spell waiting to replace one of your five
 var resume_to := "advance"      # where a reward, charm or pack leads when it's done: "advance", "shop" or "enter_shop"
 var next_dealer := ""
+var market_tricks: Array = []
 # What a hand's checkpoint keeps besides MARKET_FIELDS: the table as the bet is offered.
 const HAND_FIELDS := ["boss", "queen_games", "frost_card", "pile", "house", "owl_used", "crow_used", "gold_round",
 	"bar_ghost", "stack_seen", "deck_id"]
@@ -875,6 +878,9 @@ func _init(h) -> void:
 		fp_entry = maxi(0, int(saved.get("fp_entry", gold))) if house_broken and str(saved.get("at", "shop")) == "shop" else 0
 		if house_broken and fp_depth > 0 and fp_unit == 0:
 			fp_unit = mini(FREE_UNIT_LIMIT, ceili(round_no * pow(1.6, mini(fp_depth, 30))))
+		var rescued: bool = gold == 0 and not house_broken and not _hunt() and saved.get("at", "") == "bet" and not saved.has("stake_reserved") and HAND_FIELDS.all(func(field): return saved.has(field))
+		if rescued:
+			gold = 1  # v13 could save a bet with no usable buttons. Classic accepts a partial Low.
 		gold_shown = gold
 		gold_hold = gold
 		scenes[_skin(dealer)] = _texture("res://art/arcade/gloaming_%s.png" % _skin(dealer))
@@ -897,7 +903,15 @@ func _init(h) -> void:
 			_to_bet()                    # back at the start of the hand
 			if phase == "bet":
 				message = "Welcome back. The hand starts over."
+				if rescued:
+					message = "Your saved hand has 1 gold for Low."
 				_teach_pursuit()
+		elif saved.get("market_tricks") is Array:
+			market_tricks = saved["market_tricks"].duplicate()
+		else:
+			if not DEALERS.has(next_dealer):
+				_reserve_next()
+			_reserve_market_tricks()
 		return
 	preview_boot = true
 	_fresh_run()
@@ -911,6 +925,8 @@ func _init(h) -> void:
 # The song the table wants (scripts/music_director.gd asks): the heavier version for the cold and dark dealers and
 # for free play, otherwise the two table themes turn about, a dealer each. The song changes with a short fade.
 func music() -> String:
+	if phase == "book" and book_origin == "title" and is_instance_valid(opening):
+		return ""  # The hidden title still owns the soundtrack.
 	# the title's music: four bars of build, a hit as the title lands, then the table theme, on through the first
 	# dealer (tools/dev/gloaming_title_music.py)
 	if phase == "title" and _opening_node() != null:
@@ -940,6 +956,7 @@ func hint() -> String:
 
 
 func _fresh_run() -> void:
+	market_tricks = []
 	hunt_story = -1
 	ride_left = -1
 	trail_spent = false
@@ -1157,7 +1174,7 @@ func _unlock_hand(how: String, natural: bool, bust: bool, paid: int) -> void:
 
 # The banner for a card just opened, at the top of the table.
 func _draw_unlocks(felt: Rect2) -> void:
-	if unlock_queue.is_empty():
+	if unlock_queue.is_empty() or record_all or not dice_wait.is_empty():
 		return
 	var e: Array = unlock_queue[0]
 	if float(e[1]) < 0.0:
@@ -1171,7 +1188,10 @@ func _draw_unlocks(felt: Rect2) -> void:
 	var o := str(e[0])
 	var d: Array = _describe(o)
 	var w := maxf(200.0, host.width(str(d[1]).to_upper(), "strong") + 40)
-	var r := Rect2(felt.get_center().x - w / 2.0, felt.position.y + 22 - 8 * (1.0 - a), w, 38)
+	var results := phase in ["won", "over"]
+	if results:
+		w = minf(w, 214)
+	var r := Rect2((felt.position.x + 113 if results else felt.get_center().x) - w / 2.0, felt.position.y + 22 - 8 * (1.0 - a), w, 38)
 	var cv: CanvasItem = host.canvas
 	cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if not UiFrames.nine(cv, "small_frame", r, Color(1, 1, 1, a)):
@@ -1460,6 +1480,32 @@ func _reserve_next() -> void:
 		next_dealer = _choose_dealer(round_no + 1)
 
 
+func _deal_tricks(who: String, table: int, mid: bool) -> Array:
+	var crown := table >= RUN_LEN or house_broken
+	var count := 1 if table >= 6 else 0
+	if crown:
+		count = 2 + (fp_depth / 2 if house_broken else 0)
+	if mid:
+		count = 1
+	if count == 0:
+		return []
+	var pool: Array = []
+	for id in TRICK_SHORT:
+		if house_broken and id == "piper":
+			continue  # Free Play prices the Piper only as the visible dealer.
+		if id != who and not (id == "winter_king" and not crown):
+			pool.append(id)
+	return _free_tricks(pool, count) if _free_pressure() else _some(pool, count)
+
+
+func _reserve_market_tricks() -> void:
+	market_tricks = []
+	var table := round_no + 1
+	if house_broken or table > RUN_LEN or (_hunt_table() and table >= HUNT_LEN):
+		return
+	market_tricks = _deal_tricks(next_dealer, table, _hunt_table() and HUNT_BOSSES.has(table))
+
+
 func _begin_round() -> void:
 	gold_round = false
 	lost_here = 0
@@ -1500,22 +1546,9 @@ func _begin_round() -> void:
 		dealer = next_dealer if next_dealer != "" else _choose_dealer(round_no)
 		dealers_met.append(dealer)
 		# later dealers borrow tricks: one from dealer 6, two for the tenth (Crowned) and in free play
-		var n := 0
-		if round_no >= 6:
-			n = 1
-		if round_no >= RUN_LEN or house_broken:
-			n = 2 + (fp_depth / 2 if house_broken else 0)   # free play: one more borrowed trick every second dealer
-			crowned = true
-		if boss == "mid":
-			n = 1                        # a mini boss: her own trick and deck, and one borrowed trick
-		var pool: Array = []
-		for id in TRICK_SHORT:
-			# A borrowed Piper would double the first minimum after the player has already left the Market.
-			if house_broken and id == "piper":
-				continue
-			if id != dealer and not (id == "winter_king" and not crowned):
-				pool.append(id)
-		borrowed = _free_tricks(pool, n) if _free_pressure() else _some(pool, n)
+		crowned = round_no >= RUN_LEN or house_broken
+		borrowed = market_tricks if not market_tricks.is_empty() else _deal_tricks(dealer, round_no, boss == "mid")
+	market_tricks = []
 	if not scenes.has(_skin(dealer)):
 		scenes[_skin(dealer)] = _texture("res://art/arcade/gloaming_%s.png" % _skin(dealer))
 	dealer_stack = (QUEEN_PURSE if dealer == "queen" else (12 if crowned else 9)) * _bets()[0]
@@ -1767,6 +1800,7 @@ var over_why := ""              # how the run ended, when it wasn't simply runni
 
 
 func _to_bet() -> void:
+	spun = ""  # Habetrot can only hold a spell for the deal on which she took it.
 	pursuit_unit = 0
 	mine.clear()
 	theirs.clear()
@@ -1780,12 +1814,13 @@ func _to_bet() -> void:
 	phase = "bet"
 	# free play: if you can't cover her lowest bet, you're out (Zachary, 10 Dec: "if you can't cover the bet then
 	# it's another game over")
-	if (house_broken or _hunt()) and gold < int(_bets()[0]):
+	var minimum := int(_bets()[0]) if house_broken or _hunt() else 1
+	if gold < minimum:
 		_lep_cash_in()
-	if (house_broken or _hunt()) and gold < int(_bets()[0]):
+	if gold < minimum:
 		phase = "over"
 		over_at = clock
-		over_why = "You couldn't cover her lowest bet (%d)." % int(_bets()[0])
+		over_why = "You couldn't cover her lowest bet (%d)." % minimum
 		new_best = host.record(rounds_done)
 		host.sfx("gt_over")
 	if phase == "bet":
@@ -1816,7 +1851,7 @@ func _bet(i: int) -> void:
 	var available := gold - fee
 	var bets := _bets()
 	var b := int(bets[i])
-	if available <= 0 or ((i > 0 or house_broken) and available < b):
+	if available <= 0 or ((i > 0 or house_broken or _hunt()) and available < b):
 		return
 	pursuit_unit = int(bets[0]) if i == 2 and _hunt_table() else 0
 	wager_paid = fee
@@ -3518,6 +3553,23 @@ func _title_go() -> void:
 
 
 # The deck screen: pick the deck for this run (the last one played is picked to start with).
+func _open_book() -> void:
+	book_origin = phase
+	phase = "book"
+	if is_instance_valid(opening):
+		opening.visible = false
+	host.sfx("gt_pack_shake", 1.2, -8.0)
+
+
+func _close_book() -> void:
+	phase = book_origin
+	if phase == "title":
+		title_skip = true
+		if is_instance_valid(opening):
+			opening.visible = true
+	host.hover = ""
+
+
 func _to_decks() -> void:
 	phase = "decks"
 	var last := str(host.best.get("cards_deck", "fair"))
@@ -4561,7 +4613,7 @@ func _pop(c: Dictionary) -> Vector2:
 
 # ---------------------------------------------------------------- wagers
 func _can_cover_wager() -> bool:
-	var minimum := int(_bets()[0]) if house_broken else 1
+	var minimum := int(_bets()[0])
 	return gold >= _wager_cost() + minimum
 
 
@@ -4682,7 +4734,7 @@ func _wager_end() -> String:
 	if wager_on == "bust":
 		return _wager_settle(dealer_bust, clampi(theirs.size() - 3, 0, 2))
 	if wager_on == "long":
-		return _wager_settle(mine.size() >= 5)
+		return _wager_settle(mine.size() >= 5 and _my_total() <= _limit())
 	if wager_on == "even":
 		return _wager_settle(last_how == "push")
 	if wager_on == "trio":
@@ -5264,8 +5316,20 @@ func _get_charm(id: String) -> void:
 
 
 # Paying for a charm as you use it (the Fetch's price): false if you can't.
+func _charm_hits_reserve() -> bool:
+	return has("fetch") and ((phase == "shop" and not _market_allows(2)) or (phase == "bet" and gold - 2 < int(_bets()[0])))
+
+
+func _charm_warning() -> String:
+	return _market_warning() if phase == "shop" else "Keep %d gold for Low." % int(_bets()[0])
+
+
 func _spend_held(i: int) -> bool:
 	if has("fetch"):
+		if _charm_hits_reserve():
+			message = _charm_warning()
+			host.sfx("deny")
+			return false
 		if gold < 2:
 			message = "The Fetch wants 2 gold for every charm."
 			host.sfx("deny")
@@ -5428,6 +5492,8 @@ func _held_box(i: int, t: Rect2) -> void:
 	var bid := "held/%d" % i
 	host.hits.append([bid, t, true])
 	var usable: bool = _can_throw_trail() if id == "false_trail" else phase in ["shop", "bet", "turn"]
+	if usable and _charm_hits_reserve():
+		usable = false
 	if usable and id == "false_trail":
 		cv.draw_rect(t.grow(1), Color("#81f3c6"),false,1.0)
 	if armed == i:
@@ -5448,6 +5514,9 @@ func _held_box(i: int, t: Rect2) -> void:
 		cv.draw_rect(t.grow(-1), Color(0.04, 0.03, 0.09, 0.45))
 	if host.hover == bid:
 		cv.draw_rect(t, Color("#7fd6b4", 0.8), false, 1.0)
+		if _charm_hits_reserve() and (id != "false_trail" or _can_throw_trail()):
+			tip = _charm_warning()
+			return
 		if id == "false_trail":
 			tip = str(CHARMS[id][0]) + "  " + str(CHARMS[id][1])
 			return
@@ -5590,10 +5659,14 @@ func _darken(what: String) -> void:
 # The shadow toll (Z, 12 Dec: the Shadow Seal "is too OP it needs a downside"; Z picked a toll): each time a new
 # dealer sits down, every dark spell or patron takes a tenth of your gold, so the free slot costs more the richer
 # you are.
+func _shadow_cost(amount: int, seals_count: int) -> int:
+	return mini(amount, ceili(float(amount) * seals_count / 10.0))
+
+
 func _shadow_toll() -> void:
 	if dark.is_empty() or round_no <= 1 or gold <= 0:
 		return
-	var toll := mini(gold, ceili(gold * 0.1 * dark.size()))
+	var toll := _shadow_cost(gold, dark.size())
 	gold -= toll
 	var note := "The shadows take their toll: -%d gold." % toll
 	rent_note = note if rent_note == "" else rent_note + " " + note
@@ -5651,6 +5724,9 @@ func _snapshot(at: String) -> Dictionary:
 	snapshot["cu_ready"] = cu_ready
 	snapshot["final_boss"] = final_boss
 	snapshot["route_reserved"] = true
+	snapshot["stake_reserved"] = true
+	if at == "shop":
+		snapshot["market_tricks"] = market_tricks.duplicate()
 	snapshot["at"] = at
 	if at == "bet":
 		snapshot["crown_losses"] = crown_losses
@@ -5662,6 +5738,8 @@ func _snapshot(at: String) -> Dictionary:
 
 
 func _enter_shop() -> void:
+	tied = ""
+	spun = ""
 	if house_broken:
 		_stat_max("free_play", fp_depth)
 		_bundle_free_gold()
@@ -5697,6 +5775,7 @@ func _enter_shop() -> void:
 	_stock()
 	if next_dealer.is_empty():
 		_reserve_next()
+	_reserve_market_tricks()
 	phase = "shop"
 	if house_broken:
 		fp_entry = gold
@@ -5910,8 +5989,41 @@ func _rental(item: Dictionary) -> bool:
 	return _oath(3) and (str(item["kind"]) == "patron" or (str(item["kind"]) == "pack" and not str(item["id"]).ends_with("charm")))
 
 
+# Match the next table's settlement order without mutating its deck, RNG or rentals.
+func _entry_gold(amount: int) -> int:
+	var seals_left := dark.size()
+	for rental in rented:
+		if int(rental[2]) + 2 <= rounds_done and dark.has(str(rental[0]) + "/" + str(rental[1])):
+			seals_left -= 1
+	var cash := amount + 3 * _n("pixie")
+	return cash - _shadow_cost(cash, maxi(0, seals_left))
+
+
+func _market_allows(price: int) -> bool:
+	if price == 0:
+		return true
+	var left := gold - price
+	var low := _next_low_bet()
+	return left >= low and _entry_gold(left) >= low
+
+
+func _market_warning() -> String:
+	var low := _next_low_bet()
+	if _entry_gold(low) < low:
+		return "Keep %d gold for the minimum bet after the Shadow toll." % low
+	return "Keep %d gold for the next minimum bet." % low
+
+
+func _can_reach_bet() -> bool:
+	var required := _next_low_bet() if house_broken or _hunt() else 1
+	var cash := _entry_gold(gold)
+	if cash < required and patrons.has("leprechaun") and _rent_left("patron", "leprechaun") != 0:
+		cash += _sell_price("leprechaun")
+	return cash >= required
+
+
 func _can_buy(item: Dictionary) -> bool:
-	if bool(item["sold"]) or gold < int(item["price"]):
+	if bool(item["sold"]) or not _market_allows(int(item["price"])):
 		return false
 	if str(item["kind"]) == "wager":
 		return wagers.size() < MAX_WAGERS and not wagers.has(str(item["id"]))
@@ -5920,7 +6032,12 @@ func _can_buy(item: Dictionary) -> bool:
 
 
 func _buy(i: int) -> void:
-	if phase != "shop" or i < 0 or i >= shop_items.size() or not _can_buy(shop_items[i]):
+	if phase != "shop" or i < 0 or i >= shop_items.size():
+		return
+	if not _can_buy(shop_items[i]):
+		if not shop_items[i].sold and not _market_allows(int(shop_items[i].price)):
+			message = _market_warning()
+			host.sfx("deny")
 		return
 	var item: Dictionary = shop_items[i]
 	gold -= int(item["price"])
@@ -5936,6 +6053,20 @@ func _buy(i: int) -> void:
 	else:
 		resume_to = "shop"
 		_open_pack(str(item["id"]))
+
+
+func _pack_revealing() -> bool:
+	return phase == "pack" and not pack_choices.is_empty() and not market._revealed(self, pack_choices.size() - 1)
+
+
+func _reveal_pack() -> void:
+	if not _pack_revealing():
+		return
+	pack_at = clock - PACK_BURST - 1.5
+	pack_burst = true
+	pack_skip_after = clock + 0.45
+	sounds_due = sounds_due.filter(func(cue): return not cue[1] in ["gt_pack_shake", "gt_pack_burst", "gt_af_wax", "gt_af_fan", "gt_flip", "gt_sparkle"])
+	host.sfx("gt_af_fan", 1.0, -4.0)
 
 
 func _open_pack(id: String) -> void:
@@ -5962,6 +6093,7 @@ func _open_pack(id: String) -> void:
 	host.sfx("gt_pack")
 	pack_at = clock
 	pack_burst = false
+	pack_skip_after = clock + PACK_BURST + 0.13 * maxi(0, pack_choices.size() - 1) + 0.54
 	sounds_due.append([0.15, "gt_pack_shake", 1.0, -5.0])
 	sounds_due.append([PACK_BURST, "gt_pack_burst", 1.0, -2.0])
 	sounds_due.append([PACK_BURST, "gt_af_wax", 1.0, -2.0])
@@ -5999,7 +6131,11 @@ func _pack_pick(i: int) -> void:
 
 
 func _reroll() -> void:
-	if phase != "shop" or gold < _reroll_price():
+	if phase != "shop":
+		return
+	if not _market_allows(_reroll_price()):
+		message = _market_warning()
+		host.sfx("deny")
 		return
 	gold -= _reroll_price()
 	rerolls += 1
@@ -6524,6 +6660,15 @@ func _queen_face() -> Vector2:
 
 
 func _leave_shop() -> void:
+	if phase != "shop":
+		return
+	if host.menu != null and not _can_reach_bet():
+		host.menu.confirm("You need more gold to bet. You can go back to sell. End this run?", _depart_market)
+		return
+	_depart_market()
+
+
+func _depart_market() -> void:
 	if dealer == "sorrel":
 		host.best["cards_tip_market_done"] = 1
 	if phase != "shop":
@@ -7051,7 +7196,8 @@ func _fx_tick(delta: float) -> void:
 	stack_shown = move_toward(stack_shown, float(dealer_stack), maxf(10.0, absf(dealer_stack - stack_shown) * 5.0) * delta)
 	flash = maxf(0.0, flash - delta)
 	cast_t = maxf(0.0, cast_t - delta)
-	said_t = maxf(0.0, said_t - delta)
+	if dice_wait.is_empty():
+		said_t = maxf(0.0, said_t - delta)
 	mood_t = maxf(0.0, mood_t - delta)
 	pose_t = maxf(0.0, pose_t - delta)
 	twitch_t = maxf(0.0, twitch_t - delta)
@@ -7085,7 +7231,7 @@ func _draw_fx() -> void:
 	var cv: CanvasItem = host.canvas
 	if flash > 0.0:
 		cv.draw_rect(felt_at, Color(flash_col, minf(0.3, flash)))
-	if said_t > 0.0 and not waymarks.inspecting(self,host.pointer()) and phase in ["bet", "deal", "insure", "turn", "dealer", "result", "dying"]:
+	if said_t > 0.0 and dice_wait.is_empty() and not switch_pick and not waymarks.inspecting(self,host.pointer()) and phase in ["bet", "deal", "insure", "turn", "dealer", "result", "dying"]:
 		# the dealer's words: a bubble to the right of their head, its tail pointing back at them
 		var bw := minf(150.0, host.width(said, "label") + 14.0)
 		var bh: float = 12.0 * host.lines(bw - 12.0, said, "label") + 8.0
@@ -7222,7 +7368,7 @@ func update(delta: float) -> void:
 		title_open += delta
 		if _opening_node() == null:
 			_title_sounds()
-	elif opening != null:
+	elif opening != null and phase != "book":
 		_opening_close()
 	_fx_tick(delta)
 	waymarks.tick(self,delta)
@@ -7315,8 +7461,7 @@ func press(id: String) -> void:
 		elif id == "oath_up":
 			_oath_step(1)
 		elif id == "book":
-			phase = "book"
-			host.sfx("gt_pack_shake", 1.2, -8.0)
+			_open_book()
 		return
 	if phase == "book":
 		if id.begins_with("book_tab/"):
@@ -7327,7 +7472,7 @@ func press(id: String) -> void:
 			host.sfx("gt_flip", 1.1, -6.0)
 			host.sfx("gt_flip", 1.1, -6.0)
 		elif id == "book_close":
-			phase = "decks"
+			_close_book()
 		return
 	if deck_view:
 		deck_view = false
@@ -7391,7 +7536,15 @@ func press(id: String) -> void:
 	elif id.begins_with("sweep/"):
 		if phase == "sweep":
 			_open_pack(str(PACKS.keys()[clampi(id.substr(6).to_int(), 0, PACKS.size() - 1)]))
+	elif id == "pack_reveal":
+		_reveal_pack()
 	elif id == "skip":
+		if phase == "pack":
+			if _pack_revealing():
+				_reveal_pack()
+				return
+			if clock < pack_skip_after:
+				return
 		if phase in ["reward", "pack", "swap", "pickspell", "pick", "pickdark"]:
 			if phase == "pack":
 				sell_what = ""
@@ -7540,6 +7693,9 @@ func press_sound(id: String) -> String:
 
 
 func click() -> void:
+	if _pack_revealing() and not deck_view:
+		_reveal_pack()
+		return
 	if market.active(self):
 		market.unpin()
 	if _af_busy():
@@ -7564,6 +7720,9 @@ func cancel() -> void:
 
 
 func key(code: int) -> void:
+	if _pack_revealing() and not deck_view and code in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
+		_reveal_pack()
+		return
 	if _rider_lesson():
 		if code in [KEY_ENTER, KEY_SPACE, KEY_KP_ENTER]:
 			_hunt_story_next()
@@ -8013,7 +8172,7 @@ func draw(area: Rect2) -> void:
 		var bet_x := bx
 		for i in 3:
 			var available := gold - _selected_wager_fee()
-			var can := available > 0 and ((i == 0 and not house_broken) or available >= int(bets[i]))
+			var can := available > 0 and ((i == 0 and not house_broken and not _hunt()) or available >= int(bets[i]))
 			var price := mini(int(bets[i]), available) if i == 0 else int(bets[i])
 			var button := Rect2(bet_x, by, widths[i], bet_height)
 			TableButtons.draw(host, clock, "bet/%d" % i, button, "%s  %d" % [words[i], price], i == 1 and can, can, house_broken)
@@ -8059,8 +8218,6 @@ func _draw_table_ui(felt: Rect2, area: Rect2, side: float) -> void:
 	if not market.active(self):
 		_draw_peek(felt)
 	_draw_unlocks(felt)
-	if not dice_wait.is_empty():
-		_draw_dice(felt)
 	waymarks.notice(host,panel,tip == "" and not deck_view and phase not in ["over","won","decks","book","title"] and not host.dragging)
 	if tip != "":
 		# the tip sits above the BEST line; a long one grows upward on its own plate (over the charm slots if it must),
@@ -8083,6 +8240,10 @@ func _draw_table_ui(felt: Rect2, area: Rect2, side: float) -> void:
 	if deck_view:
 		_draw_deck_view(felt)
 	_draw_carried()
+	if not dice_wait.is_empty() and not deck_view:
+		# Draw a pending value after effects. Only its controls may receive input.
+		host.hits.clear()
+		_draw_dice(felt)
 
 
 func _spell_list() -> Array:
@@ -8093,6 +8254,13 @@ func _spell_list() -> Array:
 
 
 # The dice of a die card: they tumble, then you click one or both and confirm.
+func _choice_total(r: Rect2, c: Dictionary, picked: int) -> void:
+	var points := -picked if bool(c.get("neg", false)) else picked
+	var total := _my_total()
+	var line := "Card %d    /    Total %d    /    Limit %d" % [points, total, _limit()]
+	host.txt_c(r.get_center().x, r.position.y + 94, line, "label" if host.width(line, "label") <= r.size.x - 12 else "micro", host.RED if total > _limit() else host.GOLD)
+
+
 func _draw_dice(felt: Rect2) -> void:
 	var cv: CanvasItem = host.canvas
 	var c: Dictionary = dice_wait[0]
@@ -8100,7 +8268,7 @@ func _draw_dice(felt: Rect2) -> void:
 		_draw_numbers(felt, c)
 		return
 	var rolling: bool = dice_t < DICE_ROLL
-	var r := Rect2(felt.get_center().x - 110, felt.position.y + 54, 220, 128)
+	var r := Rect2(felt.get_center().x - 110, felt.position.y + 54, 220, 138)
 	cv.draw_rect(felt, Color(0.04, 0.03, 0.09, 0.45))
 	if not UiFrames.nine(cv, "window_frame", r):
 		host.panel(r)
@@ -8123,10 +8291,11 @@ func _draw_dice(felt: Rect2) -> void:
 			cv.draw_rect(Rect2(body.position.x + 6 + (int(spot) % 3) * 11, body.position.y + 6 + int(int(spot) / 3.0) * 11, 6, 6), Color("#2a1c47"))
 		if not rolling:
 			host.hits.append(["die/%d" % i, d, true])
-			host.txt_c(d.get_center().x, d.end.y + 3, "%d" % (i + 1), "micro", host.MUTED)
+			if not host.pad.active:
+				host.txt_c(d.get_center().x, d.end.y + 2, "Key %d" % (i + 1), "micro", host.MUTED)
 	if picked > 0:
 		c["pick"] = picked               # (shown in your total while you choose; confirmed below)
-		host.txt_c(r.get_center().x, r.end.y - 40, "COUNTS AS %d   YOUR TOTAL %d" % [picked, _my_total()], "micro", host.GOLD)
+		_choice_total(r, c, picked)
 	else:
 		c.erase("pick")
 	TableButtons.draw(host, clock, "die_ok", Rect2(r.get_center().x - 45, r.end.y - 26, 90, 20), "Confirm", true, picked > 0)
@@ -8136,7 +8305,7 @@ func _draw_dice(felt: Rect2) -> void:
 func _draw_numbers(felt: Rect2, c: Dictionary) -> void:
 	var cv: CanvasItem = host.canvas
 	var nums: Array = c["opts"]
-	var r := Rect2(felt.get_center().x - 110, felt.position.y + 54, 220, 128)
+	var r := Rect2(felt.get_center().x - 110, felt.position.y + 54, 220, 138)
 	cv.draw_rect(felt, Color(0.04, 0.03, 0.09, 0.45))
 	if not UiFrames.nine(cv, "window_frame", r):
 		host.panel(r)
@@ -8153,10 +8322,11 @@ func _draw_numbers(felt: Rect2, c: Dictionary) -> void:
 		cv.draw_colored_polygon(host.cut_rect(d, 5), Color("#f2efe7"))
 		host.txt_c(d.get_center().x, d.position.y + 10, ("-" if bool(c["neg"]) else "") + str(int(nums[i])), "strong", Color("#2a1c47"))
 		host.hits.append(["die/%d" % i, d, true])
-		host.txt_c(d.get_center().x, d.end.y + 3, "%d" % (i + 1), "micro", host.MUTED)
+		if not host.pad.active:
+			host.txt_c(d.get_center().x, d.end.y + 2, "Key %d" % (i + 1), "micro", host.MUTED)
 	if picked != 0:
 		c["pick"] = picked               # (shown in your total while you choose; confirmed below)
-		host.txt_c(r.get_center().x, r.end.y - 40, "YOUR TOTAL %d" % _my_total(), "micro", host.GOLD)
+		_choice_total(r, c, picked)
 	else:
 		c.erase("pick")
 	TableButtons.draw(host, clock, "die_ok", Rect2(r.get_center().x - 45, r.end.y - 26, 90, 20), "Confirm", true, picked != 0)
@@ -8721,7 +8891,7 @@ func _spell_button(id: String, r: Rect2, n: int) -> void:
 	var rl := _rent_left("spell", id)
 	if rl > 0:
 		_rent_badge(Vector2(r.end.x - 52, r.position.y + 2), rl)
-	var left := "TIED" if id == tied else "SPUN" if id == spun else ("ANY" if seal == "glass" else str(int(charges.get(id, 0))))
+	var left := "WEB" if id == tied else "SPUN" if id == spun else ("ANY" if seal == "glass" else str(int(charges.get(id, 0))))
 	# The moving artwork behind this count can be nearly white.
 	var count_w: float = maxf(12, host.width(left, "micro") + 5)
 	var counter := Rect2(r.end.x - count_w - 2, r.position.y + 2, count_w, r.size.y - 4)
@@ -8738,7 +8908,11 @@ func _spell_button(id: String, r: Rect2, n: int) -> void:
 		cv.draw_rect(Rect2(r.end.x - 46, r.get_center().y - 3, 6, 6), Color("#0d0a18"))
 		cv.draw_rect(Rect2(r.end.x - 46, r.get_center().y - 3, 6, 6), Color("#8f6fd0"), false, 1.0)
 	if host.hover == bid:
-		tip = str(SPELLS[id][1]) + (" Rainbow seal: twice a round." if seal == "red" else (" Glass seal: 1 in 4 to shatter." if seal == "glass" else (" Gold seal: each cast pays the low bet a card in hand." if seal == "gold" else "")))
+		tip = str(SPELLS[id][1]) + (" Rainbow Seal adds one charge per refill." if seal == "red" else (" Glass seal: 1 in 4 to shatter." if seal == "glass" else (" Gold seal: each cast pays the low bet a card in hand." if seal == "gold" else "")))
+		if id == tied:
+			tip = "The Weaver has blocked this spell until the next dealer." + " " + tip
+		elif id == spun:
+			tip = "Habetrot has this spell for the rest of this deal." + " " + tip
 
 
 var held_y := 0.0               # where the charm slots sit in the side panel this frame
@@ -8759,6 +8933,12 @@ func _hits_on_top(from: int) -> void:
 		mine.insert(0, h)
 	host.hits.resize(from)
 	host.hits.append_array(mine)
+
+
+func _spell_header() -> String:
+	var refill := (_hunt_table() or (dealer == "queen" and not house_broken)) and not market.active(self)
+	var label := "SPELLS %d/%d   REFILL EVERY 3 DEALS" if refill else "SPELLS %d/%d   REFILL NEXT DEALER"
+	return label % [_spells_used(), max_spells]
 
 
 func _draw_side(p: Rect2) -> void:
@@ -8795,7 +8975,7 @@ func _draw_side(p: Rect2) -> void:
 	host.txt(Vector2(x, y + 10), counts, "compact" if host.width(counts, "micro") > p.size.x - 18 else "micro", host.MUTED)
 	y += 24
 	y += 6                               # (no rule here: the sidebar art has its gold inset)
-	host.txt(Vector2(x, y), "SPELLS %d/%d  ONCE A ROUND" % [_spells_used(), max_spells], "micro", host.MUTED)
+	host.txt(Vector2(x, y), _spell_header(), "micro", host.MUTED)
 	y += 11
 	# more spells than slots (dark ones take none) overlap like Balatro's jokers, in the same five-slot space, and the
 	# one under the pointer comes out on top (Zachary, 12 Dec: "slightly overlap ... but hovering brings them out")
@@ -9777,7 +9957,7 @@ func _draw_pick(felt: Rect2) -> void:
 # The market can see the next dealer. Random borrowed powers come later, so this is an estimate.
 func _next_low_bet() -> int:
 	var table := round_no + 1
-	var piper := next_dealer == "piper"
+	var piper := next_dealer == "piper" or market_tricks.has("piper")
 	if _hunt_table() and table >= HUNT_LEN:
 		piper = FINAL_BOSSES[final_boss][3].has("piper")
 	var low := table * (2 if piper else 1)
