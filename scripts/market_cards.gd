@@ -4,6 +4,7 @@ const Words := preload("res://scripts/words.gd")
 # rules. The table still owns the offers and validates every transaction.
 const Buttons := preload("res://art/arcade/controls/table_buttons.gd")
 const Frame := preload("res://scripts/ui_frames.gd")
+const PatronMotion := preload("res://scripts/patron_motion.gd")
 const SKY := preload("res://art/arcade/title/sky.png")
 const VALLEY := preload("res://art/arcade/title/valley.png")
 const HILL := preload("res://art/arcade/title/hill.png")
@@ -164,6 +165,11 @@ func carried(g, id: String, at: Vector2) -> void:
 	var colour := LIGHT if target.has_point(at) else MINT
 	h.canvas.draw_rect(target.grow(2), Color(colour, 0.15))
 	h.canvas.draw_rect(target.grow(2), colour, false, 1)
+	if shown.begins_with("patron/"):
+		var print_box := Rect2(at.round() - Vector2(25, 35), Vector2(50, 70))
+		_plate(h, print_box.grow(2), colour, 3)
+		g._draw_print(shown.substr(7), print_box, colour, 0.0, PatronMotion.DETAIL)
+		return
 	var box := Rect2(at.round() - Vector2(31, 27), Vector2(62, 54))
 	_plate(h, box.grow(2), colour, 3)
 	art_window(g, shown, box, g._kind_colour(shown), 0.0)
@@ -410,6 +416,8 @@ func _card(g, r: Rect2, i: int, o: String, selected: bool) -> void:
 	var sold := _sold(g, i)
 	var lit := selected and not sold
 	var duration := 0.96 if o == "charm/false_trail" else BURST
+	if o.begins_with("patron/"):
+		duration = PatronMotion.SPAN
 	var beat := clampf((g.clock - started) / duration, 0.0, 1.0) if lit else 0.0
 	cv.draw_colored_polygon(h.cut_rect(Rect2(r.position + Vector2(2, 5), r.size), 6), Color("#090517bb"))
 	if lit:
@@ -417,25 +425,33 @@ func _card(g, r: Rect2, i: int, o: String, selected: bool) -> void:
 			cv.draw_colored_polygon(h.cut_rect(r.grow(k), 7), Color(GOLD, 0.03 + 0.02 * (6 - k)))
 		_plate(h, r.grow(3), GOLD, 7)
 	_plate(h, r, LIGHT if lit else colour, 6)
-	var top := Rect2(r.position + Vector2(2, 2), Vector2(r.size.x - 4, 15))
-	cv.draw_colored_polygon(h.cut_rect(top, 3), Color(colour, 0.25))
-	var kind := str(d[0])
-	if g.phase == "shop" and g._rental(g.shop_items[i]):
-		kind = Words.t("RENTAL")
-	h.txt_c(mid.x, top.position.y + 1, kind, _fit(h, kind, r.size.x - 14, "label"), WARN if kind == Words.t("RENTAL") else colour)
-	var name_h := 26 if r.size.y >= 113 else 23
-	var window := Rect2(r.position + Vector2(4, 19), r.size - Vector2(8, 19 + name_h))
-	art_window(g, o, window, colour, beat)
-	var caption := str(d[1])
-	var face := _fit(h, caption, r.size.x - 6)
-	var gap := 16 if face == "strong" else (14 if face == "body" else 12)
-	var ty := window.end.y + floorf((name_h - gap) * 0.5) - (1 if g.phase == "shop" else 0)
-	if h.width(caption, face) > r.size.x - 6:
-		var words := _wrap(h, caption, "micro", r.size.x - 6)
-		for k in mini(2, words.size()):
-			h.txt_c(mid.x, window.end.y + 1 + k * 10, words[k], "micro", INK)
+	if o.begins_with("patron/"):
+		var inside := r.grow(-4)
+		if g.phase == "shop":
+			inside.size.y -= 3
+		g._draw_print(o.substr(7), inside, colour, beat, PatronMotion.OFFER)
+		if g.phase == "shop" and g._rental(g.shop_items[i]):
+			g._rent_badge(r.position + Vector2(2, 2), 2)
 	else:
-		h.txt_c(mid.x, ty, caption, face, GOLD if lit else INK)
+		var top := Rect2(r.position + Vector2(2, 2), Vector2(r.size.x - 4, 15))
+		cv.draw_colored_polygon(h.cut_rect(top, 3), Color(colour, 0.25))
+		var kind := str(d[0])
+		if g.phase == "shop" and g._rental(g.shop_items[i]):
+			kind = Words.t("RENTAL")
+		h.txt_c(mid.x, top.position.y + 1, kind, _fit(h, kind, r.size.x - 14, "label"), WARN if kind == Words.t("RENTAL") else colour)
+		var name_h := 26 if r.size.y >= 113 else 23
+		var window := Rect2(r.position + Vector2(4, 19), r.size - Vector2(8, 19 + name_h))
+		art_window(g, o, window, colour, beat)
+		var caption := str(d[1])
+		var face := _fit(h, caption, r.size.x - 6)
+		var gap := 16 if face == "strong" else (14 if face == "body" else 12)
+		var ty := window.end.y + floorf((name_h - gap) * 0.5) - (1 if g.phase == "shop" else 0)
+		if h.width(caption, face) > r.size.x - 6:
+			var words := _wrap(h, caption, "micro", r.size.x - 6)
+			for k in mini(2, words.size()):
+				h.txt_c(mid.x, window.end.y + 1 + k * 10, words[k], "micro", INK)
+		else:
+			h.txt_c(mid.x, ty, caption, face, GOLD if lit else INK)
 	for x in [r.position.x + 3, r.end.x - 4]:
 		for y in [r.position.y + 3, r.end.y - 4]:
 			_star(cv, Vector2(x, y), 1, LIGHT if lit else colour)
@@ -783,6 +799,12 @@ func draw(g, felt: Rect2) -> void:
 		var lit: bool = i == focus and g.sell_what == "" and not _sold(g, i)
 		var r := Rect2(x0 + i * (width + gap), felt.position.y + 57, width, height)
 		var hit := r.grow_individual(0, 6, 0, price_h)
+		# Preserve the whole button, even when a portrait needs less width.
+		if o.begins_with("patron/"):
+			var art_h := height - 8 - (3 if g.phase == "shop" else 0)
+			var card_w := minf(width, 8 + roundf(art_h * 5.0 / 7.0))
+			r.position.x += roundf((width - card_w) * 0.5)
+			r.size.x = card_w
 		if lit:
 			r.position.y -= 6
 			pointer = r.get_center().x

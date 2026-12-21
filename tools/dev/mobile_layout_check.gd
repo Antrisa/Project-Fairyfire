@@ -112,7 +112,11 @@ func _read_book() -> void:
 	game._saw(key)
 	await _tap("book")
 	var cell := _rect("book_entry/" + key)
-	_check(cell.size.x >= 60 and cell.size.y >= 52, "Full-sized Grimoire icon")
+	# The eight-column page has taller cards than the old six-column icon grid.
+	_check(cell.size.x >= 54 and cell.size.y >= 82, "Full Grimoire Patron target")
+	var left := _rect("book_entry/patron/" + str(patrons[0]))
+	_check(not left.intersects(cell), "Adjacent Patron taps stay separate")
+	_check(host._finger_hit(cell.position + Vector2(2, 2)) == "book_entry/" + key, "Patron corner tap")
 	await _tap("book_entry/" + key)
 	await _frame()
 	_check(game.book_focus == key, "Grimoire keeps selected entry after release")

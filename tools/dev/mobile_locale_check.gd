@@ -105,8 +105,8 @@ func _play(code: String) -> void:
 	_test(Words.result(tie).contains(Words.t("the Clurichaun calls it a loss")), "Clurichaun + Toad")
 	_test(g._card_tip({"rank": 2, "suit": 1, "star": false, "neg": false, "gilt": false, "clover": true}).contains("10"), "Lucky payout")
 	for id in g.PATRONS:
-		var plate := Words.t(g._plate(id))
-		_test(type.width(plate, "mark") <= 40, "portrait " + plate)
+		var name: String = g._describe("patron/" + id)[1]
+		_test(name == Words.t(g.PATRONS[id][0]) and type.width(name, "strong") <= 304, "inspector " + name)
 	for list in [g.PATRONS, g.SPELLS, g.CHARMS, g.WAGERS, g.PACKS, g.DEALERS]:
 		for id in list:
 			for field in [0,1]:

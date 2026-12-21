@@ -1,6 +1,8 @@
 extends RefCounted
 ## English source → Spanish, Simplified Chinese, Korean. Keep printf slots in order.
 const TEXT := {
+	"Held by the dealer": ["En manos del crupier","被荷官拿走","딜러가 가져감"],
+	"%d charges per refill": ["%d usos por recarga","每次恢复%d次使用机会","충전할 때마다 %d회 사용"],
 	"Face the Queen": ["Contra la reina","挑战女王","여왕에게 도전"],
 	"gold": ["oro","金币","금화"],
 	"WIN": ["GANAS","获胜","승리"],
