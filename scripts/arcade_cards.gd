@@ -9224,7 +9224,12 @@ func _hits_on_top(from: int) -> void:
 func _spell_header() -> String:
 	var refill := (_hunt_table() or (dealer == "queen" and not house_broken)) and not market.active(self)
 	var label := Words.t("SPELLS %d/%d   REFILL EVERY 3 DEALS") if refill else Words.t("SPELLS %d/%d   REFILL NEXT DEALER")
-	return label % [_spells_used(), max_spells]
+	var counts := [_spells_used(), max_spells]
+	var line := label % counts
+	if host.width(line, "micro") <= side_at.size.x - 18:
+		return line
+	var short := Words.t("SPELLS %d/%d  EVERY 3 DEALS") if refill else Words.t("SPELLS %d/%d  PER DEALER")
+	return short % counts
 
 
 func _draw_side(p: Rect2) -> void:

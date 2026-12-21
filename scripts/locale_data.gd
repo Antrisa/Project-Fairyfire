@@ -1394,4 +1394,6 @@ const TEXT := {
 	"The Weaver has blocked this spell until the next dealer.": ["La Tejedora bloquea este hechizo hasta la próxima mesa.","织网者封锁了该法术，直到换桌。","다음 딜러를 만날 때까지 베 짜는 이가 이 주문을 봉인합니다."],
 	"Habetrot has this spell for the rest of this deal.": ["Habetrot retiene este hechizo hasta el final de la mano.","这局结束前，哈贝特会占用这个法术。","이번 판이 끝날 때까지 하베트롯이 이 주문을 가져갑니다."],
 	" Rainbow Seal adds one charge per refill.": [" El sello arcoíris añade un uso por recarga."," 彩虹印记每次恢复时额外增加1次使用机会。"," 무지개 인장은 충전할 때마다 사용 횟수를 1회 늘립니다."],
+	"SPELLS %d/%d  PER DEALER": ["HECHIZOS %d/%d  POR MESA","法术 %d/%d  换桌恢复","주문 %d/%d  다음 딜러 때 충전"],
+	"SPELLS %d/%d  EVERY 3 DEALS": ["HECHIZOS %d/%d  3 MANOS","法术 %d/%d  每3局恢复","주문 %d/%d  3판마다 충전"],
 }
