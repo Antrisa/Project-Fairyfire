@@ -60,58 +60,263 @@ static func result(g, pos: Vector2, before: String, after: String, warning: Stri
 	cv.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-5,-4), tip + Vector2(-5,4)]), edge)
 
 
-## Double-ended indices. The atlas stays intact underneath, including
-## the original portrait, and the gilt and enchantment passes follow.
-const INKS := [Color("#184a31"), Color("#833e0c"), Color("#8b2a2d"), Color("#1f4177")]
-const COURTS := [
-	["011111", "000110", "000110", "000110", "000110", "110110", "110110", "011100"],
-	["011110", "110011", "110011", "110011", "110011", "111011", "011110", "000011"],
-	["110011", "110011", "110110", "111100", "111100", "110110", "110011", "110011"],
+# The portraits share a 19 by 18 grid, anchored to the far edge of the card.
+# Dots leave the sky visible. Reserve a gutter for the rank and suit.
+const KNAVE := [
+	".............Gg++G.",
+	"...........Gg++GG..",
+	".......XXXXg+gG....",
+	".....XbbbbaGgX.....",
+	"....XbbbaaGaaaX....",
+	"...XbbaaAG+GaaaX...",
+	"...XaaaGGg+GAAAAX..",
+	"...XbbbaAGGAAAAAX..",
+	"....XhhHsShhHhX....",
+	".XXXHhSSSSSSShHXXX.",
+	".XWsHXXHSSSHXXHsWX.",
+	"..XsSSEXaSSaXESSX..",
+	"...XsSPSSsSSSPSX...",
+	"....XssSSSSSMsX....",
+	".....XssSMMMsX.....",
+	"....XabXsSSsXbaX...",
+	"..XXbaAXXssXXAabXX.",
+	".XbabaaAG++GAaaabaX",
 ]
-const SEASONS := [
-	["00011", "01111", "11111", "11110", "10000"],
-	["10101", "01110", "11111", "01110", "10101"],
-	["00100", "10101", "11111", "01110", "00100"],
-	["00100", "01110", "11111", "01110", "00100"],
+const QUEEN := [
+	".........G.........",
+	".....G..G+G..G.....",
+	"....G+Gg+g+gG+G....",
+	"....Ggg+B+B+ggG....",
+	"....XGgGgBgGgGX....",
+	"...XihhhHGHhhhiX...",
+	"...XihHssSssHhiX...",
+	"...XihSSSSSSShiX...",
+	"...XihSSSSSSShiX...",
+	".XXihXXXSSSXXXhiXX.",
+	".XWsHEXaSSSaXEHsWX.",
+	"..XghSPSSsSSSPhgX..",
+	"..X+hsSSSSSSSsh+X..",
+	"..XihHsSMMMSsHhiX..",
+	".XhihHXsSSSsXHhihX.",
+	".XihibAXsssXAbihiX.",
+	".XhhXaWwGgGwWaXhhX.",
+	"XAhXbaaA+B+AaaXhAX.",
 ]
-static var indices := {}
+const KING := [
+	".....g...G...g.....",
+	"...G.G..G+G..G.G...",
+	"...Gg+gGg+gGg+gG...",
+	"...GgbgggBgggbgG...",
+	"...GgagggBgggagG...",
+	"...XGg+g+g+g+gGX...",
+	"...XwWGGGGGGGWwX...",
+	"...XwWSsssssSWwX...",
+	"...XwSSSSSSSSSwX...",
+	".XXwwwWWSSSWWwwwXX.",
+	".XWsWHXXSSSXXHWsWX.",
+	"..XswSPsSSSsPSwsX..",
+	"...XwWWsSSsWWWwX...",
+	"...XwWWwMMMwWWwX...",
+	"..XAXwWwwWwwWwXAX..",
+	".XbAaXwwWWWWwXaAbX.",
+	"XbaGgaXwwWWwXagGabX",
+	"XaG+GAAXwwwXAAG+GaX",
+]
+const FOOL := [
+	"....XXX.....XXX....",
+	"...XbbbX...XPPPXX..",
+	"...XbaaXXgXXPPMMX..",
+	"...XaAaaX+XPPMMMX..",
+	"...XgXaaaPMMMXXMgX.",
+	"...X+XaaaPPMMX..+..",
+	"....XAAGggGMMX.....",
+	"....XggG+GggggX....",
+	"....XHWWwwWWHHX....",
+	".XXXHWWWWWWWWWHXXX.",
+	".XswWXWWHWHWWXWwsX.",
+	"..XsWWHXWWWXHWWsX..",
+	"...XWPPWWMWWPPWX...",
+	"....XWMWWWWWMwX....",
+	".....XwMMMMMwX.....",
+	"...XwwXwwwwwXwwX...",
+	"..XWWWWXwwwXWWWWX..",
+	".XaaAWWwGgGwWWPPMX.",
+]
+const WITCH := [
+	"............XXXX...",
+	".........XXabaaX...",
+	".......XXbbaAAXX...",
+	"......XbbaAAX......",
+	".....XbbbaaaAX.....",
+	"....XbbaaaaaAAX....",
+	"....XGGGGg+gGGX....",
+	"...XaaaaaGgGaaaXX..",
+	"...XbbaaAAAaaaAAAX.",
+	"..XXHHuuUuuuHHXXX..",
+	"..XihHXuuuuvXhhiX..",
+	"..Xih+gXXuXg+hhiX..",
+	"..XghuuuUuuuvhhgX..",
+	".XX+huUUuuvuvHh+X..",
+	".XihhHvXXXXWvHhhiX.",
+	".XhhXHXvuuuvXHXhhX.",
+	".XhXagAXvvvXAgahhX.",
+	"XhXaaaAXXgXXAaaahhX",
+]
+const GOBLIN := [
+	"....+....+....+....",
+	"....Gg..gGg..gG....",
+	"....gGgggagggGg....",
+	"....Gg+gagaG+gG....",
+	"....XGGgggggGGX....",
+	"....XvvuuUuuvvX....",
+	"....XvuuuuuuuvX....",
+	"...XvUuuuuvuuuvX...",
+	"...XuXXvuvuvXXuX...",
+	".XXvu+XXuuuXX+uvXX.",
+	".XUvu+gguUugg+uvUX.",
+	"..XuvuuuUUUuuuvuX..",
+	"...XuWvuuuuuvWuX...",
+	"...XvuWXXXXXWuvX...",
+	"...XXvuXWWWXuvXX...",
+	"..XaAXvuuuuuvXAaX..",
+	".XabgaXXvvvXXagbaX.",
+	"XaaG+GAAXgXAAG+GaaX",
+]
+const FIGURES := [KNAVE, QUEEN, KING, FOOL, WITCH, GOBLIN]
+
+# The backs, pips, wild cards and enchantments stay on their original paths.
+# The two halves meet at the same center jewel after a 180 degree turn.
+const FACES := [
+	["111111", "000110", "000110", "000110", "000110", "110110", "110110", "011100"],
+	["011110", "110011", "110011", "110011", "110011", "101011", "011110", "000111"],
+	["110011", "110011", "110110", "111100", "111100", "110110", "110011", "110011"]
+]
+const BADGES := [
+	["00011", "01211", "12211", "11110", "10000"],
+	["10101", "01110", "11311", "01110", "10101"],
+	["00100", "10201", "12221", "01210", "00100"],
+	["00100", "01210", "12321", "01210", "00100"]
+]
+# Leaf, sun, maple, crystal. Dawn, horizon, night, dark rank, light
+# rank, three cloth colors, two hair colors and the eye of the jewel.
+const SEASON := [
+	[0xd7ffbe, 0x83dba8, 0x17312c, 0x113d26, 0x9ffac7, 0x164236, 0x34713c, 0x82b950, 0x982f30, 0xf08355, 0x50c583],
+	[0xfff2ba, 0xffc16b, 0x371a21, 0x713216, 0xffdb7c, 0x692c20, 0xbd5022, 0xf5a539, 0xc2541c, 0xffbc4a, 0xd97d13],
+	[0xffc7ad, 0xdb7957, 0x41172e, 0x6d1936, 0xffb398, 0x4c1633, 0xac2d4c, 0xf66355, 0x691a36, 0xd03551, 0xcf3045],
+	[0xe5f1ff, 0x91cffa, 0x192348, 0x1b3569, 0x9ce2ff, 0x202753, 0x315693, 0x79aff9, 0x6876a9, 0xfaf5ff, 0x5b9eff],
+]
+# At most 24 textures, one per rank, season and side.
+static var court_textures := {}
 
 
-static func _letters(im: Image, x: int, y: int, rows: Array, ink: Color) -> void:
-	for row in rows.size():
-		for col in rows[row].length():
-			if rows[row][col] == "1":
-				im.set_pixel(x + col, y + row, ink)
+static func _draw_rows(im: Image, rows: Array, x: int, y: int, inks: Dictionary) -> void:
+	for j in rows.size():
+		for i in rows[j].length():
+			var key: String = rows[j][i]
+			if inks.has(key):
+				im.set_pixel(x + i, y + j, inks[key])
 
 
-static func _index(rank: int, suit: int, neg: bool) -> Texture2D:
-	# Cache just 24 tiny transparent overlays rather than painting every
-	# pixel every frame when the player's entire deck is open.
-	var id := (rank - 11) + 3 * suit + (12 if neg else 0)
-	if indices.has(id):
-		return indices[id]
-	var im := Image.create(30, 42, false, Image.FORMAT_RGBA8)
-	var paper := Color("#1c1633") if neg else Color("#fff5dc")
-	var ink: Color = INKS[suit].lightened(0.70) if neg else INKS[suit]
-	var w := 13 if neg else 10
-	for y in 18:
-		for x in w:
-			var corner := mini(x + y, w-1-x + 17-y)
-			if corner < 2:
+static func _court_half(rank: int, suit: int, neg: bool, flip: bool) -> Image:
+	var other := flip != neg   # Shadows show the Fool, Witch or Goblin upright.
+	var p: Array[Color] = []
+	for n in SEASON[suit]:
+		p.append(Color.hex((n << 8) | 255))
+	var im := Image.create(30, 21, false, Image.FORMAT_RGBA8)
+	var shade := Color("#150f24")
+	var night: Color = Color("#1b1630") if neg else p[2]
+	var paper: Color = night if flip or neg else p[0]
+	var horizon: Color = paper.lerp(p[6], 0.39) if flip or neg else p[1]
+	var ink: Color = p[4] if flip or neg else p[3]
+	var outline := Color("#100d1d") if neg else Color("#38202e")
+	var trim := Color("#6a48a8") if neg else Color("#986125")
+	var gilt := Color("#b18de6") if neg else Color("#f1bb53")
+	var glint := Color("#f4d4ff") if neg else Color("#fff1aa")
+	for y in 21:
+		for x in 30:
+			var wall := mini(x, 29 - x)
+			if wall + y < 3:
 				continue
-			var rim := corner == 2 or x == 0 or x == w-1 or y == 0 or y == 17
-			im.set_pixel(x, y, ink if rim else paper)
-	_letters(im, w-8, 2, COURTS[rank-11], ink)
-	_letters(im, 3 if neg else 2, 11, SEASONS[suit], ink)
+			var col: Color = paper
+			if y >= 17 or (y >= 15 and x > 13) or (y >= 13 and x > 24):
+				col = horizon
+			elif (y >= 14 and x > 9) or (y == 16 and x < 8):
+				col = paper.lerp(horizon, 0.4)
+			if wall == 0 or y == 0 or wall + y == 3:
+				col = outline
+			elif wall == 1 or y == 1 or wall + y == 4:
+				col = gilt if wall + y < 8 or y == 1 and x in [7, 12, 17, 22] else trim
+			if wall + y == 4 and y > 0 and wall > 0:
+				col = glint
+			im.set_pixel(x, y, col)
+	var actors := {
+		"X": shade, "H": Color("#3d1c26"), "h": p[8], "i": p[9],
+		"G": Color("#875122"), "g": Color("#e2a238"), "+": Color("#fff1ab"),
+		"S": Color("#f9deca"), "s": Color("#e7967f"), "P": Color("#ed7079"),
+		"M": Color("#85273a"), "W": Color("#fff9eb"), "w": Color("#bdb4cc"), "E": Color.WHITE,
+		"A": p[5], "a": p[6], "b": p[7], "B": p[10],
+		"v": Color("#31502e"), "u": Color("#73a649"), "U": Color("#c2e471")
+	}
+	if not other:
+		var speck: Color = glint if neg else [Color("#e889b8"), Color("#e1ad2d"), Color("#cd5045"), Color("#fffdf7")][suit]
+		if not neg:
+			im.set_pixel(10, 4, speck)
+			im.set_pixel(11, 5, speck)
+		im.set_pixel(27, 7, speck)
+		im.set_pixel(26, 8, speck)
+		if not neg:
+			im.set_pixel(9, 14, speck)
+	else:
+		if not neg:
+			im.set_pixel(9, 15, p[7])
+		im.set_pixel(27, 5, p[7])
+		im.set_pixel(26, 6, p[6])
+	if rank == 13 and not other:
+		actors["w"] = Color("#afa1bc")
+	if rank == 11 and not other:
+		actors["h"] = Color("#834322")
+	if other and rank == 12:
+		actors["h"] = Color("#312044")
+		actors["i"] = Color("#584978")
 	if neg:
-		im.fill_rect(Rect2i(1,5,3,2), Color("#ffada7"))
-	var other := im.duplicate() as Image
-	other.flip_x()
-	other.flip_y()
-	im.blit_rect(other, Rect2i(30-w,24,w,18), Vector2i(30-w,24))
-	indices[id] = ImageTexture.create_from_image(im)
-	return indices[id]
+		for key in actors:
+			actors[key] = actors[key].lerp(Color("#1c113b"), 0.10)
+		actors["X"] = Color("#100c20")
+	var folk: Array = FIGURES[rank - 11 + (3 if other else 0)]
+	_draw_rows(im, folk, 9, 2, actors)
+	var icon: Color = p[6] if not flip and not neg else p[4].lerp(p[6], 0.42)
+	_draw_rows(im, FACES[rank - 11], 6 if neg else 3, 3, {"1": ink})
+	_draw_rows(im, BADGES[suit], 4 if neg else 3, 12, {"1": ink, "2": icon, "3": Color("#fffdf7")})
+	if neg:
+		im.fill_rect(Rect2i(3, 6, 2, 1), Color("#ffaba5"))
+	# The band continues onto the reverse figure.
+	for x in range(2, 28):
+		if x < 8:
+			im.set_pixel(x, 18, trim)
+			im.set_pixel(x, 19, gilt if x % 4 else glint)
+			im.set_pixel(x, 20, trim)
+		elif x < 12:
+			im.set_pixel(x, 19, trim)
+			im.set_pixel(x, 20, gilt)
+		else:
+			im.set_pixel(x, 20, trim if x < 21 else shade)
+	_draw_rows(im, ["..XX..", ".XggX.", "Xg++gX", "XgBbgX"], 12, 17, {"X": shade, "g": gilt, "+": glint, "B": p[5], "b": p[7]})
+	if flip:
+		im.flip_x()
+		im.flip_y()
+	return im
 
 
-static func corners(cv: CanvasItem, at: Vector2, c: Dictionary) -> void:
-	cv.draw_texture(_index(c.rank, c.suit, c.neg), at)
+static func _court_texture(rank: int, suit: int, neg: bool) -> Texture2D:
+	var id := (rank - 11) + 3 * suit + (12 if neg else 0)
+	if not court_textures.has(id):
+		var im := Image.create(30, 42, false, Image.FORMAT_RGBA8)
+		for bottom in [false, true]:
+			var half := _court_half(rank, suit, neg, bottom)
+			im.blit_rect(half, Rect2i(0, 0, 30, 21), Vector2i(0, 21 if bottom else 0))
+		court_textures[id] = ImageTexture.create_from_image(im)
+	return court_textures[id]
+
+
+static func draw_court(cv: CanvasItem, at: Vector2, c: Dictionary) -> void:
+	cv.draw_texture(_court_texture(c.rank, c.suit, c.neg), at)

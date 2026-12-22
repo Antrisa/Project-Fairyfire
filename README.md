@@ -3,6 +3,16 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
+## Mobile test v17
+
+Jacks, Queens and Kings now show their rank within the portrait. A Shadow turns the
+Fool, Witch or Goblin upright. Look for the violet edge and the minus sign. Flip
+changes which end faces up without changing the card’s rank or season.
+
+The WIN counter now adds up the entire deal after a split. Four hands that each
+win 6 gold show +24. A lost hand subtracts its cost and a push adds zero.
+Gold payouts and Patron bonuses are unchanged.
+
 ## Mobile test v16
 
 Tap **Switch** to preview the trade, then confirm or tap it again to cast.
@@ -107,7 +117,7 @@ While a pack is open, tap one of your seated patrons or a spell in the sidebar. 
 
 ## Android builds
 
-The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 16 and version name 0.15.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
+The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 17 and version name 0.16.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
 
 The **Android** preset is for sideloaded debug tests. Its package is `com.zauberfest.glimmerjack.debug`. A Play install has a separate save from the older Mobile Test v7 app. Leave that app installed to keep an old run.
 
