@@ -3,6 +3,17 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
+## Card readability on PC and Steam Deck
+
+Hover over **Switch** or focus it with a gamepad to preview the trade before casting.
+The highlighted cards show which ones will trade places. A question mark keeps hidden
+values secret. Jacks, Queens and Kings have larger ranks at both corners.
+
+The square Charm slots wrap to a second row. Use the arrow to page through a full bar.
+Bowerbird adds one regular slot. The Fetch’s shadow copies have violet edges and use
+no slots. A plus sign marks an empty slot. While you have The Fetch, each Charm costs
+two gold to use.
+
 ## Experimental PC build v14
 
 The Moonlit Market protects the next minimum bet, including a borrowed Piper and Shadow tolls.

@@ -128,6 +128,24 @@ func _run() -> void:
 	host.set_process(false)
 	_deal()
 	_type_check()
+	_pair()
+	game.spells = ["swap"]
+	game.charges = {"swap": 1}
+	var expected := Game.CardReadout.projected(game, game.theirs[0], false)
+	await _click("cast/swap")
+	_check(str(game._my_total()) == expected and game.charges.swap == 0, "Switch click matches forecast")
+	game.patrons = ["bowerbird","fetch"]
+	game.held = [{"id":"crystal","dark":false},{"id":"banish","dark":false}]
+	for j in 8: game.held.append({"id":"ember", "dark":true})
+	_check(Game.CharmBar.sockets(game) == 11, "Ten Charms plus a free regular slot")
+	var before: int = game.gold
+	await _click("charm_page")
+	_check(game.charm_bar.page == 1 and game.gold == before, "Show more Charms")
+	await _click("held/9")
+	_check(game.armed == 9, "Last shadow copy is selectable")
+	await _click("hand/1")
+	_check(game.mine[1].get("ember",0) == 3 and game.gold == before-2 and game.held.size()==9, "Use one selected shadow")
+	_deal()
 	await _click("bet/0")
 	_check(game.phase == "deal" and game.stake == game._bets()[0], "Click selects low bet")
 	_pair()

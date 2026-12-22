@@ -223,7 +223,7 @@ func _allowed(id: String, enabled: bool) -> bool:
 		"pickdark": return enabled and _matches(id, ["seat/", "cast/", "skip"])
 		"pick", "pickspell", "swap": return enabled and _matches(id, ["pick/", "seal/", "swap/", "skip", "seal_card"])
 		"pack", "reward", "sweep":
-			if not _matches(id, ["pack/", "offer/", "sweep/", "pack_reveal", "skip", "sell", "market_page", "market_cancel", "seat/", "cast/", "held/", "deckview", "route/"]):
+			if not _matches(id, ["pack/", "offer/", "sweep/", "pack_reveal", "skip", "sell", "market_page", "market_cancel", "seat/", "cast/", "held/", "charm_page", "deckview", "route/"]):
 				return false
 	# Unaffordable items still have descriptions. Activation rechecks enabled.
 	return enabled or _matches(id, ["shoe_tip", "chips_tip", "route/", "power/", "pack/", "offer/", "buy/"])

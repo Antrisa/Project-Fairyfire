@@ -139,7 +139,7 @@ func _destination(g, o: String) -> Rect2:
 	if o.begins_with("spell/") and g._spells_used() < g.max_spells:
 		return Rect2(g.side_at.position + Vector2(6, 68), Vector2(g.side_at.size.x - 12, g.held_y - g.side_at.position.y - 68))
 	if o.begins_with("charm/") and g._held_used() < g._charm_slots():
-		return Rect2(g.side_at.position.x + 6, g.held_y, g.side_at.size.x - 12, 44)
+		return g.charm_area.grow(2)
 	return Rect2()
 
 
@@ -651,7 +651,7 @@ func _next_panel(g, next: Array) -> void:
 	var p: Rect2 = g.side_at
 	# The trash target stays beside the panel, even with four touch rows.
 	var bottom := p.end.y - 7
-	var y := maxf(g.held_y + 44, bottom - 62)
+	var y := maxf(g.charm_area.end.y + 3, bottom - 62)
 	var r := Rect2(p.position.x + 6, y, p.size.x - 41, bottom - y)
 	if r.size.y < 27:
 		return
