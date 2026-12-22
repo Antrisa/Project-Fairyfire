@@ -234,6 +234,7 @@ func _default(g) -> String:
 	match screen:
 		"menu/": preferred = ["continue", "new"]
 		"menu/confirm": preferred = ["no"]
+		"menu/lesson": preferred = ["lesson_next"]
 		"menu/pause": preferred = ["resume"]
 		"menu/manage", "menu/controls": preferred = ["back"]
 		"menu/settings": preferred = ["fullscreen", "windowed"]
@@ -319,6 +320,9 @@ func pointer() -> Vector2:
 func _button(h, button: int) -> void:
 	var g = h.game
 	if button == JOY_BUTTON_START:
+		if h.menu != null and h.menu.top() == "lesson":
+			h.menu.open("pause")
+			return
 		if h.menu != null and h.menu.top() != "":
 			h.menu.close()
 		elif g.phase == "title" and not _menu(h):
@@ -515,7 +519,7 @@ func guide(h, at: Vector2, labels: Array) -> void:
 
 
 func header(h) -> void:
-	var labels := [["B", "Back"]]
+	var labels := [["B", "Skip" if screen == "menu/lesson" else "Back"]]
 	if not _read_only.has(focus) and not focus.begins_with("look/"):
 		labels.push_front(["A", "Next" if screen in ["result", "dying", "story"] else "Select"])
 	# During the chase keep the confirmation and back prompts left of the horn.

@@ -126,9 +126,9 @@ const PATRONS := {
 	"clurichaun": ["Clurichaun", "Wins pay x2. Each copy adds 1 to the multiplier. Ties are losses.", 6, true],
 	"wyrm": ["Wyrm", "Patrons in the market cost 2 less. Patrons sell for nothing, save the Leprechaun.", 5, true],
 }
-# The dealers. id: [name, their trick]. Sorrel deals the first round and has none; the rest come in a random order.
+# The dealers. id: [name, their trick]. Sorrel shows her second card on the opening deal; the rest come in a random order.
 const DEALERS := {
-	"sorrel": ["Sorrel", ""],
+	"sorrel": ["Sorrel", "Open Hand. On her first deal, Sorrel shows both cards when your turn begins."],
 	"thorn_queen": ["The Thorn Queen", "Each face card she draws raises the bet by the low bet."],
 	"winter_king": ["The Winter King", "Three actions a game: wagers, hits, spells, doubles."],
 	"glamourer": ["The Glamourer", "She deals two face-up cards and uses whichever suits her."],
@@ -838,6 +838,10 @@ var title_skip := false         # clicked before the title landed: show it now
 # unchanged over the cabinet while the title is up. The drawn title below is only the fallback if it's missing.
 const Waymarks = preload("res://scripts/waymarks.gd")
 var waymarks := Waymarks.new()
+var first_hand := preload("res://scripts/first_hand.gd").new()
+var first_badge := Rect2()
+var purse_label := Rect2()
+var open_hand := false
 var preview_boot := false
 var opening: Node = null
 var opening_seen := false        # (then the table theme, not the title's build again, on the deck screen and dealer 1)
@@ -912,6 +916,7 @@ func _init(h) -> void:
 				if rescued:
 					message = "Your saved hand has 1 gold for Low."
 				_teach_pursuit()
+				first_hand.arrive(self)
 		elif saved.get("market_tricks") is Array:
 			market_tricks = saved["market_tricks"].duplicate()
 		else:
@@ -1181,7 +1186,7 @@ func _unlock_hand(how: String, natural: bool, bust: bool, paid: int) -> void:
 
 # The banner for a card just opened, at the top of the table.
 func _draw_unlocks(felt: Rect2) -> void:
-	if unlock_queue.is_empty() or record_all or not dice_wait.is_empty():
+	if first_hand.active() or unlock_queue.is_empty() or record_all or not dice_wait.is_empty():
 		return
 	var e: Array = unlock_queue[0]
 	if float(e[1]) < 0.0:
@@ -1626,7 +1631,8 @@ func _begin_round() -> void:
 	if rent_note != "":
 		message = rent_note
 		rent_note = ""
-	_talk("sit")
+	if not first_hand.arrive(self):
+		_talk("sit")
 
 
 func _name() -> String:
@@ -1807,6 +1813,7 @@ var over_why := ""              # how the run ended, when it wasn't simply runni
 
 
 func _to_bet() -> void:
+	open_hand = false
 	spun = ""  # Habetrot can only hold a spell for the deal on which she took it.
 	pursuit_unit = 0
 	mine.clear()
@@ -2199,7 +2206,7 @@ func _face_down(i: int) -> bool:
 	if i == 1:
 		if _shadow():
 			return true                  # the Shadow Queen's hidden card stays dark
-		return not (has("firefly") or glimpsed)
+		return not (has("firefly") or glimpsed or open_hand)
 	return i == 0 and has("wisp")
 
 
@@ -2251,11 +2258,13 @@ func _run(action: String) -> void:
 				_naturals(note)
 		"reveal":
 			hidden = false
-			flip_at = clock
+			if not open_hand:
+				flip_at = clock
 			if theirs.size() > 1:
 				_thorn(theirs[1])
 				_house_card(theirs[1])
-			host.sfx("gt_flip", 1.0, -2.0)
+			if not open_hand:
+				host.sfx("gt_flip", 1.0, -2.0)
 			queue.append([TURN_OVER, "callout"])
 		"callout":
 			_call_theirs()                   # her total, called out as the card turns face up
@@ -2485,6 +2494,14 @@ func _naturals(note: String) -> void:
 			message = ""
 	if note != "":
 		message = note if phase == "turn" else message + "  " + note
+	# Never expose a card before the insurance decision, alter the shoe,
+	# or settle early. Reveal effects still resolve on the dealer's turn.
+	if phase == "turn" and dealer == "sorrel" and game_no == 1 and round_no == 1 and not house_broken and theirs.size() == 2 and not _face_down(0) and not _shades_dark():
+		if _face_down(1):
+			flip_at = clock
+			host.sfx("gt_flip", 1.0, -2.0)
+		open_hand = true
+	first_hand.dealt(self)
 
 
 # Sorrel teaches the table on your first run (Zachary, 10 Dec: "the first run the dealer explains some of the rules
@@ -2533,7 +2550,7 @@ func _teach_pursuit() -> bool:
 
 # Lessons that wait for a quiet moment at the table (checked every frame).
 func _tutor() -> void:
-	if dealer != "sorrel" or said_t > 4.5 or not dice_wait.is_empty():
+	if first_hand.active() or dealer != "sorrel" or said_t > 4.5 or not dice_wait.is_empty():
 		return
 	if phase == "turn":                  # (the first turn's lesson may cut in on her welcome once it's been read a while)
 		if not _teach("hit") and game_no >= 2 and not spells.is_empty():
@@ -2546,6 +2563,8 @@ func _tutor() -> void:
 
 # The dealer says one of their lines for this moment (a bubble by their head, for a few seconds).
 func _talk(what: String) -> void:
+	if preview_boot and what == "sit":
+		return
 	if what == "sit" and (_teach_pursuit() or _teach("sit")):
 		return
 	if what == "out" and _teach("out"):
@@ -3590,6 +3609,7 @@ func _deck_go() -> void:
 	deck_id = deck_sel
 	oath = mini(oath_sel, _oath_open(deck_id))
 	host.best["cards_oath_sel"] = oath
+	first_hand.request(self)
 	_stat_add("runs")
 	host.best["cards_deck"] = deck_id
 	_fresh_run()                         # (Sorrel sits down and says hello)
@@ -7220,7 +7240,7 @@ func _draw_fx() -> void:
 	var cv: CanvasItem = host.canvas
 	if flash > 0.0:
 		cv.draw_rect(felt_at, Color(flash_col, minf(0.3, flash)))
-	if said_t > 0.0 and dice_wait.is_empty() and not switch_pick and not waymarks.inspecting(self,host.pointer()) and phase in ["bet", "deal", "insure", "turn", "dealer", "result", "dying"]:
+	if not first_hand.active() and said_t > 0.0 and dice_wait.is_empty() and not switch_pick and not waymarks.inspecting(self,host.pointer()) and phase in ["bet", "deal", "insure", "turn", "dealer", "result", "dying"]:
 		# the dealer's words: a bubble to the right of their head, its tail pointing back at them
 		var bw := minf(150.0, host.width(said, "label") + 14.0)
 		var bh: float = 12.0 * host.lines(bw - 12.0, said, "label") + 8.0
@@ -7366,7 +7386,9 @@ func update(delta: float) -> void:
 			af_kind = ""
 			_continue_result()
 		return
-	_tally_tick(delta)
+	# A natural is already settled. Let the player see the payout after the lesson.
+	if not first_hand.active():
+		_tally_tick(delta)
 	_tutor()
 	if phase == "pack" and not pack_burst and clock - pack_at >= PACK_BURST:
 		pack_burst = true
@@ -7969,7 +7991,8 @@ func draw(area: Rect2) -> void:
 				who = "TABLE %d OF %d   GAME %d   %s" % [round_no, HUNT_LEN, game_no, _name().to_upper()]
 			host.txt(Vector2(felt.position.x + 8, felt.position.y + 1), who, "micro", host.GOLD if trick != "" else host.SCREEN_TEXT)
 			var stack := "HER GOLD %d" % roundi(stack_shown)
-			host.txt(Vector2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1), stack, "micro", host.GOLD)
+			purse_label = Rect2(felt.end.x - 8 - host.width(stack, "micro"), felt.position.y + 1, host.width(stack, "micro"), 11)
+			host.txt(purse_label.position, stack, "micro", host.GOLD)
 		# her powers as tiles along the top (Zachary, 11 Dec: "patron squares ... without a bunch of text always on
 		# screen"): her own trick first, then the borrowed ones; hover one to read it
 		var powers: Array = []
@@ -7981,7 +8004,12 @@ func draw(area: Rect2) -> void:
 			var id := str(powers[i])
 			var lent: bool = i > 0 or trick == ""
 			var short := str(TRICK_SHORT.get(id, DEALERS[id][0])).split(" (")[0]
-			_trick_tile(Rect2(felt.position + Vector2(6, tiles_y) + _tile_step(i), Vector2(25, 25)), id,
+			if id == "sorrel":
+				short = "Sorrel"
+			var badge := Rect2(felt.position + Vector2(6, tiles_y) + _tile_step(i), Vector2(25, 25))
+			if i == 0:
+				first_badge = badge
+			_trick_tile(badge, id,
 				short + ("  (borrowed from %s)" % DEALERS[id][0] if lent else ""), _dealer_rule(id, house_broken), Color("#e889b8") if lent else host.GOLD)
 	if phase in ["bet", "deal", "insure", "turn", "dealer", "result", "farewell"]:
 		_draw_mountain()  # Bet labels and cards stay in front of the stacks.
@@ -8033,7 +8061,7 @@ func draw(area: Rect2) -> void:
 		if house_bust_at > 0.0 and phase == "result":
 			cv.draw_colored_polygon(host.cut_rect(Rect2(their_at, Vector2(30, 42)), 3), Color(0.88, 0.2, 0.3, 0.28))
 	if not theirs.is_empty():
-		var shown := "?" if hidden or _shades_dark() else str(total(theirs, _dealer_limit()))
+		var shown := "?" if (hidden and not open_hand) or _shades_dark() else str(total(theirs, _dealer_limit()))
 		if _free_pressure() and shown != "?":
 			shown += "/" + str(_dealer_limit())
 		var total_x := dx + (shown_cards - 1) * dstep + 34
@@ -8092,7 +8120,7 @@ func draw(area: Rect2) -> void:
 		var before := "YOUR TOTAL %d" % _my_total()
 		var after := CardReadout.projected(self, theirs[0], _face_down(0))
 		CardReadout.result(self, Vector2(felt.get_center().x, felt.position.y + 194), before, after, "BUST")
-	elif say != "" and hint_alpha > 0.0:
+	elif not first_hand.active() and say != "" and hint_alpha > 0.0:
 		var say_face := "label" if host.width(say, "label") <= felt.size.x - 24 else "micro"
 		var mw: float = host.width(say, say_face) + 16
 		cv.draw_rect(Rect2(mid - mw / 2.0, felt.position.y + 187, mw, 17), Color(0.04, 0.03, 0.09, 0.8 * hint_alpha))
@@ -8147,7 +8175,7 @@ func draw(area: Rect2) -> void:
 			var br := Rect2(felt.position.x + 4, py + (42 - nlines * 12) / 2, space + 8, nlines * 12 + 2)
 			cv.draw_rect(br, Color(0.04, 0.03, 0.09, 0.82))
 			host.wrap(br.position + Vector2(4, 0), space, bet, "micro", host.SCREEN_TEXT, 12)
-		else:
+		elif not first_hand.active():
 			_tag(Vector2(px - 12 - host.width(bet, "micro"), py + 14), bet, host.SCREEN_TEXT)
 	# the other hands of a split, off to the right: those already played, then those waiting their turn
 	var others: Array = []

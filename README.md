@@ -3,6 +3,18 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
+## PC and Steam Deck v18
+
+On your first Classic run, Sorrel walks you through a real deal. She highlights
+the bets, totals, actions, spells and Patron seats. The tips follow your cards,
+including pairs and an opening 21. You can skip the lesson at any point.
+
+Sorrel’s **Open Hand** reveals both of her cards on the first deal of her
+table in Classic and the Hunt. If insurance is offered, she waits until you
+decide. Her next deal has a hidden card as usual.
+
+Hover over a dealer badge or focus it with the D-pad to read its power. During the lesson use Enter, Space or Right to advance. Left goes back. Esc or B skips the lesson.
+
 ## PC and Steam Deck v17
 
 Jacks, Queens and Kings now show their rank within the portrait. A Shadow turns the

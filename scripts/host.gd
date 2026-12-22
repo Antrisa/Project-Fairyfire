@@ -253,7 +253,7 @@ func _draw_menus() -> void:
 	var table_hits := hits
 	canvas = top
 	hits = []
-	menu.draw(top.get_viewport_rect())
+	menu.draw(top.get_viewport_rect(), table_hits)
 	menu_hits = hits
 	pad.after_draw(self, menu_hits if menu.active() else table_hits)
 	canvas = table_canvas
@@ -444,6 +444,8 @@ func _park() -> void:
 # Where the pointer is, in the table's units: the mouse, or the finger (PARK when no finger is down). The game asks
 # this, not the viewport, because a lifted finger leaves the mouse where it was.
 func pointer() -> Vector2:
+	if menu != null and menu.top() == "lesson":
+		return PARK
 	if pad.active:
 		return pad.pointer()
 	if touch:

@@ -30,7 +30,13 @@ func _init(h, m) -> void:
 	main = m
 
 
+func _guiding() -> bool:
+	return stack.is_empty() and host.game != null and host.game.first_hand.active()
+
+
 func top() -> String:
+	if _guiding():
+		return "lesson"
 	return "" if stack.is_empty() else str(stack[-1])
 
 
@@ -47,7 +53,7 @@ func title_menu() -> bool:
 
 # True while a screen of ours is up: the table underneath doesn't take clicks or keys.
 func active() -> bool:
-	return not stack.is_empty() or title_menu()
+	return not stack.is_empty() or title_menu() or _guiding()
 
 
 # The game stands still under these (not under the main menu: the title keeps playing).
@@ -95,6 +101,9 @@ func confirm(question: String, yes: Callable) -> void:
 # ---------------------------------------------------------------- input
 # Esc: closes the screen on top; in a run it opens the pause menu; on the title it asks to quit.
 func cancel() -> bool:
+	if _guiding():
+		press("lesson_skip")
+		return true
 	if not stack.is_empty():
 		host.sfx("gt_flip", 1.0, -8.0)
 		close()
@@ -120,6 +129,12 @@ func cancel() -> bool:
 
 
 func key(code: int) -> bool:
+	if _guiding():
+		if code in [KEY_ENTER, KEY_SPACE, KEY_KP_ENTER, KEY_RIGHT]:
+			press("lesson_next")
+		elif code == KEY_LEFT:
+			press("lesson_back")
+		return true
 	if top() == "" and not title_menu():
 		return false
 	if code == KEY_ENTER or code == KEY_SPACE or code == KEY_KP_ENTER:
@@ -131,6 +146,9 @@ func key(code: int) -> bool:
 
 
 func press(id: String) -> void:
+	if _guiding():
+		host.game.first_hand.press(host.game, id)
+		return
 	var g = host.game
 	match id:
 		"continue":
@@ -189,7 +207,10 @@ func press_sound(id: String) -> String:
 
 
 # ---------------------------------------------------------------- drawing
-func draw(view: Rect2) -> void:
+func draw(view: Rect2, table: Array = []) -> void:
+	if _guiding():
+		host.game.first_hand.draw(self, view, table)
+		return
 	if title_menu() and stack.is_empty():
 		_draw_title_menu(view)
 	for screen in stack:
