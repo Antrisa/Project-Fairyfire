@@ -3,6 +3,16 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
+## PC and Steam Deck v17
+
+Jacks, Queens and Kings now show their rank within the portrait. A Shadow turns the
+Fool, Witch or Goblin upright. Look for the violet edge and the minus sign. Flip
+changes which end faces up without changing the card’s rank or season.
+
+The WIN counter now adds up the entire deal after a split. Four hands that each
+win 6 gold show +24. A lost hand subtracts its cost and a push adds zero.
+Gold payouts and Patron bonuses are unchanged.
+
 ## Card readability on PC and Steam Deck
 
 Hover over **Switch** or focus it with a gamepad to preview the trade before casting.

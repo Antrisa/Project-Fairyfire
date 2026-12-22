@@ -811,6 +811,7 @@ var tick_last := START_GOLD
 var tally: Array = []           # steps still to come: {wait, do, ...}
 var tally_t := 0.0              # time to the next step
 var tally_n := 0                # steps sounded so far (each a note higher)
+var tally_net := 0              # settled split hands when building the payout queue
 var tally_sum := 0              # the running figure in the box by the stamp
 # The payout badge counts up to tally_sum (Z, 12 Dec: "should go up, not just show all gold at once", so the fire
 # lights and changes colour as it climbs)
@@ -3392,11 +3393,7 @@ func _settle_end() -> void:
 		message += "  " + end_note
 	# (Z, 12 Dec: the win badge and its fire should count everything the hand won) the wager's winnings join the count
 	if won_last and wager_won_hand > 0:
-		var total := tally_sum
-		for st in tally:
-			if str(st["do"]) == "pay":
-				total = int(st["amount"])
-		_tally_add({"wait": 0.4, "do": "add", "at": _hand_at() + Vector2(-70, -30), "text": "WAGER +%d" % wager_won_hand, "sum": total + wager_won_hand})
+		_tally_add({"wait": 0.4, "do": "add", "at": _hand_at() + Vector2(-70, -30), "text": "WAGER +%d" % wager_won_hand, "sum": wager_won_hand})
 		wager_won_hand = 0
 	if dealer_stack <= 0:
 		_talk("out")
@@ -4427,6 +4424,7 @@ func _tally_begin() -> void:
 	holding = true
 	gold_hold = gold
 	tally_prev_sum = -1
+	tally_net = 0
 	tally_n = 0
 	tally_sum = 0
 	pay_from = 0.0
@@ -4439,6 +4437,13 @@ func _tally_add(st: Dictionary) -> void:
 		if who != "" and tally_prev_sum >= 0 and int(st["sum"]) > tally_prev_sum:
 			mvp_gold[who] = int(mvp_gold.get(who, 0)) + int(st["sum"]) - tally_prev_sum
 		tally_prev_sum = int(st["sum"])
+		# Patron credit and multipliers belong to this hand only. The badge
+		# also includes the net from earlier hands in the same deal.
+		st["sum"] = tally_net + tally_prev_sum
+	elif st["do"] == "pay" or st["do"] == "drain":
+		# Keep the original amount for chips and wallet effects.
+		tally_net += int(st["amount"]) if st["do"] == "pay" else -int(st["amount"])
+		st["sum"] = tally_net
 	if tally.is_empty():
 		tally_t = float(st["wait"])
 	tally.append(st)
@@ -4528,6 +4533,9 @@ func _tally_step(st: Dictionary) -> void:
 		card_pop[int(st["card"])] = clock
 	if str(st.get("fx", "")) != "":
 		_card_fx(str(st["fx"]), at)
+	if st.has("sum"):
+		tally_sum = int(st["sum"])
+		tally_bump = clock
 	match str(st["do"]):
 		"chime":
 			pass
@@ -4538,15 +4546,11 @@ func _tally_step(st: Dictionary) -> void:
 			host.sfx("gt_score", note * 0.84, -6.0)
 		"add":
 			tally_n += 1
-			tally_sum = int(st["sum"])
-			tally_bump = clock
 			_word(at + Vector2(0, -6), str(st["text"]), gold_col)
 			_sparks(at + Vector2(0, 4), 8, gold_col, 60.0)
 			host.sfx("gt_score", note, -3.0)
 		"mult":
 			tally_n += 2
-			tally_sum = int(st["sum"])
-			tally_bump = clock
 			var red := Color("#ff6f8f")
 			_word(_hand_at() + Vector2(0, -44), str(st["text"]), red)
 			_sparks(_hand_at() + Vector2(0, -20), 18, red, 110.0)
@@ -4556,8 +4560,6 @@ func _tally_step(st: Dictionary) -> void:
 		"pay":
 			var amt: int = int(st["amount"])
 			var tier: int = int(st["tier"])
-			tally_sum = amt
-			tally_bump = clock
 			gold_hold += amt
 			_climb(amt, [0.5, 0.75, 1.05, 1.4][tier - 1])
 			_word(_hand_at() + Vector2(0, -34), "+%d" % amt, gold_col)
@@ -4593,16 +4595,19 @@ func _climb(amt: int, span: float) -> void:
 func _tally_skip() -> void:
 	var paid := false
 	for st in tally:
+		# The final step may be a wager even if every payout already played.
+		if st.has("sum"):
+			tally_sum = int(st["sum"])
 		match str(st["do"]):
 			"pay":
 				gold_hold += int(st["amount"])
-				tally_sum = int(st["amount"])
 				paid = true
-			"add":
-				if paid:
-					tally_sum = int(st["sum"])   # (a wager's winnings, counted after the pay)
 			"drain":
 				gold_hold -= int(st["amount"])
+	if holding and hand_fx == "win" and tally_sum > 0:
+		pay_from = float(tally_sum)
+		pay_to = tally_sum
+		pay_at = clock - _pay_dur()
 	tally.clear()
 	holding = false
 	climb_rate = 0.0
@@ -8531,13 +8536,14 @@ func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: 
 		return
 	var neg: bool = bool(c["neg"])
 	var star: bool = bool(c["star"])
-	# an ordinary card comes whole from the sheet (rows: the four courts, then the four again as shadow cards);
+	# Courts have their own reversible portraits. Number cards use the original sprite sheet.
 	# a die card, an Even Steven and an Odd Todd get the sheet's blank card and their words drawn on it
 	var special: bool = star or bool(c.get("die", false)) or c.has("opts")
 	if sheet != null and not special:
-		cv.draw_texture_rect_region(sheet, r, Rect2((int(c["rank"]) - 1) * 30, (int(c["suit"]) + (4 if neg else 0)) * 42, 30, 42))
 		if int(c.rank) >= 11:
-			CardReadout.corners(cv, at, c)
+			CardReadout.draw_court(cv, at, c)
+		else:
+			cv.draw_texture_rect_region(sheet, r, Rect2((int(c["rank"]) - 1) * 30, (int(c["suit"]) + (4 if neg else 0)) * 42, 30, 42))
 		if bool(c["gilt"]):
 			cv.draw_texture_rect_region(sheet, r, Rect2(3 * 30, 8 * 42, 30, 42))
 		if int(c.rank) < 11:
