@@ -500,6 +500,9 @@ func _finger_hit(p: Vector2) -> String:
 	var id := _hit_at(p)
 	if id != "":
 		return id
+	# A gap or an empty socket must never use a neighbouring Charm.
+	if game != null and game.charm_area.has_point(p):
+		return ""
 	var best_d := FINGER_SLOP
 	for h in hits:
 		if h[0] in ["touch_pause", "trash_help"]:

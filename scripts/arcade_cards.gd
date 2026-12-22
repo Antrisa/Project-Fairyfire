@@ -38,6 +38,8 @@ const TableButtons := preload("res://art/arcade/controls/table_buttons.gd")
 const FeltFX := preload("res://art/arcade/felt_fx/felt.gd")
 const HandPayout := preload("res://art/arcade/felt_fx/payout.gd")
 const UiFrames := preload("res://scripts/ui_frames.gd")
+const CardReadout := preload("res://scripts/card_readout.gd")
+const CharmBar := preload("res://scripts/charm_bar.gd")
 const DealRoute := preload("res://art/arcade/felt_fx/deal_route.gd")
 const SHOE_LEVELS := preload("res://art/arcade/felt_fx/shoe_levels.png")
 const START_GOLD := 12
@@ -669,6 +671,7 @@ var moon_run := 0               # the Moon Hare: wins in a row
 var cu_ready := false           # the Cu Sith: the last game was lost, so the next win pays double
 var pool_at := -1               # the Reflecting Pool: the dealers beaten when it came to you
 var held: Array = []
+var charm_bar := CharmBar.new()
 # The shoe (Zachary, 10 Dec: "in black jack they kinda make a big thing about stopping, doing a reshuffle and a cut";
 # "I don't want card counting to be too OP ... if you are really smart you could actually count the cards"). Your deck
 # is shuffled and cut when a dealer sits down, and what you play stays out until the next one (or until the cut card
@@ -1004,6 +1007,7 @@ func _fresh_run() -> void:
 	house_broken = false
 	games_won = 0
 	held.clear()
+	charm_bar.page = 0
 	armed = -1
 	fp_depth = 0
 	fp_unit = 0
@@ -5142,7 +5146,6 @@ func _cast(id: String) -> void:
 			if not glam_extra.is_empty() and switch_take < 0:
 				# (Zachary, 11 Dec: at the Glamourer's table you choose which of her two face-up cards to take)
 				switch_pick = true
-				message = Words.t("Switch: %s which of her two cards to take.") % host.click_word().to_lower()
 				host.sfx("gt_flip", 1.2, -6.0)
 				return
 			var mine_last: Dictionary = mine[mine.size() - 1]
@@ -5486,20 +5489,9 @@ func _draw_held(r: Rect2) -> void:
 	var face := "body" if large else "micro"
 	var span: float = minf(r.size.x, host.width(caption, face))
 	TableHud.center(host, Rect2(r.position + Vector2(0, -2), Vector2(span, 15)), caption, face, host.TEAL)
-	var n := maxi(held.size(), _charm_slots())
-	var size := TableHud.charm_size(self, n, r.size.x)
-	var step := minf(size.x + 4.0, (r.size.x - size.x) / maxf(1, n - 1))
-	charm_area = Rect2(r.position + Vector2(0, 14), Vector2(r.size.x, size.y))
-	var h0: int = host.hits.size()
-	var top := -1
-	for i in n:
-		if i < held.size() and host.hover == "held/%d" % i:
-			top = i
-			continue
-		_held_box(i, Rect2(charm_area.position + Vector2(roundf(i * step), 0), size))
-	if top >= 0:
-		_held_box(top, Rect2(charm_area.position + Vector2(roundf(top * step), -2 if step < size.x else 0), size))
-	_hits_on_top(h0)
+	var origin := r.position + Vector2(0, 14)
+	var max_side := mini(42, floori(side_at.end.y - 47 - origin.y))
+	charm_area = charm_bar.draw(self, origin, r.size.x, max_side)
 
 
 func _held_box(i: int, t: Rect2) -> void:
@@ -5507,9 +5499,7 @@ func _held_box(i: int, t: Rect2) -> void:
 	var edge := Color("#81b4ad") if i < held.size() else Color("#604e80")
 	TableHud.plate(host, t, edge, Color("#171127"), 3)
 	if i >= held.size():
-		var c := t.get_center().floor()
-		cv.draw_rect(Rect2(c - Vector2(3, 0), Vector2(7, 1)), host.EDGE)
-		cv.draw_rect(Rect2(c - Vector2(0, 3), Vector2(1, 7)), host.EDGE)
+		CharmBar.empty(host, t)
 		return
 	var h: Dictionary = held[i]
 	var id := str(h["id"])
@@ -5526,12 +5516,7 @@ func _held_box(i: int, t: Rect2) -> void:
 		cv.draw_rect(t.grow(1), Color("#7fd6b4"), false, 1.0)
 	elif host.hover == bid:
 		cv.draw_rect(t.grow(-1), host.PANEL_HOVER)
-	TableHud.charm(self, t, id)
-	if bool(h["dark"]):
-		cv.draw_rect(t.grow(-1), Color("#8f6fd0"), false, 1.0)
-		cv.draw_rect(t.grow(-1), Color(0.2, 0.05, 0.3, 0.25))
-	if not usable:
-		cv.draw_rect(t.grow(-1), Color(0.04, 0.03, 0.09, 0.45))
+	CharmBar.paint(self, t, i, 2, usable)
 	if host.hover == bid:
 		cv.draw_rect(t, Color("#7fd6b4", 0.8), false, 1.0)
 		if _charm_hits_reserve() and (id != "false_trail" or _can_throw_trail()):
@@ -7628,6 +7613,12 @@ func press(id: String) -> void:
 		deck_view = true
 		host.sfx("gt_shuffle", 1.2, -8.0)
 		return
+	if id == "charm_page" and dice_wait.is_empty():
+		if armed >= 0:
+			armed = -1
+			message = ""
+		charm_bar.advance()
+		return
 	if id.begins_with("held/") and dice_wait.is_empty():
 		_held_press(id.substr(5).to_int())
 		return
@@ -7831,9 +7822,9 @@ func _draw_carried() -> void:
 	if host.drag_id.begins_with("held/"):
 		var idx := str(host.drag_id).substr(5).to_int()
 		if idx < held.size():
-			var tile := Rect2(m.round() - Vector2(21, 16), Vector2(42, 32))
+			var tile := Rect2(m.round() - Vector2(18, 18), Vector2(36, 36))
 			TableHud.plate(host, tile, host.GOLD, host.PANEL)
-			TableHud.charm(self, tile, str(held[idx].id))
+			CharmBar.paint(self, tile, idx, 2)
 		return
 	if host.drag_id.begins_with("seat/"):
 		var k := str(host.drag_id).substr(5).to_int()
@@ -8167,6 +8158,7 @@ func draw(area: Rect2) -> void:
 	var shown_cards: int = theirs.size()
 	var dx := _hand_x0(shown_cards, true)
 	var dstep := _card_step(shown_cards, true)
+	var preview_swap := CardReadout.showing_switch(self)
 	var h_cards: int = host.hits.size()
 	for i in theirs.size():
 		if i == 0 and hidden and not glam_extra.is_empty():
@@ -8175,17 +8167,21 @@ func draw(area: Rect2) -> void:
 			if int(pair[0]["id"]) > int(pair[1]["id"]):
 				pair.reverse()
 			var reveal := 26 if host.touch else 22
-			_draw_play_card(pair[0], _slide(pair[0], Vector2(dx, dy - reveal)), true)
-			_draw_play_card(pair[1], _slide(pair[1], Vector2(dx, dy)), true)
-			if switch_pick:
-				# Switch: either card can be clicked (the top one only where it shows above the other)
-				var glow := Color("#5ad0d0", 0.6 + 0.4 * sin(clock * 6.0))
-				for q in 2:
-					var cr := Rect2(Vector2(dx, dy - reveal + reveal * q), ds)
-					cv.draw_rect(cr.grow(1), glow, false, 1.0)
-					if q == 0:
-						cr.size.y = reveal
-					host.hits.append(["glam/%d" % (0 if pair[q] == theirs[0] else 1), cr, true])
+			for q in 2:
+				var anchor := Vector2(dx, dy - reveal + reveal * q)
+				var at := _slide(pair[q], anchor)
+				_draw_play_card(pair[q], at, true)
+				var pick := "glam/%d" % (0 if pair[q] == theirs[0] else 1)
+				var cr := Rect2(anchor, ds)
+				if q == 0:
+					cr.size.y = reveal  # Only the top card's exposed portion is selectable.
+				if preview_swap:
+					var lit: bool = not host.hover.begins_with("glam/") or host.hover == pick
+					CardReadout.outline(self, cr, lit)
+					var where := Vector2(cr.position.x - 6, cr.get_center().y)
+					CardReadout.result(self, where, str(_my_total()), CardReadout.projected(self, pair[q], false), "", true, lit)
+				if switch_pick:
+					host.hits.append([pick, cr, true])
 			continue
 		var turn := (clock - flip_at) / TURN_OVER
 		if i == 1 and turn >= 0.0 and turn < 1.0:
@@ -8197,6 +8193,8 @@ func draw(area: Rect2) -> void:
 		if clock - house_bust_at < 0.45:
 			their_at += Vector2(rng.randi_range(-2, 2), rng.randi_range(-1, 1))
 		_draw_play_card(theirs[i], their_at, true, _face_down(i))
+		if i == 0 and preview_swap:
+			CardReadout.outline(self, Rect2(their_at, ds))
 		if not _face_down(i) and _card_tip(theirs[i]) != "":
 			host.hits.append(["look/t%d" % i, Rect2(their_at, ds), true])
 		if house_bust_at > 0.0 and phase == "result":
@@ -8211,6 +8209,8 @@ func draw(area: Rect2) -> void:
 			total_x = dx - tag_width - 4
 		_tag(Vector2(total_x, dy + ds.y * 0.5 - 7), shown, host.SCREEN_TEXT, "strong" if host.touch else "micro")
 	var say := message
+	if switch_pick and phase == "turn":
+		say = Words.t("Switch: %s which of her two cards to take.") % host.click_word().to_lower()
 	# Let the payout numbers clear the result strip before showing the summary.
 	if phase == "result" and fx.any(func(effect): return effect["kind"] == "word" and effect["life"] > 0.25):
 		say = ""
@@ -8255,7 +8255,11 @@ func draw(area: Rect2) -> void:
 			say = _pursuit_hint()
 	# Bring back the hint as the nameplate clears the felt.
 	var hint_alpha := smoothstep(2.85, 3.15, clock - af_at) if af_kind == "encounter" and phase == "bet" else 1.0
-	if say != "" and hint_alpha > 0.0:
+	if preview_swap and glam_extra.is_empty():
+		var before := Words.t("YOUR TOTAL %d") % _my_total()
+		var after := CardReadout.projected(self, theirs[0], _face_down(0))
+		CardReadout.result(self, Vector2(felt.get_center().x, _play_y() - 10 if host.touch else felt.position.y + 194), before, after, Words.t("BUST"))
+	elif say != "" and hint_alpha > 0.0:
 		_table_message(felt, say, hint_alpha)
 	var py := _play_y()
 	var ps := _play_size()
@@ -8272,11 +8276,13 @@ func draw(area: Rect2) -> void:
 			cv.draw_colored_polygon(host.cut_rect(Rect2(card_at, ps).grow(3), 4), Color("#7fd6b4", 0.5 * (1.0 - turn_k)))
 			_draw_play_card(mine[i], card_at - Vector2(0, 6.0 * sin(turn_k * PI)), false, turn_k < 0.5, wide)
 			continue
-		if host.hover == "look/m%d" % i or host.hover == "hand/%d" % i:
+		if not preview_swap and (host.hover == "look/m%d" % i or host.hover == "hand/%d" % i):
 			lift_i = i                   # drawn once, lifted, after the rest (Z, 12 Dec: the card showed under it)
 			lift_at = card_at
 		else:
 			_draw_play_card(mine[i], card_at)
+			if preview_swap and i == mine.size() - 1:
+				CardReadout.outline(self, Rect2(card_at, ps))
 		if not (armed >= 0 and phase == "turn") and _card_tip(mine[i]) != "":
 			host.hits.append(["look/m%d" % i, Rect2(card_at, ps), true])
 		if armed >= 0 and phase == "turn":
@@ -8620,7 +8626,7 @@ func _draw_play_card(c: Dictionary, at: Vector2, house_row: bool = false, face_d
 		host.mobile_type.zoom = size.y / CARD_SIZE.y
 	_draw_card_face(c, Vector2.ZERO, face_down)
 	if not face_down:
-		if host.mobile_type != null and not c.star and not c.get("die", false) and not c.has("opts"):
+		if host.mobile_type != null and int(c.rank) < 11 and not c.star and not c.get("die", false) and not c.has("opts"):
 			_play_rank(c)
 		_card_marks(c, Vector2.ZERO, host.touch)
 	if host.mobile_type != null:
@@ -8632,15 +8638,14 @@ func _draw_play_card(c: Dictionary, at: Vector2, house_row: bool = false, face_d
 # Give it a clean paper inset while retaining the suit and all enchantment art.
 func _play_rank(c: Dictionary) -> void:
 	var rank := int(c.rank)
-	var court := rank >= 11
 	var neg := bool(c.neg)
 	var text := ("-" if neg else "") + str(RANKS[rank])
 	var paper := Color("#2a2238") if neg else Color("#f2efe7")
 	var ink := Color(COURT_INK[int(c.suit)])
 	ink = ink.lightened(0.55) if neg else ink.darkened(0.29)
 	var glyphs: float = host.width(text, "rank")
-	var w := maxf(7.0 if court else (13.0 if rank == 10 else 8.0), glyphs + 1)
-	var r := Rect2(1.5 if court else 2.0, 1.5 if court else 2.0, w, 8.5 if court else 9)
+	var w := maxf(13.0 if rank == 10 else 8.0, glyphs + 1)
+	var r := Rect2(2, 2, w, 9)
 	host.canvas.draw_rect(r, paper)
 	var at := Vector2(r.get_center().x - glyphs * 0.5, r.position.y - 1.0)
 	host.mobile_type.draw(host.canvas, at, text, "rank", ink, false)
@@ -8690,7 +8695,7 @@ func _card_tip(c: Dictionary) -> String:
 	if bool(c.get("frozen", false)):
 		bits.append(Words.t("Frozen: the Cailleach brings it back as your first card every game."))
 	if int(c.get("ember", 0)) > 0:
-		bits.append(Words.t("Ember: x1.5 in a winning hand, %d more win%s before it burns out.") % [int(c[Words.t("ember")]), "" if int(c[Words.t("ember")]) == 1 or Words.locale in ["zh", "ko"] else "s"])
+		bits.append(Words.t("Ember: x1.5 in a winning hand, %d more win%s before it burns out.") % [int(c["ember"]), "" if int(c["ember"]) == 1 or Words.locale in ["zh", "ko"] else "s"])
 	if bits.is_empty():
 		return ""
 	if bool(c["gilt"]) and theirs.has(c):
@@ -8701,6 +8706,7 @@ func _card_tip(c: Dictionary) -> String:
 
 func _card_marks(c: Dictionary, at: Vector2, large: bool = false) -> void:
 	var cv: CanvasItem = host.canvas
+	var court: bool = int(c.rank) >= 11 and not bool(c.star) and not c.get("die", false) and not c.has("opts")
 	var hk := _hk(c)
 	if HOUSE_KINDS.has(hk):                  # a house card: a band in its colour across the foot, with its name
 		var col := Color(str(HOUSE_KINDS[hk][2]))
@@ -8714,16 +8720,16 @@ func _card_marks(c: Dictionary, at: Vector2, large: bool = false) -> void:
 	if bool(c.get("rainbow", false)):        # a Rainbow-sealed card: a band of colours down its left edge
 		var cols := ["#e0607a", "#f0cc60", "#7fd6b4", "#8fd0ff", "#b995e8"]
 		# Keep the rank legible above the seal on phone hands.
-		var step := 5 if large else 7
+		var step := 4 if court else (5 if large else 7)
 		for j in cols.size():
-			cv.draw_rect(Rect2(at + Vector2(1, (12 if large else 4) + j * step), Vector2(3, step)), Color(cols[j]))
+			cv.draw_rect(Rect2(at + Vector2(1, (18 if court else (12 if large else 4)) + j * step), Vector2(3, step)), Color(cols[j]))
 	if bool(c.get("frozen", false)):         # the Cailleach's frozen card: frost at the corners
 		cv.draw_colored_polygon(host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3), Color("#a8e0ff", 0.3))
 		var ice: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
 		ice.append(ice[0])
 		cv.draw_polyline(ice, Color("#8fd8ff"), 2.0)
-		var flake := Vector2(24, 13) if large else Vector2(6, 6)
-		for q in [at + flake, at + Vector2(24, 36)]:
+		var flake := Vector2(24, 13) if large or court else Vector2(6, 6)
+		for q in [at + flake, at + (Vector2(6, 25) if court else Vector2(24, 36))]:
 			cv.draw_circle(q, 4.5, Color(0.05, 0.1, 0.2, 0.7))
 			for d in [Vector2(4, 0), Vector2(0, 4), Vector2(3, 3), Vector2(3, -3)]:
 				cv.draw_line(q - d, q + d, Color("#e8fbff"), 1.0)
@@ -8736,6 +8742,8 @@ func _card_marks(c: Dictionary, at: Vector2, large: bool = false) -> void:
 	if int(c.get("ember", 0)) > 0:           # ember: a little flame, one tongue for each win left
 		for j in int(c["ember"]):
 			var q := at + Vector2(24 - j * 5, 39)
+			if court:
+				q = at + Vector2(5 + j * 5, 31 if int(c.get("bloom", 0)) > 0 else 39)
 			cv.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -7), q + Vector2(2.5, -2), q + Vector2(1.5, 0), q + Vector2(-1.5, 0), q + Vector2(-2.5, -2)]), Color("#ff6a1a"))
 			cv.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -4), q + Vector2(1, -1), q + Vector2(-1, -1)]), Color("#ffd75a"))
 	if bool(c.get("silver", false)):
@@ -8750,11 +8758,19 @@ func _card_marks(c: Dictionary, at: Vector2, large: bool = false) -> void:
 		cv.draw_rect(Rect2(q - Vector2(0.5, 0.5), Vector2(1, 1)), Color("#c0ffb8"))
 	var bloom := int(c.get("bloom", 0))
 	if bloom > 0:
-		var f := at + Vector2(24, 35)
+		var f := at + (Vector2(5, 36) if court else Vector2(24, 35))
 		for d in [Vector2(0, -2), Vector2(2, 0), Vector2(0, 2), Vector2(-2, 0)]:
 			cv.draw_rect(Rect2(f + d - Vector2(1, 1), Vector2(2, 2)), Color("#ff8ac8"))
 		cv.draw_rect(Rect2(f - Vector2(1, 1), Vector2(2, 2)), Color("#ffe08a"))
-		host.txt(at + Vector2(14, 31), "+%d" % bloom, "micro", Color("#d0408a"))
+		if court:
+			var label := "+%d" % bloom
+			var size: float = host.width(label, "micro") + 2
+			var start := 17.0 if bool(c.neg) else 20.0
+			var x := maxf(1, start - size)
+			cv.draw_rect(Rect2(at + Vector2(x, 30), Vector2(size, 11)), Color("#241333"))
+			host.txt(at + Vector2(x + 1, 30), label, "micro", Color("#ffaad5"))
+		else:
+			host.txt(at + Vector2(14, 31), "+%d" % bloom, "micro", Color("#d0408a"))
 
 
 func _special_label(at: Vector2, word: String, ink: Color) -> void:
@@ -8793,6 +8809,8 @@ func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: 
 	var special: bool = star or bool(c.get("die", false)) or c.has("opts")
 	if sheet != null and not special:
 		cv.draw_texture_rect_region(sheet, r, Rect2((int(c["rank"]) - 1) * 30, (int(c["suit"]) + (4 if neg else 0)) * 42, 30, 42))
+		if int(c.rank) >= 11:
+			CardReadout.corners(cv, at, c)
 		if bool(c["gilt"]):
 			cv.draw_texture_rect_region(sheet, r, Rect2(3 * 30, 8 * 42, 30, 42))
 		return
@@ -9320,6 +9338,10 @@ func _draw_side(p: Rect2) -> void:
 	if host.touch:
 		height = 34.0 if slots <= 4 else 27.0
 		span = 144.0
+		# Reserve the second row only when the visible inventory needs it.
+		if CharmBar.sockets(self) > CharmBar.columns(p.size.x - 18):
+			span = 116.0
+			height = minf(height, 27.0) if slots >= 4 else height
 	var step := minf(height + 3, (span - height) / maxf(1, slots - 1))
 	var header := maxf(165.0, 74.0 + roundf(step * maxi(0, slots - 1)) + height + 4)
 	held_y = p.position.y + header + 3

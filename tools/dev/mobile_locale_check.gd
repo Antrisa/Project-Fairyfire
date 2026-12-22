@@ -94,6 +94,10 @@ func _play(code: String) -> void:
 	g.patrons = []
 	g.mine = [g._sample(10, 1), g._sample(10, 2)]
 	g.theirs = [g._sample(10, 0), g._sample(9, 2)]
+	for left in [1, 3]:
+		var ember := g._sample(12, 1)
+		ember["ember"] = left
+		_test(g._card_tip(ember).contains(str(left)), "remaining Ember wins on a court card")
 	g._finish()
 	_test(g.gold == 113 and g.last_how == "win" and g.dealer_stack == 57, "hand settlement")
 	_test(g.message.contains(Words.t("%d beats %d.") % [20,19]), "result " + g.message)

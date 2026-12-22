@@ -3,6 +3,17 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
+## Mobile test v16
+
+Tap **Switch** to preview the trade, then confirm or tap it again to cast.
+The highlighted cards show which ones will trade places. A question mark keeps hidden
+values secret. Jacks, Queens and Kings have larger ranks at both corners.
+
+The square Charm slots wrap to a second row. Use the arrow to page through a full bar.
+Bowerbird adds one regular slot. The Fetch’s shadow copies have violet edges and use
+no slots. A plus sign marks an empty slot. While you have The Fetch, each Charm costs
+two gold to use.
+
 ## Mobile test v15
 
 Android 0.14.0 gives Patron artwork more room. Tap a Patron to see its name and effect.
@@ -96,7 +107,7 @@ While a pack is open, tap one of your seated patrons or a spell in the sidebar. 
 
 ## Android builds
 
-The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 15 and version name 0.14.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
+The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 16 and version name 0.15.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
 
 The **Android** preset is for sideloaded debug tests. Its package is `com.zauberfest.glimmerjack.debug`. A Play install has a separate save from the older Mobile Test v7 app. Leave that app installed to keep an old run.
 

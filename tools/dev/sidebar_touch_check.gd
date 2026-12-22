@@ -33,7 +33,9 @@ func _layout() -> void:
 	var last := _rect("held/1")
 	_check(bin == _rect("trash_help") and panel.grow(-8).encloses(bin), "Bin inside trim")
 	_check(record.end.x < bin.position.x and panel.grow(-8).encloses(record), "Record inside trim")
-	_check(first.size.x >= 55 and first.size.y >= 36 and not first.intersects(last), "Larger separate illustrations")
+	_check(first.size.x == first.size.y and first.size.y >= 36 and not first.intersects(last), "Separate square illustrations")
+	var gap := Vector2((first.end.x+last.position.x)/2, first.get_center().y)
+	_check(host._finger_hit(gap) == "", "A gap between Charms should be inert")
 	_check(last.end.y < record.position.y and _rect("cast/nudge").end.y < first.position.y, "Charm clearance")
 	_check(game.charm_area.encloses(first) and game.charm_area.encloses(last), "Charm row contains sockets")
 	_check(_rect("touch_pause").end.x < 96 and host._finger_hit(Vector2(97, 12)) == "", "Horn opens Menu")
@@ -163,6 +165,59 @@ func _crowded() -> void:
 	for i in 5:
 		var tile := _rect("held/%d" % i)
 		_check(game.charm_area.encloses(tile) and host._finger_hit(tile.get_center()) == "held/%d" % i, "Shadow Charm overlap")
+		_check(tile.size.x == tile.size.y and tile.size.x >= 30, "Shadow Charm size")
+	# A shadow copy never consumes an empty regular socket.
+	game.held.pop_front()
+	await _frame()
+	_check(game.CharmBar.sockets(game) == 5 and game._held_used() == 3, "Shadow hid a regular slot")
+	var col_count: int = game.CharmBar.columns(game.charm_area.size.x)
+	for n in range(19): game.held.append({"id":"ember", "dark":true})
+	await _frame()
+	var all_hits := {}
+	var original: Array = game.held.duplicate(true)
+	var purse: int = game.gold
+	for n in game.charm_bar.pages:
+		var page_rect := _rect("charm_page")
+		_check(game.charm_bar.page == n and page_rect.has_area(), "Page response")
+		var areas := [page_rect]
+		for hit in host.hits:
+			if not str(hit[0]).begins_with("held/"): continue
+			var tile: Rect2 = hit[1]
+			_check(not all_hits.has(hit[0]), "Repeated Charm on a page")
+			all_hits[hit[0]] = true
+			_check(tile.size == Vector2(30,30) and game.charm_area.encloses(tile), "Socket bounds")
+			_check(host._finger_hit(tile.get_center()) == hit[0], "Touch reached a different copy")
+			_check(_rect("cast/trim").end.y < tile.position.y and tile.end.y < game.trash_at.position.y, "Overlapping control")
+			for prev in areas: _check(not tile.intersects(prev), "Overlapping Charms")
+			areas.append(tile)
+		_check(areas.size() <= col_count * 2, "Too many sockets")
+		await _tap("charm_page")
+	_check(all_hits.size() == original.size() and game.charm_bar.page == 0, "Pages must cover the inventory once")
+	_check(original == game.held and game.gold == purse, "Paging altered inventory or purse")
+	await _tap("charm_page")
+	game.held.resize(2)
+	await _frame()
+	_check(game.charm_bar.page == 0 and not _rect("charm_page").has_area(), "Reset page on removal")
+
+
+func _switch() -> void:
+	_loadout()
+	await _frame()
+	await _tap("cast/swap")
+	_check(game.CardReadout.showing_switch(game) and game._my_total() == 14, "Read only preview")
+	var pt: Vector2 = game.felt_at.position + Vector2(64, 175)
+	_finger(pt, true)
+	_finger(pt, false)
+	await _frame()
+	_check(not game.CardReadout.showing_switch(game) and game.charges.swap == 3, "Cancel Switch")
+	for confirm in ["cast/swap", "touch_confirm"]:
+		_loadout()
+		await _frame()
+		await _tap("cast/swap")
+		var forecast: String = game.CardReadout.projected(game, game.theirs[0], false)
+		await _tap(confirm)
+		_check(str(game._my_total()) == forecast and game.charges.swap == 2, "Switch tap or Confirm must cast once")
+		_check(not game.CardReadout.showing_switch(game), "Clear the preview after casting")
 
 
 func _run() -> void:
@@ -196,6 +251,7 @@ func _run() -> void:
 				await _market()
 				_loadout()
 			await _crowded()
+			await _switch()
 	Text.choose("en")
 	host.game = null
 	game = null

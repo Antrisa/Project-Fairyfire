@@ -127,33 +127,6 @@ static func shoe(g, pos: Vector2, left: String, colour: Color) -> Rect2:
 	return hit
 
 
-static func charm_size(g, count: int, width: float) -> Vector2:
-	var high := mini(46, floori(g.side_at.end.y - 47 - g.held_y - 14))
-	var wide := floori((width - 4 * maxi(count - 1, 0)) / maxi(count, 1))
-	# The Market illustrations are 118 x 58. Keep both edges when space permits.
-	var full := roundi((high - 4) * 118.0 / 58.0) + 4
-	wide = clampi(wide, 30, full)
-	return Vector2(wide, mini(high, wide + 4))
-
-
-static func charm(g, t: Rect2, id: String) -> void:
-	var cv: CanvasItem = g.host.canvas
-	# The wide illustration contains the whole scene. The small icon is hand
-	# composed for narrow sockets, where a crop could cut off the item.
-	var inner := t.grow(-2)
-	if inner.size.x > inner.size.y * 1.11:
-		var art = g.market._texture(g,"tiles/charm_" + id)
-		if art != null:
-			var span := minf(118, roundf(58 * inner.size.x / inner.size.y))
-			cv.draw_texture_rect_region(art, inner, Rect2(floorf((118 - span) * 0.5), 0, span, 58))
-			return
-	var texture = g.market._texture(g,"charm_icons/" + id)
-	var sz := minf(inner.size.x, inner.size.y)
-	var icon := Rect2((inner.get_center() - Vector2.ONE * sz * 0.5).round(), Vector2.ONE * sz)
-	if texture != null: cv.draw_texture_rect(texture, icon, false)
-	else: g._charm_art(id, icon)
-
-
 static func trash_rect(p: Rect2) -> Rect2:
 	return Rect2(p.end - Vector2(47, 44), Vector2(37, 35))
 
