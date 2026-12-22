@@ -157,8 +157,8 @@ const DEALERS := {
 }
 const RUN_LEN := 10             # dealers in a run before the Queen
 
-# Oaths (the full version, 12 Dec): difficulty levels, one set per deck. Each oath keeps every rule before it, and
-# winning a run under an oath opens the next one for that deck. id: [name, the rule it adds]
+# Oath access is shared by all decks in the profile. Each level also applies the earlier rules.
+# Level: [name, the rule it adds]
 const OATHS := [
 	["Classic", "The mini game's rules: survive five games at each of ten dealers, then the Queen."],
 	["The Hunt", "Bankrupt every dealer; losses refill her purse. Bosses at 3 and 6, final boss at 8."],
@@ -3532,7 +3532,7 @@ func _opening_node() -> Node:
 	opening = (load("res://opening/opening.tscn") as PackedScene).instantiate()
 	opening.set("show_prompt",false)        # no "click to play" in the standalone: the title menu takes its place (Z, 12 Dec)
 	var seen := bool(host.best.get("cards_hunt_revealed",false))
-	var unlocked := seen or _oath_open("fair") >= 1
+	var unlocked := seen or _oath_open() >= 1
 	opening.set("hunt_unlocked",unlocked)
 	opening.set("hunt_reveal",unlocked)     # the burn plays on every visit to the title once it's unlocked (Z, 12 Dec)
 	if unlocked and not seen:
@@ -3597,7 +3597,7 @@ func _to_decks() -> void:
 	phase = "decks"
 	var last := str(host.best.get("cards_deck", "fair"))
 	deck_sel = last if DECKS.has(last) and _deck_open(last) else "fair"
-	oath_sel = mini(int(host.best.get("cards_oath_sel", 0)), _oath_open(deck_sel))
+	oath_sel = clampi(int(host.best.get("cards_oath_sel", 0)), 0, _oath_open())
 	if _wins() > 0 and not host.best.has("cards_hunt_told"):
 		_story_open(HUNT_STORY, HUNT_STORY_FACES, "cards_hunt_told", "On to the Hunt")
 	elif _wins() == 0 and not host.best.has("cards_intro_told"):
@@ -3607,7 +3607,7 @@ func _to_decks() -> void:
 
 func _deck_go() -> void:
 	deck_id = deck_sel
-	oath = mini(oath_sel, _oath_open(deck_id))
+	oath = clampi(oath_sel, 0, _oath_open())
 	host.best["cards_oath_sel"] = oath
 	first_hand.request(self)
 	_stat_add("runs")
@@ -3628,17 +3628,27 @@ func _deck_pick(i: int) -> void:
 		_deck_go()                       # (a second click on the picked deck plays it)
 		return
 	deck_sel = str(ids[i])
-	oath_sel = mini(oath_sel, _oath_open(deck_sel))
 	host.sfx("gt_flip", 1.0, -6.0)
 
 
-# The highest oath won with a deck (-1: none yet), and the highest that's open to swear.
+# Keep the deck badges and Grimoire personal bests separate from shared access.
+# A Classic win is 0. A deck with no wins has -1.
 func _oath_won(id: String) -> int:
-	return int(host.best.get("cards_oath_" + id, 0 if int(host.best.get("cards_won_" + id, 0)) > 0 else -1))
+	var won := int(host.best.get("cards_won_" + id, 0)) > 0
+	# Up to v18 the Hunt switch also wrote cards_oath_hunt, the Wild Hunt
+	# Deck's record. Ignore that preference unless the deck actually won.
+	if id == "hunt" and not won:
+		return -1
+	return clampi(int(host.best.get("cards_oath_" + id, 0 if won else -1)), -1, OATHS.size() - 1)
 
 
-func _oath_open(id: String) -> int:
-	return mini(OATHS.size() - 1, maxi(_oath_won(id) + 1, 1 if _wins() > 0 else 0))
+# Derive this from the existing records so older players keep their progress.
+# Only read known deck IDs. A remembered menu selection is never a win.
+func _oath_open() -> int:
+	var top := 1 if _wins() > 0 else 0
+	for id in DECKS:
+		top = maxi(top, _oath_won(id) + 1)
+	return mini(top, OATHS.size() - 1)
 
 
 # The Hunt is on (and not yet won: free play after it plays as it always has).
@@ -3651,9 +3661,8 @@ func _hunt_table() -> bool:
 
 
 func _oath_step(d: int) -> void:
-	var to := clampi(oath_sel + d, 1, _oath_open(deck_sel)) if oath_sel >= 1 else 0   # (Classic: tick the Hunt first)
-	if _oath_open(deck_sel) < 1:
-		to = 0
+	var top := _oath_open()
+	var to := clampi(oath_sel + d, 1, top) if oath_sel >= 1 and top >= 1 else 0
 	if to == oath_sel:
 		host.sfx("deny")
 		return
@@ -3664,15 +3673,16 @@ func _oath_step(d: int) -> void:
 # The Hunt on or off (Z, 12 Dec: "maybe have a checkmark to switch on and off hunt mode but after you defeat classic
 # it's auto switched on"). Off is Classic; on goes back to the last oath you swore for the Hunt.
 func _hunt_toggle() -> void:
-	var top := _oath_open(deck_sel)
+	var top := _oath_open()
 	if top < 1:
 		host.sfx("deny")
 		return
 	if oath_sel >= 1:
-		host.best["cards_oath_hunt"] = oath_sel
+		host.best["cards_hunt_choice"] = oath_sel
 		oath_sel = 0
 	else:
-		oath_sel = clampi(int(host.best.get("cards_oath_hunt", 1)), 1, top)
+		var last := int(host.best.get("cards_hunt_choice", host.best.get("cards_oath_hunt", 1)))
+		oath_sel = clampi(last, 1, top)
 	host.sfx("gt_flip", 1.0, -5.0)
 
 
@@ -6324,14 +6334,16 @@ func _record_queen_win() -> void:
 	flirt_line = ""
 
 
-# A run won (the Queen or the Hunt): the next deck, this deck's next oath, and the Hunt as the default from now on.
+# A victory advances the shared ladder and records a win on this deck only.
 func _record_win() -> void:
+	# Read the old score before setting the first-win flag (legacy Wild Hunt saves).
+	var best_oath := maxi(_oath_won(deck_id), oath)
 	host.best["cards_wins"] = _wins() + 1          # each win opens the next deck
 	host.best["cards_won_" + deck_id] = 1
 	_stat_add("queens")
 	if crown_losses < CROWN_LIMIT:
 		_stat_add("crowns")
-	host.best["cards_oath_" + deck_id] = maxi(_oath_won(deck_id), oath)   # opens the next oath for this deck
+	host.best["cards_oath_" + deck_id] = best_oath
 	if int(host.best.get("cards_oath_sel", 0)) == 0:
 		host.best["cards_oath_sel"] = 1                # (Z: the Hunt "becomes the default play option")
 

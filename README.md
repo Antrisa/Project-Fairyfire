@@ -3,6 +3,16 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
+## PC and Steam Deck v19
+
+Win an Oath with one deck and every unlocked deck can play the next Oath.
+For example, beat Oath 2 with the Fair Deck, select Oath 3 and switch to the
+Seelie Deck. Oath 3 stays selected. The deck picker shows the shared limit.
+
+Existing saves use the highest win across decks. Each deck keeps its own
+victory mark and best Oath in the Grimoire. Switching to Classic and back
+no longer changes the Wild Hunt Deck’s record.
+
 ## PC and Steam Deck v18
 
 On your first Classic run, Sorrel walks you through a real deal. She highlights
