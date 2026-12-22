@@ -132,10 +132,9 @@ static func _panel(g, pos: Vector2, badge: int, title: String, rules: String, co
 		y = h.wrap(Vector2(pos.x+12, y), w, row, "label" if note else face, COOL if note else WHITE, 17.0 if h.touch else 15.0)
 
 
-static func _mode(g, at: Vector2, id: String, extra: float) -> void:
+static func _mode(g, at: Vector2, top: int, extra: float) -> void:
 	var h = g.host
 	var cv: CanvasItem = h.canvas
-	var top: int = g._oath_open(id)
 	var k: int = mini(g.oath_sel, top)
 	var title := "Classic" if k == 0 else Words.t(g.OATHS[k][0])
 	var desc: String = Words.t(OATH_TEXT[k]) if k < OATH_TEXT.size() else Words.t(g.OATHS[k][1])
@@ -172,6 +171,9 @@ static func draw(g, area: Rect2) -> void:
 	var count := mini(ids.size(),wins+1)
 	h.txt_c(at.x+310+extra,at.y+6,"CHOOSE YOUR DECK","strong",GOLD)
 	var sub := "Win a run to unlock the next deck." if count<ids.size() else Words.t("All %d decks unlocked") % count
+	var top: int = g._oath_open()
+	if g.oath_sel > 0 and top > 0:
+		sub = Words.t("All unlocked decks can play up to Oath %d.") % top
 	h.txt_c(at.x+310+extra,at.y+23 if h.touch else at.y+25,sub,"read" if h.touch else "label",WHITE)
 	var show: String = g.deck_sel
 	for i in ids.size():
@@ -183,7 +185,7 @@ static func draw(g, area: Rect2) -> void:
 	if show != g.deck_sel:
 		caption += Words.t("  (preview)")
 	_panel(g,at+Vector2(8,188),0,caption,str(RULES.get(show,Words.t(g.DECKS[show][1]))),Color(TINTS[maxi(0,THEMES.find(show))]),extra)
-	_mode(g,at,g.deck_sel,extra)
+	_mode(g,at,top,extra)
 	var button_size := Vector2(118+minf(48,extra), 36 if h.touch else 20)
 	var button_y := 296 - button_size.y / 2
 	Buttons.draw(h,g.clock,"deck_go",Rect2(at+Vector2(310+extra-button_size.x/2,button_y),button_size),"New Game",true)

@@ -3,6 +3,16 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
+## Mobile test v19
+
+Win an Oath with one deck and every unlocked deck can play the next Oath.
+For example, beat Oath 2 with the Fair Deck, select Oath 3 and switch to the
+Seelie Deck. Oath 3 stays selected. The deck picker shows the shared limit.
+
+Existing saves use the highest win across decks. Each deck keeps its own
+victory mark and best Oath in the Grimoire. Switching to Classic and back
+no longer changes the Wild Hunt Deck’s record.
+
 ## Mobile test v18
 
 On your first Classic run, Sorrel walks you through a real deal. She highlights
@@ -129,7 +139,7 @@ While a pack is open, tap one of your seated patrons or a spell in the sidebar. 
 
 ## Android builds
 
-The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 18 and version name 0.17.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
+The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 19 and version name 0.18.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
 
 The **Android** preset is for sideloaded debug tests. Its package is `com.zauberfest.glimmerjack.debug`. A Play install has a separate save from the older Mobile Test v7 app. Leave that app installed to keep an old run.
 
