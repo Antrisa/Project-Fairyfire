@@ -3,6 +3,18 @@
 A roguelike blackjack game in a fae casino, built in Godot 4.7.2. It started as a mini-game in Echo Landing
 (Antrisa/Project-Deneb, branch art24) and is being made into a standalone release for Steam and Google Play.
 
+## Mobile test v18
+
+On your first Classic run, Sorrel walks you through a real deal. She highlights
+the bets, totals, actions, spells and Patron seats. The tips follow your cards,
+including pairs and an opening 21. You can skip the lesson at any point.
+
+Sorrel’s **Open Hand** reveals both of her cards on the first deal of her
+table in Classic and the Hunt. If insurance is offered, she waits until you
+decide. Her next deal has a hidden card as usual.
+
+Hold a dealer badge to read its power. Tap a spell to inspect it, then tap Confirm or tap the spell again to cast.
+
 ## Mobile test v17
 
 Jacks, Queens and Kings now show their rank within the portrait. A Shadow turns the
@@ -117,7 +129,7 @@ While a pack is open, tap one of your seated patrons or a spell in the sidebar. 
 
 ## Android builds
 
-The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 17 and version name 0.16.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
+The **Android Play** preset exports a release App Bundle for `com.zauberfest.glimmerjack` with target SDK 36. This build uses version code 18 and version name 0.17.0. Install the matching Godot Android build template and configure the SDK before exporting. Sign the unsigned bundle locally with the upload key. Keep the key and its password outside the project. Increase the version code before the next Play upload.
 
 The **Android** preset is for sideloaded debug tests. Its package is `com.zauberfest.glimmerjack.debug`. A Play install has a separate save from the older Mobile Test v7 app. Leave that app installed to keep an old run.
 

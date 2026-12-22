@@ -202,8 +202,6 @@ func _hover_panel(g, n: int, x: int, finish: int) -> void:
 		if id == "shadow_queen":
 			name = Words.t("The Shadow Queen")
 			body = Words.t(g.QUEEN_POWERS[g.SHADOW_AT])
-		elif id == "sorrel":
-			body = Words.t("No dealer trick.")
 		elif g._hunt() and n == finish:
 			body = Words.t(g.FINAL_BOSSES[g.final_boss][2])
 		if not portraits.has(id):
