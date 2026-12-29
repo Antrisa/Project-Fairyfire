@@ -29,12 +29,11 @@ func _read(activity, revision: int) -> void:
 		var insets = decor.getRootWindowInsets()
 		if insets != null:
 			size = Vector2i(decor.getWidth(), decor.getHeight())
-			# Transient immersive bars can cover the screen without ever
-			# reporting "visible". Keep the clock and side keys clear even
-			# during that swipe. A hidden bottom gesture strip needs no space.
-			var left := maxi(insets.getStableInsetLeft(), insets.getSystemWindowInsetLeft())
-			var top := maxi(insets.getStableInsetTop(), insets.getSystemWindowInsetTop())
-			var right := maxi(insets.getStableInsetRight(), insets.getSystemWindowInsetRight())
+			# Stable insets include hidden bars. Use the current insets on
+			# each edge. usable() keeps the camera cutout clear separately.
+			var left: int = insets.getSystemWindowInsetLeft()
+			var top: int = insets.getSystemWindowInsetTop()
+			var right: int = insets.getSystemWindowInsetRight()
 			var bottom: int = insets.getSystemWindowInsetBottom()
 			safe = Rect2i(left, top, size.x - left - right, size.y - top - bottom)
 	_received.call_deferred(size, safe, revision)
