@@ -19,6 +19,7 @@ var practice = null
 var stack: Array = []           # the screens open, the top one last: "pause", "settings", "credits", "confirm"
 var ask := ""                   # the confirm box's question
 var studio_logo: Texture2D = null  # (kept: loading it each frame draws white)
+var finish_trade := {}
 var ask_yes: Callable           # ... and what Yes does
 var credits_page := 0
 var clock := 0.0
@@ -134,11 +135,15 @@ func close() -> void:
 		practice = null
 		host.pad.pending = "practice"
 	if not stack.is_empty():
+		if stack.back() == "confirm":
+			finish_trade = {}
+			ask_yes = Callable()
 		stack.pop_back()
 	host.hover = ""
 
 
-func confirm(question: String, yes: Callable) -> void:
+func confirm(question: String, yes: Callable, trade: Dictionary = {}) -> void:
+	finish_trade = trade
 	ask = question
 	ask_yes = yes
 	open("confirm")
@@ -343,6 +348,9 @@ func _draw_pause(view: Rect2) -> void:
 
 
 func _draw_confirm(view: Rect2) -> void:
+	if not finish_trade.is_empty():
+		preload("res://scripts/card_finishes.gd").draw_trade(self, view, finish_trade, false, host.pad.active)
+		return
 	var w := 300.0
 	var lines: int = host.lines(w - 40, ask, "label")
 	var r := Rect2(roundf(view.get_center().x - w / 2), 0, w, 38 + lines * 11 + 14 + BTN_H + 14)

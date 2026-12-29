@@ -414,6 +414,21 @@ func _targets() -> void:
 	await _pick("hand/1")
 	_check(g.mine[1].neg and g.held.is_empty(), "Apply charm to second card")
 	await _pair()
+	g.mine = [g._card(4, 0), g._card(4, 1, true)]
+	g.mine[1].ember = 2
+	g.mine[1].rainbow = true
+	g.held = [{"id":"silver","dark":false}]
+	await _draw()
+	await _pick("held/0")
+	await _pick("hand/1")
+	_check(pad.screen == "menu/confirm" and pad.focus == "no", "Trade opens on Cancel")
+	_tap(JOY_BUTTON_B)
+	await _draw()
+	_check(g.mine[1].ember == 2 and g.held.size() == 1, "Back keeps the old finish")
+	await _pick("hand/1")
+	await _pick("yes")
+	_check(g.held.is_empty() and g.mine[1].get("silver",false) and not g.mine[1].has("ember") and g.mine[1].rainbow and g.mine[1].neg, "Replace on Deck keeps Rainbow and Shadow")
+	await _pair()
 	g.spells.append("swap")
 	g.charges.swap = 1
 	g.hidden = true
