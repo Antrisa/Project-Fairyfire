@@ -16,6 +16,7 @@ const VOL_STEPS := 10
 
 var host                        # scripts/host.gd
 var main                        # scripts/main.gd (settings, the saved run, quitting)
+var practice = null
 var stack: Array = []           # the screens open, the top one last: "pause", "settings", "credits", "confirm"
 var ask := ""                   # the confirm box's question
 var studio_logo: Texture2D = null  # (kept: loading it each frame draws white)
@@ -31,7 +32,43 @@ func _init(h, m) -> void:
 	main = m
 
 
+# Keep the real game, Continue checkpoint, best scores and first-run
+# permissions untouched, including while Android saves in the background.
+func _start_practice() -> void:
+	if practice != null or (top() != "pause" and not title_menu()):
+		return
+	host.menu_hits.clear()
+	practice = host.get_script().new()
+	practice.practice = true
+	host.add_child(practice)
+	practice.touch = host.touch
+	practice.game = host.Cards.new(practice)
+	practice.menu = self
+	practice.main = main
+	open("practice")
+	practice.game.first_hand.replay(practice.game)
+
+
+func _in_practice() -> bool:
+	return practice != null and not stack.is_empty() and stack.back() == "practice"
+
+
+func _draw_practice(view: Rect2) -> void:
+	practice.touch = host.touch
+	practice.view = view
+	practice.adaptive = host.adaptive
+	practice.mobile_type = host.mobile_type
+	practice.backdrop = host.backdrop
+	practice.canvas = host.canvas
+	practice.hover = host.hover
+	practice._draw_all()
+	practice.game.first_hand.draw(self, view, practice.hits, practice.game)
+	practice.canvas = null
+
+
 func _guiding() -> bool:
+	if _in_practice():
+		return true
 	return stack.is_empty() and host.game != null and host.game.first_hand.active()
 
 
@@ -64,6 +101,10 @@ func pausing() -> bool:
 
 func update(delta: float) -> void:
 	clock += delta
+	if _in_practice():
+		# Only Sorrel's voice and idle movement advance in this menu.
+		practice.game.clock += delta
+		practice.game._fx_tick(minf(delta, 0.05))
 	var g = host.game
 	var op = g.opening if g != null and "opening" in g else null
 	if op != null and is_instance_valid(op) and skip_intro:
@@ -88,6 +129,12 @@ func open(screen: String) -> void:
 
 
 func close() -> void:
+	if _in_practice():
+		host.menu_hits.clear()
+		practice.menu = null
+		practice.main = null
+		practice.queue_free()
+		practice = null
 	if not stack.is_empty():
 		stack.pop_back()
 	host.hover = ""
@@ -147,6 +194,11 @@ func key(code: int) -> bool:
 
 
 func press(id: String) -> void:
+	if _in_practice():
+		practice.game.first_hand.press(practice.game, id)
+		if not practice.game.first_hand.active():
+			close()
+		return
 	if _guiding():
 		host.game.first_hand.press(host.game, id)
 		return
@@ -160,6 +212,7 @@ func press(id: String) -> void:
 				confirm("Start a new run? Your saved run will be lost.", main.new_run)
 			else:
 				main.new_run()
+		"practice": _start_practice()
 		"grimoire":
 			if g != null:
 				g._open_book()
@@ -213,6 +266,9 @@ func press_sound(id: String) -> String:
 
 # ---------------------------------------------------------------- drawing
 func draw(view: Rect2, table: Array = []) -> void:
+	if _in_practice():
+		_draw_practice(view)
+		return
 	if _guiding():
 		host.game.first_hand.draw(self, view, table)
 		return
@@ -265,13 +321,16 @@ func _draw_title_menu(view: Rect2) -> void:
 	_btn("new", Rect2(x0 + w + gap, y, w, button_h), "New run", not has_run)
 	_btn("grimoire", Rect2(x0 + 2 * (w + gap), y, w, button_h), "Grimoire")
 	y += button_h + (4 if host.touch else 6)
-	if main.is_web():                    # (no Quit in a browser: the two left are centred under the three)
-		_btn("settings", Rect2(x0 + (w + gap) / 2.0, y, w, button_h), "Settings")
-		_btn("credits", Rect2(x0 + (w + gap) * 1.5, y, w, button_h), "Credits")
-	else:
-		_btn("settings", Rect2(x0, y, w, button_h), "Settings")
-		_btn("credits", Rect2(x0 + w + gap, y, w, button_h), "Credits")
-		_btn("quit", Rect2(x0 + 2 * (w + gap), y, w, button_h), "Quit")
+	var secondary := [["practice", "How to play"], ["settings", "Settings"], ["credits", "Credits"]]
+	if not main.is_web():
+		secondary.append(["quit", "Quit"])
+	# Keep the original top row, and line up the outer edges of both rows.
+	var end := x0 + 3 * w + 2 * gap
+	var step := (3 * w + 3 * gap) / float(secondary.size())
+	for i in secondary.size():
+		var left := roundf(x0 + i * step)
+		var right := minf(end, roundf(x0 + (i + 1) * step) - gap)
+		_btn(secondary[i][0], Rect2(left, y, right - left, button_h), secondary[i][1])
 	if has_run:
 		var s: String = main.saved_run_line()
 		if host.touch:
@@ -284,17 +343,18 @@ func _draw_pause(view: Rect2) -> void:
 	var web: bool = main.is_web()        # (no Quit to desktop in a browser)
 	var button_h := 40.0 if host.touch else BTN_H
 	var step := button_h + 6
-	var size := Vector2(220, 60 + step * (3 if web else 4))
+	var size := Vector2(220, 60 + step * (4 if web else 5))
 	var r := Rect2(view.get_center() - size / 2, size)
 	r.position = r.position.round()
 	var y := _box(r, "Paused")
 	var x := r.position.x + 20
 	var w := r.size.x - 40
 	_btn("resume", Rect2(x, y, w, button_h), "Resume", true)
-	_btn("settings", Rect2(x, y + step, w, button_h), "Settings")
-	_btn("leave", Rect2(x, y + 2 * step, w, button_h), "Save and leave")
+	_btn("practice", Rect2(x, y + step, w, button_h), "How to play")
+	_btn("settings", Rect2(x, y + 2 * step, w, button_h), "Settings")
+	_btn("leave", Rect2(x, y + 3 * step, w, button_h), "Save and leave")
 	if not web:
-		_btn("quit_run", Rect2(x, y + 3 * step, w, button_h), "Quit" if OS.has_feature("mobile") else "Quit to desktop")
+		_btn("quit_run", Rect2(x, y + 4 * step, w, button_h), "Quit" if OS.has_feature("mobile") else "Quit to desktop")
 	if not host.touch:
 		host.txt_c(r.get_center().x, r.end.y - 18, "ESC RESUME", "micro", host.MUTED)
 

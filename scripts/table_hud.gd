@@ -159,7 +159,7 @@ static func footer(g, p: Rect2) -> void:
 		center(h, Rect2(area.position + Vector2(0, 13), Vector2(area.size.x, 13)), word("No gold back"), "micro", GOLD)
 		return
 	var score := int(h.best.get("cards", 0))
-	var text := word("BEST  %d DEALERS") % score
+	var text := word("BEST  %d DEALER" if score == 1 else "BEST  %d DEALERS") % score
 	plate(h, r, Color("#584074"), FILL, 4)
 	var use_cup := r.size.x >= 116
 	var face := "body" if r.size.x > 130 else "label"

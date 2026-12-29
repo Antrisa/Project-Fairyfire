@@ -1,5 +1,7 @@
 extends Node2D
 
+const CardFaces = preload("res://scripts/card_readout.gd")
+
 signal play_requested
 signal leave_requested
 @export var show_header := true
@@ -8,6 +10,11 @@ signal leave_requested
 const HIT := 18.03
 const BEAT := 0.5625
 const CENTER := Vector2(320,185)
+const Words := preload("res://scripts/words.gd")
+var subtitle_font: FontVariation
+var subtitle_label := ""
+var subtitle_size := 10
+var subtitle_x := PackedFloat32Array()
 const KEYS := ["sky","beam","valley","trees_back","hill","trees_front","lantern","light","gate","fan","title_card","word","wings","header","subhead","keys","play","subtitle","hunt_sky","hunt_ridge","hunt_riders","hunt_subtitle","hunt_burn"]
 const GOLD := Color("#f0cc60")
 const AMBER := Color("#d8aa3f")
@@ -67,25 +74,89 @@ func hunt_ash(a:float) -> void:
         box(x,y,1,1,Color("#ff8950") if j%3 else GOLD,a*sin(PI*u))
         if j%5==0: light(x,y,9,9,Color("#fd3b21"),0.39*a*sin(PI*u))
 
+# The English subtitle and its burn are baked into the title art. For a
+# translation, animate the actual letters on the same 64-frame timeline.
+func layout_subtitle(text:String) -> void:
+    if subtitle_label == text: return
+    subtitle_label = text
+    subtitle_size = 11 if Words.locale in ["zh", "ko"] else 10
+    if not subtitle_font:
+        subtitle_font = FontVariation.new()
+        subtitle_font.base_font = preload("res://art/fonts/Signika.ttf")
+        subtitle_font.fallbacks = Words.EAST_ASIAN
+        subtitle_font.variation_opentype = {"weight": 650}
+    subtitle_x.clear()
+    var width := 0.0
+    for ch in text:
+        subtitle_x.append(width)
+        width += subtitle_font.get_string_size(ch,HORIZONTAL_ALIGNMENT_LEFT,-1,subtitle_size).x
+    var gaps := maxi(1, text.length()-1)
+    var gap := minf(4.0,(78.0-width)/gaps)
+    var start := 320.0 - (width + gap*gaps)*0.5
+    for i in text.length():
+        subtitle_x[i] = roundf(start + subtitle_x[i] + i*gap)
+
+func translated_subtitle(alpha:float, frame:int) -> void:
+    if alpha <= 0: return
+    var hunt := frame >= 33
+    layout_subtitle(Words.t("The Hunt" if hunt else "FAE CASINO").to_upper())
+    var scale_px := maxf(1.0,get_global_transform_with_canvas().get_scale().x)
+    for i in subtitle_label.length():
+        var x := subtitle_x[i]
+        var mid := x + subtitle_size*0.35
+        var d := absf(mid - 320.0)
+        var edge := (33.0 if hunt else 0.0) + d*0.53
+        var burn := smoothstep(edge,edge+6.0,float(frame))
+        var a := alpha * (burn if hunt else 1.0-burn)
+        var heat := 4.0*burn*(1.0-burn)
+        if heat > 0.0:
+            light(mid,253,18,14,Color("#ff7013"),heat*alpha*0.9)
+        if a>0:
+            var point := Vector2(x,256)
+            var colour := (WHITE if hunt else GOLD).lerp(Color("#fffce7"),heat)
+            var shade := Color("#77142a") if hunt else INK
+            draw_string(subtitle_font,point+Vector2.DOWN,subtitle_label[i],
+                HORIZONTAL_ALIGNMENT_LEFT,-1,subtitle_size,Color(shade,a),
+                TextServer.JUSTIFICATION_WORD_BOUND,TextServer.DIRECTION_AUTO,TextServer.ORIENTATION_HORIZONTAL,scale_px)
+            draw_string(subtitle_font,point,subtitle_label[i],
+                HORIZONTAL_ALIGNMENT_LEFT,-1,subtitle_size,Color(colour,a),
+                TextServer.JUSTIFICATION_WORD_BOUND,TextServer.DIRECTION_AUTO,TextServer.ORIENTATION_HORIZONTAL,scale_px)
+    if frame>=0 and frame<64:
+        # Reuse the original fire. Rows 0–16 only contain embers. In the
+        # text band, reveal the burned center until the English Hunt at frame 32.
+        var sx := frame%8*104
+        var sy := frame/8*32
+        op(22,320,240.5,104,17,0,Color(Color.WHITE,alpha),sx,sy,104,17)
+        if frame<32:
+            var radius := frame/4 if frame<9 else floori((frame-2)*1.5)
+            if radius>0:
+                op(22,320,253,2*radius,8,0,Color(Color.WHITE,alpha),sx+52-radius,sy+17,2*radius,8)
+
 func subtitle(sub:float) -> void:
+    var translated := Words.locale != "en" and not capture
     if not hunt_unlocked or (hunt_reveal and hunt_age<0.6):
-        pic(17,320,253,1,sub)
+        if translated: translated_subtitle(sub,-1)
+        else: pic(17,320,253,1,sub)
     elif hunt_reveal:
         var f := clampi(int((hunt_age-0.6)*21.5),0,63)
         var s := sin(PI*float(f)/63)
         light(320,253,128,34,Color("#ff5316"),s*0.56)
-        op(22,320,248,104,32,0,Color(Color.WHITE,sub),f%8*104,f/8*32,104,32)
+        if translated: translated_subtitle(sub,f)
+        else: op(22,320,248,104,32,0,Color(Color.WHITE,sub),f%8*104,f/8*32,104,32)
     else:
         light(320,253,112,26,Color("#d32716"),sub*(0.29+0.05*cos(hunt_age*2.0)))
-        pic(21,320,253,1,sub)
+        if translated: translated_subtitle(sub,64)
+        else: pic(21,320,253,1,sub)
 
 
 func load_art() -> void:
     if tex.size(): return
     for key in KEYS:
-        var path := "res://art/arcade/title/" + str(key) + ".png"
-        if key == "title_card": path = "res://art/arcade/title_card.png"
-        tex.append(load(path))
+        match key:
+            "fan": tex.append(CardFaces.opening_fan())
+            # The title has its own reversible Fae and Fool. Only the four outside cards come from play.
+            "title_card": tex.append(preload("res://art/arcade/title/fae_fool.png"))
+            _: tex.append(load("res://art/arcade/title/" + str(key) + ".png"))
 
 func _ready() -> void:
     load_art()
@@ -457,7 +528,7 @@ func deal(t:float) -> void:
         if age<0: continue
         var f := fade(age,0.0,0.56)
         var theta := -2.73+age*1.04-i*0.41
-        var dest := Vector2([215,265,375,425][i], [141,122,122,141][i]+bob)
+        var dest := Vector2([194,248,392,446][i], [141,122,122,141][i]+bob)
         var open := 1.0-fade(t,16.8,17.96)
         var pos := CENTER+Vector2(171*cos(theta),88*sin(theta))*f
         pos = pos.lerp(dest,settle)
@@ -485,7 +556,8 @@ func deal(t:float) -> void:
     var x := 320.0+sin(t*4.1)*21*grow*(1-grow)
     var y := 185.0-74*grow+settle*bob
     light(x,y,136,158,GOLD,0.19*grow)
-    pic(10,x,y,size,1,Color.WHITE,rot)
+    # The title-only Jack uses exactly twice the native court grid.
+    op(10,x,y,60*size,84*size,rot,Color.WHITE)
     if hit>=0:
         spark(x-39,y-57,5*pulse(hit-0.34,4.5),WHITE,1)
         spark(x+39,y+58,4*pulse(hit-0.81,4.5),GOLD,1)

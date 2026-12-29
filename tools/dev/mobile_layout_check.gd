@@ -243,7 +243,26 @@ func _hunt_and_packs(window: Vector2, safe: Rect2, capacity: int) -> void:
 	_check(game.patrons.has("firefly") and game.phase == "shop", "Pick after a discard")
 
 
+func _window_bars() -> void:
+	var bars := preload("res://scripts/window_bars.gd").new()
+	var combined := Rect2(84,72,2172,1008)
+	var opposite := Rect2(0,0,2256,1080)
+	_check(bars.usable(PHONE,CAMERA) == CAMERA, "Cutout before Android attaches")
+	bars._received(Vector2i(PHONE),Rect2i(0,72,2256,1008),0)
+	_check(bars.usable(PHONE,CAMERA) == combined, "Clock, cutout and right navigation bar")
+	_check(bars.usable(PHONE,combined) == combined, "Insets counted only once")
+	bars._received(Vector2i.ZERO,Rect2i(),0)
+	_check(bars.usable(PHONE,CAMERA) == combined, "Ignore detached Android window")
+	var smaller := Vector2(1560,720)
+	_check(bars.usable(smaller,Rect2()) == Rect2(), "Discard stale measurements on resize")
+	bars._received(Vector2i(PHONE),Rect2i(84,72,2256,1008),0)
+	_check(bars.usable(PHONE,opposite) == combined, "Clock, left navigation bar and opposite cutout")
+	bars._received(Vector2i(PHONE),Rect2i(0,0,2340,1080),0)
+	_check(bars.usable(PHONE,opposite) == opposite, "Immersive fallback on devices with no stable inset")
+
+
 func _run() -> void:
+	_window_bars()
 	if not InputMap.has_action("cancel"):
 		InputMap.add_action("cancel")
 	_geometry(PHONE, Rect2(), Vector2(780, 360))
@@ -274,6 +293,19 @@ func _run() -> void:
 	saved_run = {}
 	await _frame()
 	_check(_menu_rect("continue").size.y >= 36 and _menu_rect("credits").end.y <= 340, "Saved title")
+	var real = game
+	var old_best: Dictionary = host.best.duplicate(true)
+	await _menu_tap("practice")
+	_check(host.menu.top() == "lesson", "How to play from title")
+	for step in 10:
+		if step == 1:
+			await _resize(PHONE, RIGHT)
+			await _menu_tap("lesson_back")
+			await _menu_tap("lesson_next")
+		_check(host.menu.practice.game.first_hand.index == step, "Replay order")
+		await _menu_tap("lesson_next")
+	_check(host.menu.practice == null and host.menu.title_menu(), "Return from practice")
+	_check(host.best == old_best and host.game == real and saved_run == {}, "Keep Continue and first-run help")
 	await _menu_tap("settings")
 	_check(_menu_rect("back").has_area() and not _menu_rect("windowed").has_area(), "Phone settings")
 	await _menu_tap("back")

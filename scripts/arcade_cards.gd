@@ -70,7 +70,13 @@ const SPELLS := {
 	"wane": ["Wane", "Your last card drops two ranks for this hand. A face card becomes an 8.", "#a0b8e0"],
 }
 # id: [name, what it does, price, is it a bargain]
+const Feast := preload("res://scripts/patron_feast.gd")
 const PATRONS := {
+	"lonelyking": ["The Lonely King", "Each empty Patron slot adds x1 to your win multiplier.", 8, false],
+	"ratking": ["The Rat King", "Won wagers drain 1 Low bet from the dealer. After 3 wins drain 2, after 6 drain 3.", 6, false],
+	"matchmaker": ["The Matchmaker", "An opening King and Queen count as a natural 21.", 6, false],
+	"goldsmith": ["The Goldsmith", "Win a Double to permanently gild the card you drew.", 6, false],
+	"mimic": ["Hungry Mimic", "At the market, eat a compatible Patron on the right and its slot. Double its effect.", 6, true],
 	"magpie": ["Magpie", "Each winning shadow adds a low bet. Banshee doubles this bonus.", 6, false],
 	"hare": ["Spring Hare", "Each Spring card in a winning hand adds x0.5 to the win.", 6, false],
 	"bee": ["Summer Bee", "Each Summer card in a winning hand adds x0.1 to all your wins for the rest of the run.", 6, false],
@@ -92,7 +98,7 @@ const PATRONS := {
 	"thorn": ["Thorn Sprite", "Wins and bust costs x2. Each copy adds 1 to both multipliers.", 6, true],
 	"wisp": ["Will-o'-Wisp", "Wins pay x2. Each copy adds 1 to the multiplier. Dealer cards stay hidden.", 7, true],
 	"banshee": ["Banshee", "Doubles shadow penalties and Magpie bonuses.", 4, true],
-	"kelpie": ["Kelpie", "You bust two higher: over 23, not 21. The dealer isn't held to 17: she plays freely.", 8, true],
+	"kelpie": ["Kelpie", "Your limit rises by 2, normally to 23. She draws to match you, even past 17.", 8, true],
 	"pixie": ["Pixie Thief", "+3 gold at the start of each round. Lost games cost 1 more.", 5, true],
 	"redcap": ["Redcap", "Doubled wins pay triple. Doubling costs 10% more.", 5, true],
 	"crow": ["Crow", "Once a round, a lost wager is given back.", 5, false],
@@ -135,7 +141,7 @@ const DEALERS := {
 	"winter_king": ["The Winter King", "Three actions a game: wagers, hits, spells, doubles."],
 	"glamourer": ["The Glamourer", "She deals two face-up cards and uses whichever suits her."],
 	"puck": ["Puck", "Once a game, if he busts, he swaps his last card."],
-	"moth_queen": ["The Moth Queen", "She only busts over 22."],
+	"moth_queen": ["The Moth Queen", "Her limit is 22. Each Flame she draws adds 1."],
 	"piper": ["The Piper", "Every bet is doubled."],
 	"spider": ["The Weaver", "One of your spells is tied up this round."],
 	"coin_hag": ["The Hag", "Each game she takes one of your patrons and uses it against you."],
@@ -264,7 +270,7 @@ const TRICK_SHORT := {
 	"winter_king": "Frost (three actions a game)",
 	"glamourer": "Glamour (two cards, she picks)",
 	"puck": "Puck's luck (swaps a bust card)",
-	"moth_queen": "Moth flame (busts over 22)",
+	"moth_queen": "Moth flame (limit 22, +1 per Flame)",
 	"piper": "Piper's tune (bets doubled)",
 	"spider": "Web (one spell tied up)",
 	"coin_hag": "Hag's grasp (takes a patron)",
@@ -663,6 +669,13 @@ var gold_round := false         # Goldleaf: face cards turn gold for the rest of
 # a free slot; click it in the market or between games to use it on your deck as before, or during your turn, then a
 # card in your hand, to change that card on the spot (and for good). Seals work on a spell at any time.
 const CHARM_SLOTS := 2
+var rat_wins := 0
+var rat_due := 0
+var double_draw := -1
+var royal_open := false
+var mimic_meal := ""
+var mimic_preview := ""
+var mimic_at := -10.0
 var lep_pot := 0                # the Leprechaun's pot: what it sells for
 var owl_snatched := false       # the Winter Owl has snatched a card this game
 var harp_stacks := 0            # the Harper: twenty-ones on the deal so far this run
@@ -849,7 +862,7 @@ var preview_boot := false
 var opening: Node = null
 var opening_seen := false        # (then the table theme, not the title's build again, on the deck screen and dealer 1)
 var title_cards: Array = []
-var title_card: Texture2D = null  # the Fae and the Fool, one double-ended card (tools/dev/glimmerjack_title_card.py)
+var title_card: Texture2D = null  # reversible Fae and Fool, reserved for the title
 var title_art: Dictionary = {}  # painted title layers from the ChatGPT handoff (art/arcade/title/), null where not back yet
 var said_t := 0.0
 # Insurance (9 Dec, Zachary: "add insurence"): when the dealer shows an ace you may put up half your bet before
@@ -878,6 +891,9 @@ func _init(h) -> void:
 		spells = spells.filter(func(id): return SPELLS.has(id))     # (a spell taken out since the save)
 		prism = Dictionary(saved.get("prism", {}))
 		cu_ready = bool(saved.get("cu_ready", false))
+		rat_wins = maxi(0, int(saved.get("rat_wins", 0)))
+		var meal := str(saved.get("mimic_meal", ""))
+		mimic_meal = meal if patrons.has("mimic") and Feast.MEALS.has(meal) else ""
 		final_boss = str(saved.get("final_boss", "erlking"))
 		if not FINAL_BOSSES.has(final_boss):
 			final_boss = FINAL_BOSSES.keys()[0]
@@ -970,6 +986,13 @@ func hint() -> String:
 
 
 func _fresh_run() -> void:
+	rat_wins = 0
+	rat_due = 0
+	royal_open = false
+	double_draw = -1
+	mimic_meal = ""
+	mimic_preview = ""
+	mimic_at = -10.0
 	bin_hint_until = -1.0
 	market_tricks = []
 	hunt_story = -1
@@ -1241,6 +1264,107 @@ func _card(rank: int, suit: int, neg: bool = false, star: bool = false, gilt: bo
 	return {"id": _uid, "rank": rank, "suit": suit, "neg": neg, "star": star, "gilt": gilt, "die": false}
 
 
+# Rules shared by the two builds. The only persistent additions are a wager
+# counter and the Mimic's meal. The slot count already lives in the save.
+func _patron_text(text: String) -> String:
+	return Words.t(text)
+
+
+func _mimics(p: String) -> bool:
+	return mimic_meal != "" and p == mimic_meal and has("mimic")
+
+
+func _owns_patron(p: String) -> bool:
+	return patrons.has(p) or (mimic_meal != "" and p == mimic_meal)
+
+
+func _royal_pair() -> bool:
+	if mine.size() != 2 or not split_done.is_empty() or not split_wait.is_empty() or not has("matchmaker"):
+		return false
+	for c in mine:
+		if c.neg or c.star or c.has("pick") or c.has("opts") or c.die:
+			return false
+	return (mine[0].rank == 12 and mine[1].rank == 13) or (mine[0].rank == 13 and mine[1].rank == 12)
+
+
+func _rat_damage() -> int:
+	var low := _next_low_bet() if phase == "shop" else int(_bets()[0])
+	return maxi(1, low) * (1 + mini(2, floori(rat_wins / 3.0))) * maxi(1, _n("ratking"))
+
+
+# Wagers can resolve before insurance or after the last split. Settle their
+# purse effect once at the end of the deal, within the same boss guard.
+func _rat_collect() -> void:
+	var drain := mini(rat_due, dealer_stack)
+	rat_due = 0
+	if _final_table():
+		if queen_guard_left >= 0:
+			drain = mini(drain, queen_guard_left)
+		elif first_guard or hunt_guard_used:
+			drain = mini(drain, maxi(0, dealer_stack - ceili(queen_full * 0.5)))
+	if drain <= 0:
+		return
+	dealer_stack -= drain
+	message += "  " + _patron_text("Rat King -%d gold") % drain
+	_chimes(["ratking"], 0.1)
+	seat_pop["ratking"] = clock
+	_word(_mountain_at() + Vector2(0, -14), "-%d" % drain, host.GOLD)
+	_sparks(_mountain_at(), 12, host.GOLD)
+
+
+# Track the actual draw across Trim, Switch and split settlement. A borrowed
+# card or a broken crystal has no matching permanent card to gild.
+func _smith_gild() -> void:
+	if not doubled or double_draw < 0 or not has("goldsmith"):
+		return
+	var original = _twin({"id": double_draw})
+	if original == null or original.gilt:
+		return
+	original.gilt = true
+	_pile_sync(double_draw)
+	var strike := {"wait": 0.28, "do": "chime", "patron": "goldsmith", "fx": "gilt", "card": double_draw}
+	for i in mine.size():
+		if int(mine[i].id) == double_draw:
+			mine[i].gilt = true
+			strike["at"] = _mine_center(i)
+			break
+	_tally_add(strike)
+
+
+func _charm_cost() -> int:
+	return 4 if _mimics("fetch") else 2
+
+
+func _pot_owner() -> String:
+	return "mimic" if mimic_meal == "leprechaun" else "leprechaun"
+
+
+func _can_match() -> bool:
+	var q := false
+	var k := false
+	for c in deck:
+		if not c.neg and not c.star and not c.get("die", false) and not c.has("opts"):
+			q = q or c.rank == 12
+			k = k or c.rank == 13
+	return q and k
+
+
+func _mimic_action(id: String) -> bool:
+	if id == "mimic_feed":
+		mimic_preview = Feast.neighbor(self) if Feast.ready(self) else ""
+		market.page = 0
+		return true
+	if id == "mimic_confirm":
+		if not Feast.feed(self):
+			host.sfx("deny")
+		mimic_preview = ""
+		market.page = 0
+		return true
+	if id != "market_page":
+		mimic_preview = ""
+	return false
+
+
 func has(p: String) -> bool:
 	return _n(p) > 0
 
@@ -1248,6 +1372,8 @@ func has(p: String) -> bool:
 # How many of a patron are working for you: your own, and every Echo Bell copying it (the patron to a bell's right;
 # a bell beside a bell copies whatever that one copies). Effects that add up count each one.
 func _n(p: String) -> int:
+	if _mimics(p):
+		return _seats_for(p).size() + 1
 	if not patrons.has(p):
 		return 0
 	if hag_took == "" and not patrons.has("echo"):
@@ -1281,7 +1407,7 @@ func _seats_for(p: String) -> Array:
 	for i in patrons.size():
 		if i == held_at:
 			continue
-		if patrons[i] == p or (patrons[i] == "echo" and ECHO_OK.has(p) and _echo_target(i) == p):
+		if patrons[i] == p or (patrons[i] == "mimic" and p == mimic_meal and p != "") or (patrons[i] == "echo" and ECHO_OK.has(p) and _echo_target(i) == p):
 			out.append(i)
 	return out
 
@@ -1300,6 +1426,13 @@ func _hold_patron() -> void:
 
 
 func _remove_patron_at(i: int) -> void:
+	if patrons[i] == "mimic":
+		if mimic_meal == "leprechaun" and not patrons.has("leprechaun"):
+			lep_pot = 0
+		mimic_meal = ""
+	if patrons[i] == "ratking" and patrons.count("ratking") == 1:
+		rat_wins = 0
+	mimic_preview = ""
 	var held_at := _held_seat()
 	if i == held_at:
 		hag_took = ""
@@ -1332,12 +1465,71 @@ func _limit(h: Array = []) -> int:
 	return 21 + _n("moth") + (2 if has("kelpie") else 0)
 
 
-func _dealer_limit() -> int:
+func _high_dealer_limit() -> bool:
+	return _trick("moth_queen") or (dealer == "queen" and queen_phase >= 2)
+
+
+func _dealer_limit(visible_only: bool = false) -> int:
 	var flames := 0
-	for c in theirs:
-		if _hk(c) == "flame":
+	for i in theirs.size():
+		if visible_only and (_face_down(i) or (i == 1 and clock - flip_at < TURN_OVER * 0.5)):
+			continue
+		if _hk(theirs[i]) == "flame":
 			flames += 1
-	return (22 if _trick("moth_queen") or (dealer == "queen" and queen_phase >= 2) else 21) + (1 if _hag_uses("moth") else 0) + flames
+	return (22 if _high_dealer_limit() else 21) + (1 if _hag_uses("moth") else 0) + flames
+
+
+func _show_limits() -> bool:
+	return _limit() != 21 or _dealer_limit(true) != 21 or _free_pressure()
+
+
+func _limit_label(limit_value: int) -> String:
+	return Words.t("Limit %d") % limit_value
+
+
+func _score_width(value: String, cap: int, face: String) -> float:
+	var width: float = host.width(value, face)
+	if _show_limits():
+		width = maxf(width, host.width(_limit_label(cap), "label" if host.touch else "micro"))
+	return width + 8
+
+
+# Resolve the explanation from the same visible cap as the tag.
+# In particular, a face-down Flame must never enter a tooltip early.
+func _limit_note(cap: int, house_row: bool) -> String:
+	var parts := PackedStringArray(["21"])
+	if house_row:
+		var queen := _high_dealer_limit()
+		var stolen := _hag_uses("moth")
+		if queen:
+			parts.append("1 (%s)" % (Words.t("The Moth Queen") if _trick("moth_queen") else Words.t("Queen")))
+		if stolen:
+			parts.append("1 (%s)" % Words.t("Moth"))
+		var flames := cap - 21 - int(queen) - int(stolen)
+		if flames > 0:
+			parts.append("%d (%s)" % [flames, Words.t("FLAME")])
+	else:
+		if has("kelpie"):
+			parts.append("2 (%s)" % Words.t("Kelpie"))
+		if _n("moth") > 0:
+			parts.append("%d (%s)" % [_n("moth"), Words.t("Moth")])
+	return _limit_label(cap) + " = " + " + ".join(parts)
+
+
+func _score(at: Vector2, value: String, cap: int, tint: Color, face: String, house_row := false) -> void:
+	if not _show_limits():
+		_tag(at, value, tint, face)
+		return
+	var w := _score_width(value, cap, face)
+	var r := Rect2(at.x, at.y + 7 - (18 if host.touch else 15), w, 36 if host.touch else 30)
+	host.canvas.draw_colored_polygon(host.cut_rect(r, 3), Color(0.04, 0.03, 0.09, 0.9))
+	host.txt_c(r.get_center().x, r.position.y, value, face, tint)
+	host.txt_c(r.get_center().x, r.position.y + (18 if host.touch else 15), _limit_label(cap),
+		"label" if host.touch else "micro", host.TEAL if cap > 21 else host.MUTED)
+	if cap > 21 and phase in ["turn", "result", "insure"]:
+		host.hits.append(["limit/dealer" if house_row else "limit/player", r, false])
+		if r.has_point(host.pointer()):
+			tip = _limit_note(cap, house_row)
 
 
 # Does the dealer take another card on t? Normally she draws to 17. Against the Kelpie she plays freely: she can
@@ -1451,7 +1643,7 @@ func _to_beat() -> int:
 
 
 func _my_total() -> int:
-	return total(mine, _limit())
+	return 21 if royal_open else total(mine, _limit())
 
 
 # ---------------------------------------------------------------- rounds and games
@@ -1579,7 +1771,11 @@ func _begin_round() -> void:
 	if deck_id == "hunt":
 		dealer_stack = int(dealer_stack * 1.5)
 	dealer_stack = _oath_purse(dealer_stack)
-	for k in _n("horn"):
+	if _mimics("horn"):
+		dealer_stack *= 2
+	for k in _seats_for("horn"):
+		if patrons[k] == "mimic":
+			continue
 		dealer_stack = int(dealer_stack * 1.5)  # the Hunt Horn's price: every dealer's purse half again
 	if house_broken:
 		dealer_stack = _free_purse(fp_depth, int(_bets()[0]), queen_full)
@@ -1692,11 +1888,45 @@ func _bet_names() -> Array:
 	return ["Low", "High", "Pursuit"] if _hunt_table() else ["Low", "Bet", "High"]
 
 
-func _pursuit_hint() -> String:
-	var low := int(_bets()[0])
-	if _hunt_drain() > 0 and not (_final_table() and first_guard):
-		return Words.t("Pursuit   Win +%d, her purse -%d. Net win drains %d more.") % [2 * low, 5 * low, _hunt_drain()]
-	return Words.t("Pursuit   Win +%d, her purse -%d. Lose %d, she keeps it all.") % [2 * low, 5 * low, 3 * low]
+# Base figures, before hand bonuses and penalties. Show these separately
+# from the table message so the horn, gate and extra drain remain readable.
+func _pursuit_terms() -> Array:
+	var bets := _bets()
+	var low := int(bets[0])
+	var cost := int(bets[2])
+	return [Words.t("Pursuit · Base"), Words.t("Win %d, she loses %d") % [2 * low, 5 * low],
+		Words.t("Lose %d, she gains %d") % [cost, cost]]
+
+
+func _draw_pursuit(felt: Rect2, alpha: float) -> void:
+	if alpha <= 0.0:
+		return
+	var parts := _pursuit_terms()
+	var face := "micro"
+	var widths := PackedFloat32Array()
+	var w := 0.0
+	for f in (["read", "body", "label", "micro"] if host.touch else ["body", "label", "micro"]):
+		face = f
+		widths.clear()
+		w = 0
+		for label in parts:
+			var part_w := ceilf(host.width(label, f)) + 18
+			widths.append(part_w)
+			w += part_w
+		if w <= felt.size.x - 24:
+			break
+	var r := Rect2(roundf(felt.get_center().x - w * 0.5), felt.position.y + 208, w, 23)
+	var cv: CanvasItem = host.canvas
+	cv.draw_colored_polygon(host.cut_rect(r.grow(1), 4), Color(host.COPPER_LIT, alpha * 0.8))
+	cv.draw_colored_polygon(host.cut_rect(r, 4), Color("#171126", alpha * 0.97))
+	var x := r.position.x
+	var colors := [host.GOLD, host.TEAL, Color("#ffb49d")]
+	var dy := 2 if face == "read" else (3 if face == "body" else 5)
+	for i in 3:
+		if i:
+			cv.draw_rect(Rect2(x, r.position.y + 4, 1, 15), Color(host.COPPER_LIT, alpha * 0.65))
+		host.txt_c(x + floorf(widths[i] / 2), r.position.y + dy, parts[i], face, Color(colors[i], alpha))
+		x += widths[i]
 
 
 # The first stake comes from the boss. Subsequent base stakes rise by
@@ -1759,7 +1989,11 @@ func _free_purse(depth: int, low: int, last: int) -> int:
 		target = ceili(target * 1.5)
 	if _oath(2):
 		target = ceili(target * 1.25)
-	for i in _n("horn"):
+	if _mimics("horn"):
+		target *= 2
+	for i in _seats_for("horn"):
+		if patrons[i] == "mimic":
+			continue
 		target = ceili(target * 1.5)
 	return mini(FREE_PURSE_LIMIT, maxi(target, last + ceili(last * 0.25)))
 
@@ -1817,6 +2051,9 @@ var over_why := ""              # how the run ended, when it wasn't simply runni
 
 
 func _to_bet() -> void:
+	royal_open = false
+	double_draw = -1
+	rat_due = 0
 	open_hand = false
 	spun = ""  # Habetrot can only hold a spell for the deal on which she took it.
 	pursuit_unit = 0
@@ -1849,11 +2086,13 @@ func _to_bet() -> void:
 # Out of gold with the Leprechaun still seated (even one the Hag is holding): he sells himself for his pot before the
 # run can end (Zachary, 12 Dec: "i still had pot of gold so maybe that should auto sell if you cant cover").
 func _lep_cash_in() -> void:
-	var k := patrons.find("leprechaun")
+	var owner := _pot_owner()
+	var k := patrons.find(owner)
 	if k < 0:
 		return
-	var pot := _sell_price("leprechaun")
-	_undark("patron/leprechaun")
+	var pot := _sell_price(owner)
+	_end_rental("patron", owner)
+	_undark("patron/" + owner)
 	_remove_patron_at(k)
 	lep_pot = 0
 	gold += pot
@@ -1888,6 +2127,9 @@ func _bet(i: int) -> void:
 
 
 func _deal() -> void:
+	royal_open = false
+	double_draw = -1
+	rat_due = 0
 	if pile.size() < _cut_at() or house.size() < _cut_at():
 		_shuffle_shoe()
 		message = Words.t("The cut card: she reshuffles.")
@@ -2253,6 +2495,7 @@ func _run(action: String) -> void:
 				var keep: Dictionary = glam_extra[0]         # the Glamourer uses whichever face-up card suits her
 				glam_extra[0] = theirs[0]
 				theirs[0] = keep
+			royal_open = _royal_pair()
 			var note := _wager_deal()
 			if _can_insure():
 				held_note = note
@@ -2444,7 +2687,7 @@ func _outcome() -> Array:
 
 # The Cat Sith takes a tie half the time (Z, 12 Dec: "1-2 chance a tie counts as win"); each Cat is another chance.
 func _cat_tie() -> bool:
-	return rng.randf() < 1.0 - pow(0.5, _n("cat"))
+	return _mimics("cat") or rng.randf() < 1.0 - pow(0.5, _n("cat"))
 
 
 # Insurance is offered when an ace is face up on the dealer's side, you don't hold twenty-one yourself, and you can
@@ -2487,7 +2730,8 @@ func _naturals(note: String) -> void:
 		hidden = false
 		flip_at = clock
 		if me21 and they21:
-			_settle("win" if has("cat") and _cat_tie() else "push", "Both of you have twenty-one.")
+			var takes := has("cat") and _cat_tie()
+			_settle("win" if takes else "push", "Both of you have twenty-one.", takes and royal_open)
 		elif me21:
 			_settle("win", "Twenty-one on the deal!", true)
 		else:
@@ -2523,7 +2767,7 @@ const LESSONS := {
 }
 # The same lessons on the Hunt (Z, 12 Dec: the Queen is dead there, and your name's already won).
 const LESSONS_HUNT := {
-	"pursuit": "Pursuit, love? Risk %d gold. You win %d and I lose %d. If I win, I keep all %d, even with a full purse!",
+	"pursuit": "Pursuit, love? Risk %d gold. You win %d and I lose %d. If I win, I get your %d gold bet, even with a full purse!",
 	"lost": "Unlucky. On the Hunt, what you lose goes into my purse. Every dealer's the same.",
 	"purse": "You have 36 deals to empty my purse, love. Every loss fills it back up.",
 	"out": "Cleaned out! Seven more tables, three of them bosses. Beat the last and the realm lets you go.",
@@ -2635,7 +2879,7 @@ func _finish() -> void:
 	hidden = false
 	queue.clear()
 	dice_wait.clear()
-	var second := {"cards": mine, "stake": stake, "doubled": doubled}
+	var second := {"cards": mine, "stake": stake, "doubled": doubled, "draw_id": double_draw}
 	var before := gold
 	var won := false
 	var all_push := true
@@ -2644,6 +2888,7 @@ func _finish() -> void:
 		mine = h["cards"]
 		stake = int(h["stake"])
 		doubled = bool(h["doubled"])
+		double_draw = int(h.get("draw_id", -1))
 		var o := _outcome()
 		var resolved := _resolve_hand(str(o[0]), str(o[1]), bool(o[2]))
 		var how := str(resolved[0])
@@ -3058,6 +3303,9 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 		_tally_begin()
 		var spots := _card_spots()
 		var start := 0.75
+		if royal_open:
+			_tally_add({"wait": start, "do": "chime", "patron": "matchmaker"})
+			start = 0.35
 		if why.ends_with("The Cat takes ties."):
 			_tally_add({"wait": start, "do": "chime", "patron": "cat"})
 			start = 0.35
@@ -3100,8 +3348,11 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(snappedf(hp, 0.1)), "sum": base, "patron": "harper"})
 		if _my_total() == 21:
 			for seat in _seats_for("dragonfly"):
-				base *= 3
-				_tally_add({"wait": 0.5, "do": "mult", "text": "x3", "sum": base, "patron": "dragonfly", "seat": seat})
+				var dragon := 6 if patrons[seat] == "mimic" else 3
+				base *= dragon
+				_tally_add({"wait": 0.5, "do": "mult", "text": "x%d" % dragon, "sum": base, "patron": "dragonfly", "seat": seat})
+		if has("lonelyking"):
+			base = _stacked_win(base, "lonelyking")
 		base = _stacked_win(base, "wisp")
 		if has("magpie") and sh > 0:
 			var mg: int = sh * _n("magpie") * int(_bets()[0]) * (2 if has("banshee") else 1)
@@ -3109,8 +3360,9 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			_tally_add({"wait": 0.5, "do": "add", "text": "+%d" % mg, "sum": base, "patron": "magpie"})
 		if doubled:
 			for seat in _seats_for("redcap"):
-				base = ceili(base * 1.5)
-				_tally_add({"wait": 0.5, "do": "mult", "text": "x1.5", "sum": base, "patron": "redcap", "seat": seat})
+				var red := 3.0 if patrons[seat] == "mimic" else 1.5
+				base = ceili(base * red)
+				_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(red), "sum": base, "patron": "redcap", "seat": seat})
 		base = _stacked_win(base, "thorn")
 		if has("horn") and rounds_done > 0:
 			var hm := _run_multiplier("horn", _n("horn"))      # the Hunt Horn: every dealer you've run down
@@ -3151,15 +3403,16 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 				queens += 1 if int(c["rank"]) == 12 else 0
 				sevens += 1 if int(c["rank"]) == 7 else 0
 		if has("gancanagh") and queens > 0:
-			var gm := 1 + queens * _n("gancanagh")
+			var gm := 1 + queens * _n("gancanagh") + int(_mimics("gancanagh"))
 			base *= gm
 			_tally_add({"wait": 0.5, "do": "mult", "text": "x%d" % gm, "sum": base, "patron": "gancanagh"})
 		if has("salamander") and sevens == 3:
-			for k in _n("salamander"):
-				base *= 5                # (Z's sheet, 12 Dec: exactly three 7s is x5)
-				_tally_add({"wait": 0.5, "do": "mult", "text": "x5", "sum": base, "patron": "salamander"})
+			for seat in _seats_for("salamander"):
+				var heat := 10 if patrons[seat] == "mimic" else 5
+				base *= heat
+				_tally_add({"wait": 0.5, "do": "mult", "text": "x%d" % heat, "sum": base, "patron": "salamander", "seat": seat})
 		elif has("salamander") and sevens > 0:
-			var sm := 1 + sevens * _n("salamander")
+			var sm := 1 + sevens * _n("salamander") + int(_mimics("salamander"))
 			base *= sm
 			_tally_add({"wait": 0.5, "do": "mult", "text": "x%d" % sm, "sum": base, "patron": "salamander"})
 		if has("heron") and _my_total() <= 16 and why != MINUS_21:
@@ -3228,9 +3481,10 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 		if pursuit_unit > 0:
 			base -= pursuit_unit
 			_tally_add({"wait": 0.38, "do": "add", "text": Words.t("PURSUIT -%d") % pursuit_unit, "sum": base + bonus})
+		_smith_gild()
 		gold += base + bonus
 		if has("leprechaun"):
-			var dep: int = maxi(1, ceili((base + bonus) * 0.1))    # (no Echo: Zachary, 11 Dec)
+			var dep: int = maxi(1, ceili((base + bonus) * (0.2 if _mimics("leprechaun") else 0.1)))    # (no Echo: Zachary, 11 Dec)
 			lep_pot += dep
 			_tally_add({"wait": 0.4, "do": "chime", "patron": "leprechaun"})
 		var low: int = maxi(1, int(_bets()[0]))
@@ -3245,7 +3499,7 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 		cu_ready = true
 		var cost: int = stake
 		if bust:
-			cost *= 1 + _n("thorn")
+			cost *= 1 + _n("thorn") + int(_mimics("thorn"))
 		if _hag_uses("thorn"):
 			cost *= 2
 		if _shadow():
@@ -3253,7 +3507,7 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 		if _oath(5):
 			cost = ceili(cost * 1.25)
 		if has("mouse"):
-			cost = maxi(1, floori(cost * pow(0.9, _n("mouse"))))
+			cost = maxi(1, floori(cost * (0.8 * pow(0.9, _n("mouse") - 2) if _mimics("mouse") else pow(0.9, _n("mouse")))))
 			_chimes(["mouse"], 0.2)
 		if has("pixie"):
 			cost += _n("pixie")
@@ -3374,7 +3628,6 @@ func _ride_finish() -> bool:
 
 # Score the main deal after ALL split hands and before any end wager or reward.
 func _score_final_deal(before: int) -> void:
-	queen_guard_left = -1
 	if won_last and gold > before and dealer_stack > 0 and not hunt_guard_used:
 		var drain := _free_drain() if house_broken else mini(dealer_stack, _hunt_drain())
 		if drain > 0:
@@ -3412,6 +3665,8 @@ func _take_from_dealer(amount: int, minus_21: bool) -> void:
 # The end of a game, once its hand (or both hands) are paid: the wager, and whether you're out of gold.
 func _settle_end() -> void:
 	var end_note := _wager_end()
+	_rat_collect()
+	queen_guard_left = -1
 	_ride_deal()
 	if end_note != "":
 		message += "  " + end_note
@@ -3880,10 +4135,10 @@ func _draw_title(area: Rect2) -> void:
 	var beat_k := fposmod(t - TITLE_ONE, TITLE_BEAT) / TITLE_BEAT
 	var after := maxf(0.0, 1.0 - hit_age / 1.2) if landed else 0.0
 	if title_cards.is_empty():
-		# behind the double jack: 3, K, Q, 7, the fae numbers either side of the courts (Zachary, 10 Dec)
-		title_cards = [_card(3, 0), _card(13, 1), _card(12, 2), _card(7, 3)]
+		# Match the opening fan even if the title scene is unavailable.
+		title_cards = [_card(1, 0), _card(13, 1), _card(12, 2), _card(7, 3)]
 	if title_card == null:
-		title_card = _texture("res://art/arcade/title_card.png")
+		title_card = _texture("res://art/arcade/title/fae_fool.png")
 	if title_art.is_empty():
 		for part_ in ["sky", "hill", "trees_back", "trees_front", "logo"]:
 			title_art[part_] = _texture("res://art/arcade/title/%s.png" % part_)
@@ -4194,11 +4449,11 @@ func _draw_title(area: Rect2) -> void:
 			at.y += sin(t * 0.7) * 2.0                                       # a slow sway on top of the bob
 			spin += sin(t * 0.9) * 0.04
 		cv.draw_set_transform(at + shake, spin, Vector2(big, big))
-		cv.draw_colored_polygon(host.cut_rect(Rect2(-27, -39, 56, 84), 4), Color(0, 0, 0, 0.45))
+		cv.draw_colored_polygon(host.cut_rect(Rect2(-29, -39, 60, 84), 5), Color(0, 0, 0, 0.45))
 		var halo := (0.25 + 0.15 * sin(t * 3.0)) if landed else 0.5 * last_bar
 		if halo > 0.0:
-			cv.draw_colored_polygon(host.cut_rect(Rect2(-31, -45, 62, 90), 6), Color(0.94, 0.8, 0.38, halo))
-		cv.draw_texture_rect(title_card, Rect2(-28, -42, 56, 84), false)
+			cv.draw_colored_polygon(host.cut_rect(Rect2(-33, -45, 66, 90), 7), Color(0.94, 0.8, 0.38, halo))
+		cv.draw_texture_rect(title_card, Rect2(-30, -42, 60, 84), false)
 		if landed:
 			# a shine across the face: it sweeps by every few seconds
 			var sx := -60.0 + 120.0 * fposmod((hit_age + 0.4) / 3.6, 1.0)
@@ -4261,7 +4516,7 @@ func _draw_title(area: Rect2) -> void:
 		if logo == null:
 			_title_wings(Vector2(c.x, top) + shake, w + 8.0, t, fade)
 		# the subtitle in the name's own gold letters, letter-spaced, with a dark edge (no box)
-		var sub := "FAE CASINO"
+		var sub := Words.t("FAE CASINO")
 		var gap := 2.0
 		var sw: float = host.width(sub, "strong") + gap * (sub.length() - 1)
 		var sx := roundf(c.x - sw / 2.0)
@@ -4477,6 +4732,8 @@ func _tally_begin() -> void:
 
 
 func _tally_add(st: Dictionary) -> void:
+	if _mimics(str(st.get("patron", ""))) and not patrons.has(mimic_meal):
+		st["patron"] = "mimic"
 	if st.has("sum"):
 		var who := str(st.get("patron", ""))
 		if who != "" and tally_prev_sum >= 0 and int(st["sum"]) > tally_prev_sum:
@@ -4561,6 +4818,8 @@ func _tally_step(st: Dictionary) -> void:
 	var gold_col := Color("#f0cc60")
 	var who: String = str(st.get("patron", ""))
 	var at: Vector2 = st.get("at", _hand_at() + Vector2(0, -40))
+	if _mimics(who) and not patrons.has(who):
+		who = "mimic"
 	if who != "" and patrons.has(who):
 		# the seat that plays this step: a given one (each copy in turn), or the patron and every bell copying it
 		var seats: Array = [int(st["seat"])] if st.has("seat") else _seats_for(who)
@@ -4751,6 +5010,9 @@ func _wager_settle(hit: bool, tier: int = -1) -> String:
 		# The paid fee already includes every Hobgoblin at the time of the bet.
 		var win := maxi(1, ceili(float(stake) * pct * paid / (100.0 * low)))
 		gold += win
+		if has("ratking"):
+			rat_due = _rat_damage()
+			rat_wins += 1
 		wager_won_hand += win
 		_sparks(_hand_at() + Vector2(-70, 0), 14, Color("#7fd6b4"), 90.0)
 		_coins(_hand_at() + Vector2(-70, 0), side_at.position + Vector2(16, 24), clampi(win, 3, 10))
@@ -5014,7 +5276,8 @@ func _stand() -> void:
 				message = Words.t("The Fox snatches your %s: %d.") % [_card_name(gone), _my_total()]
 	if not split_wait.is_empty():
 		# this hand is done (over or not): put it aside and play the next
-		split_done.append({"cards": mine, "stake": stake, "doubled": doubled})
+		split_done.append({"cards": mine, "stake": stake, "doubled": doubled, "draw_id": double_draw})
+		double_draw = -1
 		mine = split_wait.pop_front()
 		stake = split_stake
 		doubled = false
@@ -5045,6 +5308,8 @@ func _stand() -> void:
 
 # The Redcap's fee for doubling: a tenth of the bet, at least 1 (each copy).
 func _redcap_fee() -> int:
+	if _mimics("redcap"):
+		return maxi(1, ceili(stake * 0.2)) + maxi(1, ceili(stake * 0.1)) * (_n("redcap") - 2)
 	return maxi(1, ceili(stake * 0.1)) * _n("redcap") if has("redcap") else 0
 
 
@@ -5106,6 +5371,7 @@ func _double() -> void:
 	host.sfx("gt_op_double", 1.0, -2.0)
 	_sparks(_hand_at() + Vector2(-60, 0), 8, Color("#f0cc60"))
 	_draw_mine()
+	double_draw = int(mine[-1]["id"])
 	_bust_check()                        # (a double no longer ends your turn: you may still cast, then end it)
 
 
@@ -5299,6 +5565,8 @@ func _describe(o: String) -> Array:
 	if o.begins_with("patron/"):
 		var id := o.substr(7)
 		var desc := Words.t(PATRONS[id][1])
+		if id == "mimic" and mimic_meal != "":
+			desc = _patron_text(Feast.MEALS[mimic_meal])
 		if SEASON_PATRONS.has(id):
 			desc += Words.t("  Match 2+ seasonal patrons to their suits in a win for a low bet per extra suit.")
 		return [Words.t("BARGAIN") if bool(PATRONS[id][3]) else Words.t("PATRON"), Words.t(PATRONS[id][0]), desc]
@@ -5373,7 +5641,7 @@ func _get_charm(id: String) -> void:
 
 # Paying for a charm as you use it (the Fetch's price): false if you can't.
 func _charm_hits_reserve() -> bool:
-	return has("fetch") and ((phase == "shop" and not _market_allows(2)) or (phase == "bet" and gold - 2 < int(_bets()[0])))
+	return has("fetch") and ((phase == "shop" and not _market_allows(_charm_cost())) or (phase == "bet" and gold - _charm_cost() < int(_bets()[0])))
 
 
 func _charm_warning() -> String:
@@ -5386,11 +5654,11 @@ func _spend_held(i: int) -> bool:
 			message = _charm_warning()
 			host.sfx("deny")
 			return false
-		if gold < 2:
-			message = Words.t("The Fetch wants 2 gold for every charm.")
+		if gold < _charm_cost():
+			message = _patron_text("The Fetch wants %d gold per charm.") % _charm_cost()
 			host.sfx("deny")
 			return false
-		gold -= 2
+		gold -= _charm_cost()
 	held.remove_at(i)
 	armed = -1
 	return true
@@ -5519,7 +5787,7 @@ func _grow_bloom(c: Dictionary) -> void:
 
 # Your charm slots, under the spells: each charm's little picture; a shadow copy edged in purple.
 func _draw_held(r: Rect2) -> void:
-	var caption := TableHud.word("CHARMS %d/%d%s") % [_held_used(), _charm_slots(), TableHud.word("  2 GOLD EACH") if has("fetch") else ""]
+	var caption := TableHud.word("CHARMS %d/%d%s") % [_held_used(), _charm_slots(), _patron_text("  %d GOLD EACH") % _charm_cost() if has("fetch") else ""]
 	var large: bool = host.touch and host.width(caption,"body") <= r.size.x
 	var face := "body" if large else "micro"
 	var span: float = minf(r.size.x, host.width(caption, face))
@@ -5762,6 +6030,8 @@ func _snapshot(at: String) -> Dictionary:
 	snapshot["rented"] = rented.duplicate(true)
 	snapshot["prism"] = prism.duplicate()
 	snapshot["cu_ready"] = cu_ready
+	snapshot["rat_wins"] = rat_wins
+	snapshot["mimic_meal"] = mimic_meal
 	snapshot["final_boss"] = final_boss
 	snapshot["route_reserved"] = true
 	snapshot["stake_reserved"] = true
@@ -5797,7 +6067,7 @@ func _enter_shop() -> void:
 	if dealer_stack <= 0:
 		beaten.append(_name())
 	if has("leprechaun"):
-		lep_pot = ceili(lep_pot * 1.1)         # the pot earns its interest
+		lep_pot = ceili(lep_pot * (1.2 if _mimics("leprechaun") else 1.1))         # the pot earns its interest
 		_chimes(["leprechaun"], 0.9)
 	if has("squirrel"):
 		gold += mini(100, int(gold / 5.0)) * _n("squirrel")
@@ -5843,12 +6113,13 @@ func _reroll_price() -> int:
 # Harper or Bee when it grows, not a second time when the bonus is read.
 func _run_multiplier(id: String, copies: int = 1) -> float:
 	match id:
+		"lonelyking": return 1.0 + maxi(0, seats - _seats_used()) * copies
 		"harper": return 1.0 + 0.5 * harp_stacks
 		"bee": return 1.0 + 0.1 * bee_stacks
 		"horn": return 1.0 + 0.2 * rounds_done * copies
-		"moonhare": return 1.0 + 0.5 * moon_run
+		"moonhare": return 1.0 + (1.0 if _mimics(id) else 0.5) * moon_run
 		"cusith": return pow(2.0, copies) if cu_ready else 1.0
-		"thorn", "wisp", "clurichaun": return 1.0 + copies
+		"thorn", "wisp", "clurichaun": return 1.0 + copies + int(_mimics(id))
 	return 1.0
 
 
@@ -5877,6 +6148,8 @@ func _patron_value(id: String, adding: bool = false) -> String:
 
 
 func _patron_status(id: String, adding: bool = false, seat: int = -1) -> String:
+	if id in ["lonelyking", "ratking", "goldsmith", "mimic"]:
+		return Feast.status(self, id, adding)
 	var value := _patron_value(id, adding)
 	var lead := Words.t("If taken" if adding else "Now")
 	match id:
@@ -5900,6 +6173,8 @@ func _patron_status(id: String, adding: bool = false, seat: int = -1) -> String:
 
 
 func _sell_price(id: String) -> int:
+	if id == "mimic" and mimic_meal == "leprechaun":
+		return maxi(_sell_price("leprechaun"), lep_pot)
 	if has("wyrm") and id != "leprechaun":
 		return 0
 	var half := maxi(1, _patron_price(id) / 2)
@@ -5983,7 +6258,7 @@ func _pool_reflects() -> void:
 		return
 	var pool: Array = []
 	for p in patrons:
-		if p != "pool":
+		if p not in ["pool", "mimic"]:
 			pool.append(p)
 	if pool.is_empty():
 		return
@@ -5998,7 +6273,9 @@ func _pool_reflects() -> void:
 func _unowned() -> Array:
 	var out: Array = []
 	for id in PATRONS:
-		if not patrons.has(id) and _unlocked("patron/" + str(id)):
+		if not _owns_patron(id) and _unlocked("patron/" + str(id)):
+			if id == "matchmaker" and not _can_match():
+				continue
 			# The Moon Deck starts without Queens. Offer rank specialists once their rank exists.
 			if id in ["gancanagh", "salamander"]:
 				var rank := 12 if id == "gancanagh" else 7
@@ -6068,8 +6345,9 @@ func _market_warning() -> String:
 func _can_reach_bet() -> bool:
 	var required := _next_low_bet() if house_broken or _hunt() else 1
 	var cash := _entry_gold(gold)
-	if cash < required and patrons.has("leprechaun") and _rent_left("patron", "leprechaun") != 0:
-		cash += _sell_price("leprechaun")
+	var owner := _pot_owner()
+	if cash < required and patrons.has(owner) and _rent_left("patron", owner) != 0:
+		cash += _sell_price(owner)
 	return cash >= required
 
 
@@ -6079,7 +6357,7 @@ func _can_buy(item: Dictionary) -> bool:
 	if str(item["kind"]) == "wager":
 		return wagers.size() < MAX_WAGERS and not wagers.has(str(item["id"]))
 	# (never a second of a patron you own: one bought from a pack could still be on a stall)
-	return str(item["kind"]) != "patron" or (_seats_used() < seats and not patrons.has(str(item["id"])))
+	return str(item["kind"]) != "patron" or (_seats_used() < seats and not _owns_patron(str(item["id"])))
 
 
 func _buy(i: int) -> void:
@@ -6164,7 +6442,7 @@ func _pack_pick(i: int) -> void:
 		message = Words.t("Free a charm slot first.")
 		host.sfx("deny")
 		return
-	if o.begins_with("patron/") and (_seats_used() >= seats or patrons.has(o.substr(7))):
+	if o.begins_with("patron/") and (_seats_used() >= seats or _owns_patron(o.substr(7))):
 		return
 	sell_what = ""
 	pack_choices.remove_at(i)
@@ -6814,7 +7092,10 @@ func _play_y(house_row: bool = false) -> float:
 func _player_right() -> float:
 	var count := split_wait.size() + split_done.size()
 	var spare := (64 if peeked else 0) + (maxi(66, 39 * count) if count > 0 else 0)
-	return felt_at.end.x - 44 - spare
+	var margin := 44.0
+	if _show_limits():
+		margin = maxf(margin, _score_width("00", _limit(), "strong") + 8)
+	return felt_at.end.x - margin - spare
 
 
 func _card_step(n: int, house_row: bool = false) -> float:
@@ -7588,6 +7869,8 @@ func press(id: String) -> void:
 		inspecting_patron = -1 if index == inspecting_patron else index
 		return
 	inspecting_patron = -1
+	if _mimic_action(id):
+		return
 	if market.active(self) and not deck_view:
 		if id == "market_accept":
 			market.commit(self, market.action)
@@ -8246,13 +8529,12 @@ func draw(area: Rect2) -> void:
 			cv.draw_colored_polygon(host.cut_rect(Rect2(their_at, ds), 3), Color(0.88, 0.2, 0.3, 0.28))
 	if not theirs.is_empty():
 		var shown := "?" if (hidden and not open_hand) or _shades_dark() else str(total(theirs, _dealer_limit()))
-		if _free_pressure() and shown != "?":
-			shown += "/" + str(_dealer_limit())
+		var cap := _dealer_limit(true)
 		var total_x := dx + (shown_cards - 1) * dstep + ds.x + 4
-		var tag_width: float = host.width(shown, "strong" if host.touch else "micro") + 8
+		var tag_width: float = _score_width(shown, cap, "strong" if host.touch else "micro")
 		if total_x + tag_width > _shoe_at().x - 36:
 			total_x = dx - tag_width - 4
-		_tag(Vector2(total_x, dy + ds.y * 0.5 - 7), shown, host.SCREEN_TEXT, "strong" if host.touch else "micro")
+		_score(Vector2(total_x, dy + ds.y * 0.5 - 7), shown, cap, host.SCREEN_TEXT, "strong" if host.touch else "micro", true)
 	var say := message
 	if switch_pick and phase == "turn":
 		say = Words.t("Switch: %s which of her two cards to take.") % host.click_word().to_lower()
@@ -8262,9 +8544,7 @@ func draw(area: Rect2) -> void:
 	if phase == "bet":
 		say = "Place your bet. Bankrupt her to win back your name." if dealer == "queen" else Words.t("Place your bet. Empty her stack before game %d for a big prize.") % GAMES
 		if _hunt_table():
-			say = _pursuit_hint()
-			if round_no == 1 and game_no == 1 and said_t > 0.0:
-				say = "High pays more. Pursuit empties her purse faster."
+			say = "High pays more. Pursuit empties her purse faster."
 		if _hunt_game():
 			say = "The horn sounds: this game is the Hunt. Bets doubled."
 		if _final_table():
@@ -8296,10 +8576,10 @@ func draw(area: Rect2) -> void:
 				say = Words.t("She draws to match you. Each Flame raises her limit by 1.")
 			if _free_drain() > 0:
 				say = Words.t("A net win drains %d extra from her purse.") % _free_drain()
-		if _hunt_table() and host.hover == "bet/2":
-			say = _pursuit_hint()
 	# Bring back the hint as the nameplate clears the felt.
 	var hint_alpha := smoothstep(2.85, 3.15, clock - af_at) if af_kind == "encounter" and phase == "bet" else 1.0
+	if phase == "bet" and _hunt_table():
+		_draw_pursuit(felt, hint_alpha)
 	if preview_swap and glam_extra.is_empty():
 		var before := Words.t("YOUR TOTAL %d") % _my_total()
 		var after := CardReadout.projected(self, theirs[0], _face_down(0))
@@ -8348,7 +8628,7 @@ func draw(area: Rect2) -> void:
 	if not mine.is_empty():
 		var t := _my_total()
 		var label_y := py + ps.y * 0.5 - 7
-		_tag(Vector2(px + (mine.size() - 1) * pstep + ps.x + 4, label_y), str(t), host.RED if t > _limit() else host.GOLD, "strong" if host.touch else "micro")
+		_score(Vector2(px + (mine.size() - 1) * pstep + ps.x + 4, label_y), str(t), _limit(), host.RED if t > _limit() else host.GOLD, "strong" if host.touch else "micro")
 		var bet := "%s %d%s%s%s" % [Words.t("PURSUIT") if pursuit_unit > 0 else Words.t("BET"), stake, Words.t("  WARD") if warded else "", Words.t("  TITHE") if tithed else "",
 			("  +" + Words.t(WAGERS[wager_on][0]).to_upper()) if wager_paid > 0 else ""]
 		var bet_face := "body" if host.touch and host.width(bet, "body") <= px - felt.position.x - 16 else "micro"
@@ -8986,6 +9266,7 @@ func _reorder(from: int, at: Vector2) -> void:
 	if from < 0 or from >= patrons.size() or to < 0 or to == from:
 		return
 	var held_at := _held_seat()
+	mimic_preview = ""
 	var p: String = patrons[from]
 	patrons.remove_at(from)
 	to = mini(to, patrons.size())
@@ -9089,6 +9370,8 @@ var seat_focus_at := -1.0
 # One draw path for the table, offers, inspection, dragging and the Grimoire.
 func _draw_print(id: String, pic: Rect2, accent: Color, beat: float, rim_kind: int) -> void:
 	var cv: CanvasItem = host.canvas
+	if id == "mimic" and mimic_meal != "" and phase != "book" and Feast.draw_meal(self, pic, beat, accent, rim_kind):
+		return
 	if PatronMotion.draw(cv, id, pic, accent, beat, rim_kind):
 		return
 	# A newly added Patron may only have a still image.
@@ -9223,6 +9506,8 @@ func _patron_card(i: int, r: Rect2, carried: bool = false) -> void:
 		cv.draw_colored_polygon(host.cut_rect(r.grow(-1), 3), host.PANEL)
 	var trim: Color = Color("#ff8496") if bargain or taken else (host.GOLD if bright else Color("#ac8adc"))
 	var beat := clampf((clock - seat_focus_at) / PatronMotion.SPAN, 0.0, 1.0) if hot else 0.0
+	if id in Feast.ANIMATED and since >= 0 and since < PatronMotion.SPAN:
+		beat = since / PatronMotion.SPAN
 	var pic := r.grow(-5)
 	pic.size.y -= 2
 	var edge_col := Color("#8564bb") if cursed else trim
@@ -9779,11 +10064,12 @@ func _draw_stats(felt: Rect2) -> void:
 	var st := _stats()
 	var hands := int(st.get("hands", 0))
 	var wins := int(st.get("wins", 0))
+	var record := int(host.best.get("cards", 0))
 	var rows: Array = [
 		["RUNS STARTED", str(st.get("runs", 0))],
 		["NAMES WON BACK", str(st.get("queens", 0))],
 		["DEALERS BEATEN", str(st.get("dealers", 0))],
-		["BEST RUN", Words.t("%d DEALERS") % int(host.best.get("cards", 0))],
+		["BEST RUN", Words.t("%d DEALER" if record == 1 else "%d DEALERS") % record],
 		["HANDS PLAYED", str(hands)],
 		["HANDS WON", ("%d  (%d%%)" % [wins, roundi(100.0 * wins / hands)]) if hands > 0 else "0"],
 		["BEST PAYOUT", str(st.get("payout", 0)) + _gold_suffix(int(st.get("payout_power", 0)))],
@@ -10154,8 +10440,19 @@ func _draw_mountain() -> void:
 	if shown <= 0:
 		return
 	var m := _mountain_at()
-	FeltFX.draw_stack(host.canvas, m, shown)
-	if Rect2(m - Vector2(40, 58), Vector2(84, 64)).has_point(host.pointer()):
+	var chip_area := Rect2(m - Vector2(40, 58), Vector2(84, 64))
+	if phase == "bet" and _hunt_table():
+		# Use one row for the short space under the Pursuit explanation.
+		var piles := FeltFX.stacks(shown)
+		var x := maxf(felt_at.position.x + 22, m.x - 8 * (piles.size() - 1))
+		chip_area = Rect2(x - 8, m.y - 22, piles.size() * 16, 28)
+		for pile: Vector4i in piles:
+			for j in pile.w:
+				FeltFX.draw_chip(host.canvas, Vector2(x, m.y - j * 2), pile.z, j > 0)
+			x += 16
+	else:
+		FeltFX.draw_stack(host.canvas, m, shown)
+	if chip_area.has_point(host.pointer()):
 		tip = Words.t("Your chips: %d gold.") % gold
 
 
@@ -10494,7 +10791,11 @@ func _draw_over(felt: Rect2) -> void:
 		var v := str(roundi(float(rows[i][1]) * k))
 		host.txt(Vector2(r.position.x + 14, y - 2), str(rows[i][0]), "label", soft)
 		host.txt(Vector2(r.end.x - 14 - host.width(v, "label"), y - 2), v, "label", host.IVORY)
-	host.txt_c(r.get_center().x, r.position.y + 106, (Words.t("A new best!") if new_best else Words.t("Best: %d dealers") % int(host.best.get("cards", 0))) + (Words.t("   Oath %d") % oath if oath > 0 else ""), "label", host.TEAL)
+	var record := int(host.best.get("cards", 0))
+	var label := Words.t("A new best!") if new_best else Words.t("Best: %d dealer" if record == 1 else "Best: %d dealers") % record
+	if oath > 0:
+		label += Words.t("   Oath %d") % oath
+	host.txt_c(r.get_center().x, r.position.y + 106, label, "label", host.TEAL)
 	cv.draw_rect(Rect2(r.position.x + 12, r.position.y + 122, r.size.x - 24, 1), Color(tone, 0.6))
 	# the most valuable patron: the one whose multipliers and adds brought in the most gold this run
 	var mvp := ""

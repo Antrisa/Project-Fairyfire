@@ -58,14 +58,27 @@ var mobile_type: MobileType
 var backdrop := Rect2()
 var _window := Vector2.ZERO
 var _safe := Rect2()
+var _cutout := Rect2()
 var _inset_check := 0.0
+var _bars := preload("res://scripts/window_bars.gd").new()
 var menu = null                # scripts/menus.gd: the main menu, Settings, pause, credits (main.gd makes it)
 var top: Node2D                 # where the menus draw: above the table and above the opening scene
 
 signal left(from_phase: String)  # the game asked to close (Esc): main.gd decides what that means here
 
 
+# A practice table borrows the menu canvas. It needs no input handlers,
+# process loop, save manager or second set of controller connections.
+var practice := false
+
+
 func _ready() -> void:
+	if practice:
+		visible = false
+		set_process(false)
+		return
+	if adaptive:
+		_bars.refresh()
 	layer = 18
 	canvas = Node2D.new()
 	add_child(canvas)
@@ -76,14 +89,23 @@ func _ready() -> void:
 	visible = false
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_inset_check = 0.0
+
+
 # A rotation can move the camera cutout without changing the window dimensions.
 func _sync_layout(delta: float) -> void:
 	var size := get_viewport().get_visible_rect().size
 	_inset_check -= delta
-	if _window == size and _inset_check > 0:
+	if _window != size or _inset_check <= 0.0:
+		_inset_check = 0.20
+		_cutout = Rect2(DisplayServer.get_display_safe_area()) if OS.has_feature("mobile") else Rect2()
+		_bars.refresh()
+	# Match a rotated cutout with the same frame's Android measurements.
+	if _window == size and _bars.pending:
 		return
-	_inset_check = 0.25
-	var safe := Rect2(DisplayServer.get_display_safe_area()) if OS.has_feature("mobile") else Rect2()
+	var safe := _bars.usable(size, _cutout)
 	if _window != size or _safe != safe:
 		_fit_window(size, safe)
 
@@ -588,7 +610,9 @@ func _draw_all() -> void:
 	MobileLayout.frame(canvas, view.size, MobileLayout.shop_extra(game.phase, view.size.x))
 	# the title row
 	var tx := inner.position.x + 8
-	if touch and _pause_shown():
+	if practice:
+		txt(Vector2(tx, inner.position.y + 2), "Practice", "strong", OCHRE)
+	elif touch and _pause_shown():
 		# fingers have no Esc: in a run the name makes way for a button to the pause menu (Z 12 Dec: on-screen
 		# buttons for keys). Top left, because the dealer crystals run along the rest of this row.
 		preload("res://scripts/table_hud.gd").menu(self)
