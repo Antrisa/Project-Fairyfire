@@ -45,6 +45,18 @@ func _tap(id: String) -> void:
 	await _frame()
 
 
+func _trade_tap(id: String) -> void:
+	var targets: Array = host.menu_hits.filter(func(t): return t[0] == id)
+	_check(targets.size() == 1, "Trade target " + id)
+	if targets.is_empty():
+		return
+	var at: Vector2 = targets[0][1].get_center()
+	_finger(at, true)
+	_finger(at, false)
+	host.top.queue_redraw()
+	await _frame()
+
+
 func _run() -> void:
 	if not InputMap.has_action("cancel"):
 		InputMap.add_action("cancel")
@@ -98,7 +110,29 @@ func _run() -> void:
 	await _tap("held/0")
 	_check(game.held.size() == 1 and host.touch_armed == "held/0", "Preview charm")
 	await _tap("touch_confirm")
-	_check(game.held.is_empty() and game.phase == "pick", "Confirm charm")
+	_check(game.held.size() == 1 and game.phase == "pick", "Keep the charm until a target is accepted")
+	var target: Dictionary = game.pick_cards[0]
+	await _tap("pick/0")
+	_check(game.held.is_empty() and target.gilt and game.phase == "bet", "Confirm charm on its target")
+	host.menu = host.Menus.new(host, null)
+	game.phase = "turn"
+	game.held = [{"id":"ember", "dark":false}]
+	game.mine = [game._card(7, 0), game._card(8, 1)]
+	game.mine[0].silver = true
+	game.mine[0].rainbow = true
+	await _frame()
+	await _tap("held/0")
+	await _tap("hand/0")
+	host.top.queue_redraw()
+	await _frame()
+	await _trade_tap("no")
+	_check(game.held.size() == 1 and game.mine[0].silver, "Touch Cancel keeps original and charm")
+	await _tap("hand/0")
+	host.top.queue_redraw()
+	await _frame()
+	await _trade_tap("yes")
+	_check(game.held.is_empty() and game.mine[0].get("ember",0) == 3 and not game.mine[0].has("silver") and game.mine[0].rainbow, "Touch Replace keeps Rainbow")
+	host.menu = null
 	game.phase = "shop"
 	game.gold = 100
 	game._stock()

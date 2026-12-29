@@ -39,6 +39,9 @@ const FeltFX := preload("res://art/arcade/felt_fx/felt.gd")
 const HandPayout := preload("res://art/arcade/felt_fx/payout.gd")
 const UiFrames := preload("res://scripts/ui_frames.gd")
 const CardReadout := preload("res://scripts/card_readout.gd")
+const Effects := preload("res://scripts/card_effects.gd")
+const Finishes := preload("res://scripts/card_finishes.gd")
+const Burn := preload("res://scripts/ember_burn.gd")
 const CharmBar := preload("res://scripts/charm_bar.gd")
 const DealRoute := preload("res://art/arcade/felt_fx/deal_route.gd")
 const SHOE_LEVELS := preload("res://art/arcade/felt_fx/shoe_levels.png")
@@ -62,7 +65,7 @@ const SPELLS := {
 	# 10 Dec, the second batch (Zachary: "a mix of all three"). Claude's picks.
 	"swap": ["Switch", "Trade your last card for the dealer's face-up card.", "#5ad0d0"],
 	"hush": ["Hush", "The dealer can take only one more card this game.", "#8a9cc0"],
-	"goldleaf": ["Goldleaf", "For the rest of this round, every face card in your hand turns gold, for good.", "#ffd75a"],
+	"goldleaf": ["Goldleaf", "This round, permanently gild face cards with no finish.", "#ffd75a"],
 	# The full version's spells (12 Dec, the content plan; Claude's drafts)
 	"hex": ["Hex", "The dealer's next card is a shadow: it counts minus its value.", "#9a6ad0"],
 	# (Stall, "the dealer stops on 16", came out on Z's sheet, 12 Dec; its code stays, unreachable)
@@ -75,7 +78,7 @@ const PATRONS := {
 	"lonelyking": ["The Lonely King", "Each empty Patron slot adds x1 to your win multiplier.", 8, false],
 	"ratking": ["The Rat King", "Won wagers drain 1 Low bet from the dealer. After 3 wins drain 2, after 6 drain 3.", 6, false],
 	"matchmaker": ["The Matchmaker", "An opening King and Queen count as a natural 21.", 6, false],
-	"goldsmith": ["The Goldsmith", "Win a Double to permanently gild the card you drew.", 6, false],
+	"goldsmith": ["The Goldsmith", "Win a Double to gild the drawn card if it has no finish.", 6, false],
 	"mimic": ["Hungry Mimic", "At the market, eat a compatible Patron on the right and its slot. Double its effect.", 6, true],
 	"magpie": ["Magpie", "Each winning shadow adds a low bet. Banshee doubles this bonus.", 6, false],
 	"hare": ["Spring Hare", "Each Spring card in a winning hand adds x0.5 to the win.", 6, false],
@@ -468,7 +471,7 @@ const CHARMS := {
 	"dye2": ["Autumn Dye", "Turn a card to the Autumn court."],
 	"dye3": ["Winter Dye", "Turn a card to the Winter court."],
 	"die": ["Die Dye", "Turn a card into a die card: when it's dealt it rolls two dice, and you pick one or both."],
-	"seal_red": ["Rainbow Seal", "Seal a spell: it can be cast twice a round. Or seal a card: x1.5 in a winning hand."],
+	"seal_red": ["Rainbow Seal", "Cast a spell twice per round, or seal a card for x1.5 on a win. Stacks with any finish."],
 	"seal_shadow": ["Shadow Seal", "Turn a spell or a patron dark: it takes up no slot. Each new dealer, every dark one takes 10% of your gold."],
 	"seal_glass": ["Glass Seal", "Seal a spell: cast it as often as you like, but each cast has a 1 in 4 chance to shatter it."],
 	"ace": ["Fairy Ring", "Turn a card into an Ace."],
@@ -479,8 +482,8 @@ const CHARMS := {
 	"bloom": ["Seed of Spring", "Plant a bloom: +1 gold in a winning hand, and it grows by 1 every time it does."],
 	"seal_gold": ["Gold Seal", "Seal a spell: each cast pays the low bet for every card in your hand."],
 	# The full version's charms (12 Dec, the content plan; Claude's drafts)
-	"crystal": ["Crystal Dew", "A crystal card: x2 in a winning hand. 1 in 4 it breaks after."],
-	"ember": ["Ember", "Light a card: x1.5 in a winning hand. It burns out after three wins."],
+	"crystal": ["Crystal Dew", "x2 on a win. The card then has a 1 in 4 chance of shattering."],
+	"ember": ["Ember", "x1.5 on a win. The third win destroys the card."],
 	"seal_moon": ["Moonstone Seal", "Seal a spell: each cast has a 1 in 3 chance to cost nothing."],
 	# (Z's sheet, 12 Dec)
 	"drops": ["Rainbow Drops", "One of your patrons, at random, is sealed with rainbow: wins pay x1.5. Every other patron is destroyed."],
@@ -732,6 +735,7 @@ var message := ""
 var queue: Array = []           # [seconds, action]
 var offers: Array = []
 var pick_kind := ""
+var finish_slot := -1  # Spend a held finish only when its target is confirmed.
 var pick_cards: Array = []
 var swap_new := ""              # the spell waiting to replace one of your five
 var resume_to := "advance"      # where a reward, charm or pack leads when it's done: "advance", "shop" or "enter_shop"
@@ -1036,6 +1040,7 @@ func _fresh_run() -> void:
 	house_broken = false
 	games_won = 0
 	held.clear()
+	finish_slot = -1
 	charm_bar.page = 0
 	armed = -1
 	fp_depth = 0
@@ -1318,10 +1323,9 @@ func _smith_gild() -> void:
 	if not doubled or double_draw < 0 or not has("goldsmith"):
 		return
 	var original = _twin({"id": double_draw})
-	if original == null or original.gilt:
+	if original == null or not Effects.can_gild(original):
 		return
-	original.gilt = true
-	_pile_sync(double_draw)
+	_set_finish(original, "gilt")
 	var strike := {"wait": 0.28, "do": "chime", "patron": "goldsmith", "fx": "gilt", "card": double_draw}
 	for i in mine.size():
 		if int(mine[i].id) == double_draw:
@@ -2067,6 +2071,13 @@ func _to_bet() -> void:
 	hag_seat = -1
 	message = ""
 	phase = "bet"
+	if deck.is_empty():
+		phase = "over"
+		over_at = clock
+		over_why = Words.t("You have no cards left.")
+		new_best = host.record(rounds_done)
+		host.sfx("gt_over")
+		return
 	# free play: if you can't cover her lowest bet, you're out (Zachary, 10 Dec: "if you can't cover the bet then
 	# it's another game over")
 	var minimum := int(_bets()[0]) if house_broken or _hunt() else 1
@@ -2269,14 +2280,13 @@ func _hk(c: Dictionary) -> String:
 
 # A change to a card in your deck reaches its copy waiting in the shoe (or takes it out, if it's gone from the deck).
 func _pile_sync(id: int) -> void:
-	for k in pile.size():
+	var original = _twin({"id": id})
+	for k in range(pile.size()-1, -1, -1):
 		if int(pile[k]["id"]) == id:
-			var twin = _twin(pile[k])
-			if twin == null:
+			if original == null:
 				pile.remove_at(k)
 			else:
-				pile[k] = (twin as Dictionary).duplicate(true)
-			return
+				pile[k] = (original as Dictionary).duplicate(true)
 
 
 func _draw_mine() -> void:
@@ -2462,6 +2472,7 @@ func _run(action: String) -> void:
 			if _trick("cailleach") and mine.is_empty() and not frost_card.is_empty():
 				var fc: Dictionary = frost_card.duplicate(true)   # the Cailleach: your frozen first card, back again
 				_uid += 1
+				fc["frozen_from"] = int(frost_card.id)
 				fc["id"] = _uid
 				fc["frozen"] = true
 				_take(fc)
@@ -3302,6 +3313,7 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 		# the count: every card, then the bet, each multiplier, each bonus, and the payout (10 Dec)
 		_tally_begin()
 		var spots := _card_spots()
+		var broken := {}
 		var start := 0.75
 		if royal_open:
 			_tally_add({"wait": start, "do": "chime", "patron": "matchmaker"})
@@ -3371,17 +3383,11 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 
 		for k in mine.size():
 			var c: Dictionary = mine[k]
-			if bool(c.get("crystal", false)):    # Crystal Dew: x2, and 1 in 4 it shatters out of your deck
+			if bool(c.get("crystal", false)):
 				base *= 2
-				var gone := rng.randf() < 0.25
-				_tally_add({"wait": 0.5, "do": "mult", "card": int(c["id"]), "at": spots[k], "text": Words.t("CRYSTAL x2") + (", SHATTERS" if gone else ""), "sum": base, "patron": "", "fx": "crystal"})
-				if gone:
-					c["crystal"] = false
-					for j in deck.size():
-						if int(deck[j]["id"]) == int(c["id"]):
-							deck.remove_at(j)
-							break
-					sounds_due.append([1.0, "gt_shatter", 1.3, -6.0])
+				if rng.randf() < 0.25:
+					broken[k] = "crystal"
+				_tally_add({"wait": 0.5, "do": "mult", "card": int(c.id), "at": spots[k], "text": Words.t("CRYSTAL x2"), "sum": base, "patron": "", "fx": "crystal"})
 		for k in mine.size():
 			if bool(mine[k].get("rainbow", false)):     # a Rainbow-sealed card: x1.5
 				base = ceili(base * 1.5)
@@ -3452,14 +3458,16 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 					"sum": base + bonus, "patron": who, "fx": "bloom" if int(c.get("bloom", 0)) > 0 else ("gilt" if bool(c["gilt"]) else "")})
 		for k in mine.size():
 			var c: Dictionary = mine[k]
-			if int(c.get("ember", 0)) > 0:  # Ember: x1.5, and one win nearer burning out (Z, 12 Dec: it should scale)
+			if int(c.get("ember", 0)) > 0:
 				base = ceili(base * 1.5)
-				c["ember"] = int(c["ember"]) - 1
-				var tw = _twin(c)
-				if tw != null:
-					tw["ember"] = c["ember"]
-				_tally_add({"wait": 0.4, "do": "mult", "card": int(c["id"]), "at": spots[k], "text": "EMBER x1.5" if int(c["ember"]) > 0 else "EMBER x1.5, OUT",
-					"sum": base + bonus, "patron": "", "fx": "ember"})
+				var left := int(c.ember) - 1
+				if left == 0:
+					broken[k] = "ember"
+				else:
+					_update_counter(c, "ember", left)
+					c["ember_wait"] = true
+				_tally_add({"wait": 0.4, "do": "mult", "card": int(c.id), "at": spots[k], "text": Words.t("EMBER x1.5"),
+					"sum": base + bonus, "patron": "", "fx": "ember", "burn": c})
 		for k in mine.size():
 			var c: Dictionary = mine[k]
 			if not bool(c.get("clover", false)):
@@ -3481,6 +3489,11 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 		if pursuit_unit > 0:
 			base -= pursuit_unit
 			_tally_add({"wait": 0.38, "do": "add", "text": Words.t("PURSUIT -%d") % pursuit_unit, "sum": base + bonus})
+		# Pay the entire hand first, even for a sealed Crystal or the last Ember.
+		for k in broken:
+			var c: Dictionary = mine[k]
+			_destroy_played(c)
+			_tally_add({"wait": 0.62 if broken[k]=="ember" else 0.3, "do": "spent", "face": c, "kind": broken[k], "at": spots[k]})
 		_smith_gild()
 		gold += base + bonus
 		if has("leprechaun"):
@@ -4813,6 +4826,20 @@ func _card_fx(kind: String, at: Vector2) -> void:
 				"life": 1.0, "col": col, "ph": rng.randf_range(0, TAU)})
 
 
+func _show_spent(st: Dictionary, skipped: bool) -> void:
+	var c: Dictionary = st.face
+	c["spent"] = st.kind
+	c["spent_at"] = clock - (1.0 if skipped else 0.0)
+	if skipped:
+		return
+	var ember: bool = st.kind == "ember"
+	var label := Words.t("BURNED UP") if ember else Words.t("SHATTERED")
+	var col := Color("#ff9a50") if ember else Color("#9fe0ff")
+	_word(st.at + Vector2(0, -6), label, col)
+	if not ember:
+		host.sfx("gt_shatter", 1.3, -6.0)
+
+
 func _tally_step(st: Dictionary) -> void:
 	var note: float = minf(2.2, pow(2.0, float(PENTA[mini(tally_n, PENTA.size() - 1)]) / 12.0))   # (up to just past an octave)
 	var gold_col := Color("#f0cc60")
@@ -4833,6 +4860,9 @@ func _tally_step(st: Dictionary) -> void:
 			_critter(who, _seat_rect(seats[0]).get_center(), _hand_at())
 		if not st.has("at"):
 			at = _seat_rect(seats[0]).position + Vector2(PATRON_W / 2.0, -10)
+	if st.has("burn") and st.burn.has("ember_wait"):
+		st.burn.erase("ember_wait")
+		st.burn["ember_at"] = clock
 	if st.has("card"):
 		card_pop[int(st["card"])] = clock
 	if str(st.get("fx", "")) != "":
@@ -4841,6 +4871,8 @@ func _tally_step(st: Dictionary) -> void:
 		tally_sum = int(st["sum"])
 		tally_bump = clock
 	match str(st["do"]):
+		"spent":
+			_show_spent(st, false)
 		"chime":
 			pass
 		"card":
@@ -4899,10 +4931,15 @@ func _climb(amt: int, span: float) -> void:
 func _tally_skip() -> void:
 	var paid := false
 	for st in tally:
+		if st.has("burn"):
+			st.burn.erase("ember_wait")
+			st.burn.erase("ember_at")
 		# The final step may be a wager even if every payout already played.
 		if st.has("sum"):
 			tally_sum = int(st["sum"])
 		match str(st["do"]):
+			"spent":
+				_show_spent(st, true)
 			"pay":
 				gold_hold += int(st["amount"])
 				paid = true
@@ -5186,6 +5223,7 @@ func _advance() -> void:
 
 
 func _resume() -> void:
+	finish_slot = -1
 	if pack_left > 0 and not pack_choices.is_empty():
 		phase = "pack"               # a mega pack: keep another
 		return
@@ -5648,7 +5686,7 @@ func _charm_warning() -> String:
 	return _market_warning() if phase == "shop" else Words.t("Keep %d gold for Low.") % int(_bets()[0])
 
 
-func _spend_held(i: int) -> bool:
+func _can_spend_held() -> bool:
 	if has("fetch"):
 		if _charm_hits_reserve():
 			message = _charm_warning()
@@ -5658,6 +5696,13 @@ func _spend_held(i: int) -> bool:
 			message = _patron_text("The Fetch wants %d gold per charm.") % _charm_cost()
 			host.sfx("deny")
 			return false
+	return true
+
+
+func _spend_held(i: int) -> bool:
+	if not _can_spend_held():
+		return false
+	if has("fetch"):
 		gold -= _charm_cost()
 	held.remove_at(i)
 	armed = -1
@@ -5670,6 +5715,14 @@ func _held_press(i: int) -> void:
 	var id := str(held[i]["id"])
 	if id == "false_trail":
 		_throw_trail(i)
+		return
+	var select_finish := id in Effects.FINISHES and phase in ["shop", "bet"]
+	var select_seal := id == "seal_red" and phase in ["shop", "bet", "turn"]
+	if select_finish or select_seal:
+		if not _can_spend_held():
+			return
+		resume_to = phase
+		_use_charm(id, i)
 		return
 	if phase == "turn":
 		if id.begins_with("seal_"):
@@ -5693,13 +5746,15 @@ func _held_press(i: int) -> void:
 
 
 # The armed charm, on a card in your hand: it changes here and now, and in your deck for good.
-func _held_on_card(k: int) -> void:
+func _held_on_card(k: int, confirmed: bool = false) -> void:
 	if phase != "turn" or armed < 0 or armed >= held.size() or k < 0 or k >= mine.size():
 		return
 	var id := str(held[armed]["id"])
 	var c: Dictionary = mine[k]
-	if bool(c["star"]) or (id == "banish" and mine.size() < 2):
+	if bool(c["star"]) or (id == "banish" and (mine.size() < 2 or deck.size() <= 1)):
 		host.sfx("deny")
+		return
+	if not confirmed and _confirm_finish(c, id, _held_on_card.bind(k, true)):
 		return
 	if not _spend_held(armed):
 		return
@@ -5708,9 +5763,8 @@ func _held_on_card(k: int) -> void:
 		"shadow":
 			c["neg"] = true
 			if twin != null: twin["neg"] = true
-		"gilt":
-			c["gilt"] = true
-			if twin != null: twin["gilt"] = true
+		"gilt", "ember", "bloom", "silver", "crystal", "clover":
+			_set_finish(c, id)
 		"even", "odd", "die":
 			for d in ([c, twin] if twin != null else [c]):
 				if id == "die":
@@ -5723,15 +5777,13 @@ func _held_on_card(k: int) -> void:
 			_ask_pick(c)             # it rolls (or offers its three) right there in your hand
 		"mirror":
 			var copy: Dictionary = _card(int(c["rank"]), int(c["suit"]), bool(c["neg"]), false, bool(c["gilt"]))
-			for key in ["clover", "silver", "bloom", "die", "opts", "crystal", "ember", "rainbow"]:
-				if c.has(key): copy[key] = c[key]
+			Effects.mirror(c, copy)
 			deck.append(copy)
 			message = Words.t("A copy of it goes into your deck.")
 		"banish":
 			_break_card(mine[k], _mine_center(k))
 			mine.remove_at(k)
-			if twin != null:
-				deck.erase(twin)
+			_destroy_played(c)
 			message = Words.t("Cut from your hand and your deck.")
 		"dye0", "dye1", "dye2", "dye3":
 			c["suit"] = id.substr(3).to_int()
@@ -5749,9 +5801,89 @@ func _held_on_card(k: int) -> void:
 
 
 # The same card in your deck (cards in play are copies of the deck's).
+# Keep the original art and the preview in sync. Only the callback changes the run.
+func _finish_label(c: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	for key in Effects.FINISHES:
+		if not Effects.active(c, key):
+			continue
+		var title := Words.t(Effects.LABELS[key])
+		if key == "bloom":
+			title += " +%d" % int(c.bloom)
+		elif key == "ember":
+			title += " (%d)" % int(c.ember)
+		parts.append(title)
+	return " + ".join(parts)
+
+
+func _finish_rule(c: Dictionary) -> String:
+	match Effects.finish(c):
+		"gilt": return Words.t("+2 gold on a win")
+		"silver": return Words.t("Half back on a loss")
+		"clover": return Words.t("Chance of a bonus or a push")
+		"bloom": return Words.t("Grows by 1 per win")
+		"crystal": return Words.t("x2 on a win. 1 in 4 to shatter.")
+		"ember": return Words.t("x1.5 until it burns up")
+	return ""
+
+
+func _confirm_finish(c: Dictionary, kind: String, accept: Callable) -> bool:
+	if kind not in Effects.FINISHES or Effects.finish(c) == "":
+		return false
+	if Effects.active(c, kind):
+		host.sfx("deny")
+		return true
+	var after := c.duplicate(true)
+	Effects.apply(after, kind)
+	var trade := {"cards": [c, after], "labels": [_finish_label(c), _finish_label(after)],
+		"rules": [_finish_rule(c), _finish_rule(after)],
+		"note": Words.t("The Rainbow Seal stays.") if c.get("rainbow", false) else Words.t("The old finish will be lost.")}
+	host.menu.confirm(Words.t("Replace finish?"), accept, trade)
+	return true
+
+
+# Keep copy-specific effects (a temporary Flip, frozen art or a die pick)
+# separate from the permanent card in the player's deck.
+func _set_finish(c: Dictionary, kind: String) -> void:
+	Effects.apply(c, kind)
+	var original = _twin(c)
+	if original == null:
+		return
+	Effects.apply(original, kind)
+	var id := int(original.id)
+	if not frost_card.is_empty() and int(frost_card.id) == id:
+		Effects.apply(frost_card, kind)
+	_pile_sync(id)
+
+
+func _update_counter(c: Dictionary, key: String, value: int) -> void:
+	c[key] = value
+	var original = _twin(c)
+	if original != null:
+		original[key] = value
+		var id := int(original.id)
+		if not frost_card.is_empty() and int(frost_card.id) == id:
+			frost_card[key] = value
+		_pile_sync(id)
+
+
+# Remove the physical card during settlement, even when the player skips
+# the count. Leave the dealt face in place so totals and split hands still
+# show which card was paid. The last win includes the Rainbow multiplier.
+func _destroy_played(c: Dictionary) -> void:
+	var id := Effects.owner(c)
+	var original = _twin(c)
+	if original != null:
+		deck.erase(original)
+	_pile_sync(id)
+	if not frost_card.is_empty() and int(frost_card.id) == id:
+		frost_card = {}
+
+
 func _twin(c: Dictionary) -> Variant:
+	var id := Effects.owner(c)
 	for d in deck:
-		if int(d["id"]) == int(c["id"]):
+		if int(d["id"]) == id:
 			return d
 	return null
 
@@ -5759,30 +5891,20 @@ func _twin(c: Dictionary) -> Variant:
 func _enchant(kind: String, c: Dictionary) -> void:
 	match kind:
 		"ace": c["rank"] = 1
-		"royal": c["rank"] = 12               # (Zachary: Royal Jelly makes Queens, "cause that's how queens are made")
-		"clover": c["clover"] = true
-		"silver": c["silver"] = true
-		"bloom": c["bloom"] = maxi(1, int(c.get("bloom", 0)))
-		"crystal": c["crystal"] = true
-		"ember": c["ember"] = 3
+		"royal": c["rank"] = 12
+		_: Effects.apply(c, kind)
 
 
 func _gild_face(c: Dictionary) -> void:
-	if int(c["rank"]) < 11 or bool(c["star"]) or bool(c["gilt"]):
+	if int(c["rank"]) < 11 or not Effects.can_gild(c):
 		return
-	c["gilt"] = true
-	var twin = _twin(c)
-	if twin != null:
-		twin["gilt"] = true
+	_set_finish(c, "gilt")
 	card_pop[int(c["id"])] = clock
 	_sparks(_hand_at(), 8, Color("#ffd75a"), 60.0)
 
 
 func _grow_bloom(c: Dictionary) -> void:
-	c["bloom"] = int(c["bloom"]) + 1
-	var twin = _twin(c)
-	if twin != null:
-		twin["bloom"] = c["bloom"]
+	_update_counter(c, "bloom", int(c["bloom"]) + 1)
 
 
 # Your charm slots, under the spells: each charm's little picture; a shadow copy edged in purple.
@@ -5831,9 +5953,11 @@ func _held_box(i: int, t: Rect2) -> void:
 		tip = Words.t("%s%s: %s %s") % [Words.t("Shadow ") if bool(h["dark"]) else "", Words.t(CHARMS[id][0]), Words.t(CHARMS[id][1]),
 			Words.t("%s it, then a card in your hand.") % host.click_word() if phase == "turn" and not id.begins_with("seal_") else (Words.t("Drag to the bin to discard.") if host.touch else Words.t("Click to use it now. Drag it to the bin to throw it away."))]
 
-func _use_charm(id: String) -> void:
+func _use_charm(id: String, slot: int = -1) -> void:
 	pick_kind = id
-	_unlock_count("charms", 10, "patron/knocker")
+	finish_slot = slot
+	if slot < 0:
+		_unlock_count("charms", 10, "patron/knocker")
 	if id == "drops":
 		_rainbow_drops()
 		_resume()
@@ -5859,20 +5983,30 @@ func _use_charm(id: String) -> void:
 		match id:
 			"shadow": ok = not bool(c["neg"]) and not bool(c["star"])
 			"wild": ok = not bool(c["star"])
-			"gilt": ok = not bool(c["gilt"])
+			"gilt", "clover", "silver", "bloom", "crystal", "ember":
+				ok = not Effects.active(c, id) and (id == "gilt" or not bool(c["star"]))
 			"die", "even", "odd": ok = not bool(c["star"]) and not bool(c.get("die", false)) and not c.has("opts")
 			"banish": ok = deck.size() > 20
 			"dye0", "dye1", "dye2", "dye3": ok = int(c["suit"]) != id.substr(3).to_int() and not bool(c["star"])
 			"ace": ok = int(c["rank"]) != 1 and not bool(c["star"])
 			"royal": ok = int(c["rank"]) != 12 and not bool(c["star"])
-			"clover": ok = not bool(c.get("clover", false)) and not bool(c["star"])
-			"silver": ok = not bool(c.get("silver", false)) and not bool(c["star"])
-			"bloom": ok = int(c.get("bloom", 0)) == 0 and not bool(c["star"])
-			"crystal": ok = not bool(c.get("crystal", false)) and not bool(c["star"])
-			"ember": ok = int(c.get("ember", 0)) == 0 and not bool(c["star"])
 		if ok:
 			pool.append(c)
-	pick_cards = _some(pool, 5)
+	_offer_card_targets(pool)
+
+
+func _offer_card_targets(pool: Array) -> void:
+	# Canceling a trade must not reroll the five targets for free.
+	if finish_slot >= 0:
+		var ids: Array = held[finish_slot].get("targets", [])
+		pick_cards = pool.filter(func(c): return ids.has(int(c.id)))
+		if pick_cards.is_empty():
+			pick_cards = _some(pool, 5)
+			held[finish_slot]["targets"] = pick_cards.map(func(c): return int(c.id))
+		else:
+			pick_cards.sort_custom(func(a,b): return ids.find(int(a.id)) < ids.find(int(b.id)))
+	else:
+		pick_cards = _some(pool, 5)
 	if pick_cards.is_empty():
 		_resume()
 	else:
@@ -5905,45 +6039,65 @@ func _seal_card_pick() -> void:
 	for c in deck:
 		if not bool(c.get("rainbow", false)) and not bool(c["star"]):
 			pool.append(c)
-	pick_cards = _some(pool, 5)
-	if pick_cards.is_empty():
-		_resume()
-	else:
-		phase = "pick"
+	_offer_card_targets(pool)
 
 
-func _pick(i: int) -> void:
+func _spend_finish_slot() -> bool:
+	if finish_slot < 0:
+		return true
+	if finish_slot >= held.size() or held[finish_slot].id != pick_kind or not _spend_held(finish_slot):
+		return false
+	finish_slot = -1
+	_unlock_count("charms", 10, "patron/knocker")
+	return true
+
+
+func _pick(i: int, confirmed: bool = false) -> void:
 	if phase != "pick" or i < 0 or i >= pick_cards.size():
 		return
 	var c: Dictionary = pick_cards[i]          # (the deck's own card, not a copy)
+	if not confirmed and _confirm_finish(c, pick_kind, _pick.bind(i, true)):
+		return
+	if not _spend_finish_slot():
+		return
 	match pick_kind:
 		"shadow": c["neg"] = true
 		"wild": c["star"] = true
-		"gilt": c["gilt"] = true
+		"gilt", "clover", "silver", "bloom", "crystal", "ember": _set_finish(c, pick_kind)
 		"die": c["die"] = true
 		"even": c["opts"] = [2, 4, 6]
 		"odd": c["opts"] = [3, 5, 7]
-		"ace", "royal", "clover", "silver", "bloom", "crystal", "ember": _enchant(pick_kind, c)
-		"seal_red": c["rainbow"] = true
+		"ace", "royal": _enchant(pick_kind, c)
+		"seal_red":
+			c["rainbow"] = true
+			# A seal can target a card already dealt this turn, including a split.
+			if resume_to == "turn":
+				var hands: Array = [mine] + split_wait
+				for done in split_done:
+					hands.append(done.cards)
+				for hand in hands:
+					for face in hand:
+						if Effects.owner(face) == int(c.id):
+							face["rainbow"] = true
+			if not frost_card.is_empty() and int(frost_card.id) == int(c.id):
+				frost_card["rainbow"] = true
 		"mirror":
 			var twin: Dictionary = _card(int(c["rank"]), int(c["suit"]), bool(c["neg"]), bool(c["star"]), bool(c["gilt"]))
-			twin["die"] = bool(c.get("die", false))
-			if c.has("opts"):
-				twin["opts"] = c["opts"]
+			Effects.mirror(c, twin)
 			deck.append(twin)
 		"banish":
-			for k in deck.size():
-				if int(deck[k]["id"]) == int(c["id"]):
-					deck.remove_at(k)
-					break
+			_destroy_played(c)
 		_: c["suit"] = pick_kind.substr(3).to_int()
 	host.sfx("gt_glamour", 0.8 if pick_kind == "shadow" or pick_kind == "banish" else 1.0, -3.0)
-	_pile_sync(int(c["id"]))
+	if pick_kind not in Effects.FINISHES and pick_kind != "banish":
+		_pile_sync(int(c["id"]))
 	_resume()
 
 
 func _seal(i: int) -> void:
 	if phase != "pickspell" or i < 0 or i >= spells.size():
+		return
+	if not _spend_finish_slot():
 		return
 	var id: String = spells[i]
 	var spent: int = _uses(id) - int(charges.get(id, 0)) if str(seals.get(id, "")) != "glass" else 0
@@ -8608,7 +8762,7 @@ func draw(area: Rect2) -> void:
 			_draw_play_card(mine[i], card_at)
 			if preview_swap and i == mine.size() - 1:
 				CardReadout.outline(self, Rect2(card_at, ps))
-		if not (armed >= 0 and phase == "turn") and _card_tip(mine[i]) != "":
+		if mine[i].get("spent","") != "ember" and not (armed >= 0 and phase == "turn") and _card_tip(mine[i]) != "":
 			host.hits.append(["look/m%d" % i, Rect2(card_at, ps), true])
 		if armed >= 0 and phase == "turn":
 			# a charm is waiting: every card in your hand lights up to be picked
@@ -8951,9 +9105,9 @@ func _draw_play_card(c: Dictionary, at: Vector2, house_row: bool = false, face_d
 		host.mobile_type.zoom = size.y / CARD_SIZE.y
 	_draw_card_face(c, Vector2.ZERO, face_down)
 	if not face_down:
-		if host.mobile_type != null and int(c.rank) < 11 and not c.star and not c.get("die", false) and not c.has("opts"):
+		if host.mobile_type != null and c.get("spent","") != "ember" and int(c.rank) < 11 and not c.star and not c.get("die", false) and not c.has("opts"):
 			_play_rank(c)
-		_card_marks(c, Vector2.ZERO, host.touch)
+		_card_marks(c, Vector2.ZERO)
 	if host.mobile_type != null:
 		host.mobile_type.zoom = 1.0
 	cv.draw_set_transform(Vector2.ZERO)
@@ -8982,7 +9136,6 @@ func _draw_card(c: Dictionary, at: Vector2, face_down: bool = false, back: Strin
 		_card_marks(c, at)
 
 
-# The marks of the newer card effects (10 Dec): a four-leaf clover, a silver edge, a flower that grows.
 func _closed(pts: PackedVector2Array) -> PackedVector2Array:
 	pts.append(pts[0])
 	return pts
@@ -8991,6 +9144,8 @@ func _closed(pts: PackedVector2Array) -> PackedVector2Array:
 # What a card's effects do, for the hover tip (Zachary, 12 Dec: "mouse over cards with effects to tell you what the
 # effect does"). "" for a plain card.
 func _card_tip(c: Dictionary) -> String:
+	if c.has("spent"):
+		return Words.t("This card was destroyed.")
 	var bits: Array = []
 	if bool(c.get("name", false)):
 		bits.append(Words.t("Your name: a wild card. Win with it in your hand for x3."))
@@ -9012,7 +9167,7 @@ func _card_tip(c: Dictionary) -> String:
 	if bloom > 0:
 		bits.append(Words.t("Bloom: +%d gold in a winning hand, growing by 1 each time.") % bloom)
 	if bool(c.get("crystal", false)):
-		bits.append(Words.t("Crystal: x2 in a winning hand; 1 in 4 it breaks after."))
+		bits.append(Words.t("Crystal: x2 on a win. The card then has a 1 in 4 chance of being destroyed."))
 	if HOUSE_KINDS.has(_hk(c)):
 		bits.append("%s: %s" % [Words.t(HOUSE_KINDS[_hk(c)][0]), Words.t(HOUSE_KINDS[_hk(c)][1])])
 	if bool(c.get("rainbow", false)):
@@ -9020,7 +9175,7 @@ func _card_tip(c: Dictionary) -> String:
 	if bool(c.get("frozen", false)):
 		bits.append(Words.t("Frozen: the Cailleach brings it back as your first card every game."))
 	if int(c.get("ember", 0)) > 0:
-		bits.append(Words.t("Ember: x1.5 in a winning hand, %d more win%s before it burns out.") % [int(c["ember"]), "" if int(c["ember"]) == 1 or Words.locale in ["zh", "ko"] else "s"])
+		bits.append(Words.t("Ember: x1.5 on a win. Wins left before the card is destroyed: %d.") % int(c["ember"]))
 	if bits.is_empty():
 		return ""
 	if bool(c["gilt"]) and theirs.has(c):
@@ -9029,9 +9184,9 @@ func _card_tip(c: Dictionary) -> String:
 	return title + ": " + " ".join(PackedStringArray(bits))
 
 
-func _card_marks(c: Dictionary, at: Vector2, large: bool = false) -> void:
+func _card_marks(c: Dictionary, at: Vector2) -> void:
 	var cv: CanvasItem = host.canvas
-	var court: bool = int(c.rank) >= 11 and not bool(c.star) and not c.get("die", false) and not c.has("opts")
+	Finishes.draw(cv, c, at, clock)
 	var hk := _hk(c)
 	if HOUSE_KINDS.has(hk):                  # a house card: a band in its colour across the foot, with its name
 		var col := Color(str(HOUSE_KINDS[hk][2]))
@@ -9042,60 +9197,6 @@ func _card_marks(c: Dictionary, at: Vector2, large: bool = false) -> void:
 		var rim: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
 		rim.append(rim[0])
 		cv.draw_polyline(rim, col, 1.0)
-	if bool(c.get("rainbow", false)):        # a Rainbow-sealed card: a band of colours down its left edge
-		var cols := ["#e0607a", "#f0cc60", "#7fd6b4", "#8fd0ff", "#b995e8"]
-		# Keep the rank legible above the seal on phone hands.
-		var step := 4 if court else (5 if large else 7)
-		for j in cols.size():
-			cv.draw_rect(Rect2(at + Vector2(1, (18 if court else (12 if large else 4)) + j * step), Vector2(3, step)), Color(cols[j]))
-	if bool(c.get("frozen", false)):         # the Cailleach's frozen card: frost at the corners
-		cv.draw_colored_polygon(host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3), Color("#a8e0ff", 0.3))
-		var ice: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
-		ice.append(ice[0])
-		cv.draw_polyline(ice, Color("#8fd8ff"), 2.0)
-		var flake := Vector2(24, 13) if large or court else Vector2(6, 6)
-		for q in [at + flake, at + (Vector2(6, 25) if court else Vector2(24, 36))]:
-			cv.draw_circle(q, 4.5, Color(0.05, 0.1, 0.2, 0.7))
-			for d in [Vector2(4, 0), Vector2(0, 4), Vector2(3, 3), Vector2(3, -3)]:
-				cv.draw_line(q - d, q + d, Color("#e8fbff"), 1.0)
-	if bool(c.get("crystal", false)):        # crystal: a pale blue rim and a glint
-		var rim: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
-		rim.append(rim[0])
-		cv.draw_colored_polygon(host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3), Color("#6fd0ff", 0.16))
-		cv.draw_polyline(rim, Color("#4fc0ff"), 1.0)
-		cv.draw_colored_polygon(PackedVector2Array([at + Vector2(24, 3), at + Vector2(27, 6), at + Vector2(24, 9), at + Vector2(21, 6)]), Color("#e8fbff"))
-	if int(c.get("ember", 0)) > 0:           # ember: a little flame, one tongue for each win left
-		for j in int(c["ember"]):
-			var q := at + Vector2(24 - j * 5, 39)
-			if court:
-				q = at + Vector2(5 + j * 5, 31 if int(c.get("bloom", 0)) > 0 else 39)
-			cv.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -7), q + Vector2(2.5, -2), q + Vector2(1.5, 0), q + Vector2(-1.5, 0), q + Vector2(-2.5, -2)]), Color("#ff6a1a"))
-			cv.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -4), q + Vector2(1, -1), q + Vector2(-1, -1)]), Color("#ffd75a"))
-	if bool(c.get("silver", false)):
-		var edge: PackedVector2Array = host.cut_rect(Rect2(at, Vector2(30, 42)).grow(-1), 3)
-		edge.append(edge[0])
-		cv.draw_polyline(edge, Color("#c8d4e8"), 1.0)
-		cv.draw_colored_polygon(PackedVector2Array([at + Vector2(25, 3), at + Vector2(27, 5), at + Vector2(25, 7), at + Vector2(23, 5)]), Color("#e8f0ff"))
-	if bool(c.get("clover", false)):
-		var q := at + Vector2(6, 35)
-		for d in [Vector2(0, -2), Vector2(2, 0), Vector2(0, 2), Vector2(-2, 0)]:
-			cv.draw_colored_polygon(PackedVector2Array([q + d + Vector2(0, -1.5), q + d + Vector2(1.5, 0), q + d + Vector2(0, 1.5), q + d + Vector2(-1.5, 0)]), Color("#3faa4a"))
-		cv.draw_rect(Rect2(q - Vector2(0.5, 0.5), Vector2(1, 1)), Color("#c0ffb8"))
-	var bloom := int(c.get("bloom", 0))
-	if bloom > 0:
-		var f := at + (Vector2(5, 36) if court else Vector2(24, 35))
-		for d in [Vector2(0, -2), Vector2(2, 0), Vector2(0, 2), Vector2(-2, 0)]:
-			cv.draw_rect(Rect2(f + d - Vector2(1, 1), Vector2(2, 2)), Color("#ff8ac8"))
-		cv.draw_rect(Rect2(f - Vector2(1, 1), Vector2(2, 2)), Color("#ffe08a"))
-		if court:
-			var label := "+%d" % bloom
-			var size: float = host.width(label, "micro") + 2
-			var start := 17.0 if bool(c.neg) else 20.0
-			var x := maxf(1, start - size)
-			cv.draw_rect(Rect2(at + Vector2(x, 30), Vector2(size, 11)), Color("#241333"))
-			host.txt(at + Vector2(x + 1, 30), label, "micro", Color("#ffaad5"))
-		else:
-			host.txt(at + Vector2(14, 31), "+%d" % bloom, "micro", Color("#d0408a"))
 
 
 func _special_label(at: Vector2, word: String, ink: Color) -> void:
@@ -9108,8 +9209,13 @@ func _special_label(at: Vector2, word: String, ink: Color) -> void:
 func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: String = "") -> void:
 	var cv: CanvasItem = host.canvas
 	var r := Rect2(at, Vector2(30, 42))
-	cv.draw_colored_polygon(host.cut_rect(Rect2(at + Vector2(1, 2), r.size), 3), Color(0, 0, 0, 0.35))
-	cv.draw_colored_polygon(host.cut_rect(r.grow(1), 3), Color("#150f24"))
+	var step := 0 if face_down else Burn.stage(c,clock)
+	if step>0:
+		Finishes.burn_shadow(cv,at,step)
+		if step>=Burn.GONE: return
+	else:
+		cv.draw_colored_polygon(host.cut_rect(Rect2(at + Vector2(1, 2), r.size), 3), Color(0, 0, 0, 0.35))
+		cv.draw_colored_polygon(host.cut_rect(r.grow(1), 3), Color("#150f24"))
 	if not sheet_tried:
 		sheet_tried = true
 		sheet = _texture("res://art/arcade/cards.png")
@@ -9132,13 +9238,25 @@ func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: 
 	# Courts have their own reversible portraits. Number cards use the original sprite sheet.
 	# a die card, an Even Steven and an Odd Todd get the sheet's blank card and their words drawn on it
 	var special: bool = star or bool(c.get("die", false)) or c.has("opts")
+	if step>0 and sheet != null:
+		if special:
+			Burn.paper(cv,sheet,at,Vector2(60 if neg else 30,336),step)
+			if not c.has("spent"):
+				var ink := Color(str(COURT_INK[int(c.suit)]))
+				Finishes.ember_trick(self,c,at,ink.lightened(0.45) if neg else ink)
+			return
+		elif int(c.rank)>=11:
+			Burn.paper(cv,CardReadout.court_texture(c.rank,c.suit,neg),at,Vector2.ZERO,step)
+			return
+		else:
+			var src := Vector2((int(c.rank)-1)*30,(int(c.suit)+(4 if neg else 0))*42)
+			Burn.paper(cv,sheet,at,src,step)
+			return
 	if sheet != null and not special:
 		if int(c.rank) >= 11:
 			CardReadout.draw_court(cv, at, c)
 		else:
 			cv.draw_texture_rect_region(sheet, r, Rect2((int(c["rank"]) - 1) * 30, (int(c["suit"]) + (4 if neg else 0)) * 42, 30, 42))
-		if bool(c["gilt"]):
-			cv.draw_texture_rect_region(sheet, r, Rect2(3 * 30, 8 * 42, 30, 42))
 		return
 	var face := Color("#f2efe7")
 	if star:
@@ -9149,7 +9267,7 @@ func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: 
 		cv.draw_texture_rect_region(sheet, r, Rect2((2 if neg else 1) * 30, 8 * 42, 30, 42))
 	else:
 		cv.draw_colored_polygon(host.cut_rect(r, 3), face)
-	if bool(c["gilt"]) or star:
+	if star:
 		var edge: PackedVector2Array = host.cut_rect(r.grow(-1), 3)
 		edge.append(edge[0])
 		cv.draw_polyline(edge, Color("#d8aa3f"), 1.0)
@@ -9328,10 +9446,6 @@ func _draw_seats(felt: Rect2) -> void:
 			top = i                    # the hovered (or carried) one is drawn last, on top
 			continue
 		_patron_card(i, r)
-		if prism.has(str(patrons[i])):          # Rainbow Drops: a rainbow along its foot
-			var cols := ["#e0607a", "#f0cc60", "#7fd6b4", "#8fd0ff", "#b995e8"]
-			for j in cols.size():
-				cv.draw_rect(Rect2(r.position + Vector2(4 + j * (r.size.x - 8) / 5.0, r.size.y - 3), Vector2((r.size.x - 8) / 5.0, 2)), Color(cols[j]))
 		var rl := _rent_left("patron", str(patrons[i]))
 		if rl > 0:
 			_rent_badge(r.position + Vector2(r.size.x - 18, -4), rl)
@@ -9513,6 +9627,8 @@ func _patron_card(i: int, r: Rect2, carried: bool = false) -> void:
 	var edge_col := Color("#8564bb") if cursed else trim
 	# Inset the print to keep the studs and corner cuts clear.
 	_draw_print(id, pic, edge_col, beat, PatronMotion.SEAT)
+	if prism.has(id):
+		Finishes.patron(cv, pic, clock, i)
 	if cursed:
 		FX.marked(cv, "patron", pic, "", true, clock, i * 8)
 	if taken:
@@ -10371,7 +10487,7 @@ func _draw_pack_burst(mid: Vector2, t: float) -> void:
 
 # The shoe on the table: how many cards are left and how many of each special kind, and the shuffle when she cuts.
 func _shoe_kinds(cards: Array) -> Array:
-	var counts := {"shadow": 0, "gilt": 0, "trick": 0, "lucky": 0, "silver": 0, "bloom": 0, "crystal": 0, "ember": 0}
+	var counts := {"shadow": 0, "gilt": 0, "trick": 0, "lucky": 0, "silver": 0, "bloom": 0, "crystal": 0, "ember": 0, "rainbow": 0}
 	for c in cards:
 		if bool(c["neg"]): counts["shadow"] += 1
 		if bool(c["gilt"]): counts["gilt"] += 1
@@ -10381,6 +10497,7 @@ func _shoe_kinds(cards: Array) -> Array:
 		if int(c.get("bloom", 0)) > 0: counts["bloom"] += 1
 		if bool(c.get("crystal", false)): counts["crystal"] += 1
 		if int(c.get("ember", 0)) > 0: counts["ember"] += 1
+		if bool(c.get("rainbow", false)): counts["rainbow"] += 1
 	var out: Array = []
 	for k in counts:
 		if int(counts[k]) > 0:
@@ -10388,7 +10505,7 @@ func _shoe_kinds(cards: Array) -> Array:
 	return out
 
 
-const KIND_COL := {"shadow": "#b995e8", "gilt": "#ffd75a", "trick": "#8fd0ff", "lucky": "#5fd06a", "silver": "#d8e4f8", "bloom": "#ff8ac8", "crystal": "#9fe0ff", "ember": "#ff8a3a"}
+const KIND_COL := {"shadow": "#b995e8", "gilt": "#ffd75a", "trick": "#8fd0ff", "lucky": "#5fd06a", "silver": "#d8e4f8", "bloom": "#ff8ac8", "crystal": "#9fe0ff", "ember": "#ff8a3a", "rainbow": "#f1bbff"}
 
 
 func _draw_shoe(felt: Rect2) -> void:
@@ -10422,7 +10539,7 @@ func _draw_shoe(felt: Rect2) -> void:
 	if r.has_point(host.pointer()):
 		var words: Array = []
 		for kv in _shoe_kinds(pile):
-			words.append("%d %s" % [kv[1], kv[0]])
+			words.append("%d %s" % [kv[1], Words.t(str(kv[0]))])
 		tip = Words.t("Your shoe: %d cards left%s. Played cards stay out until the next dealer shuffles, or the cut card comes up.") % [pile.size(), (" (" + ", ".join(PackedStringArray(words)) + ")") if not words.is_empty() else ""]
 
 
@@ -10474,9 +10591,9 @@ func _draw_deck_view(felt: Rect2) -> void:
 		if not rows.has(key):
 			rows[key] = []
 		rows[key].append(c)
-	var height := 54
-	var area := Rect2(felt.position + Vector2(12, 34), felt.size - Vector2(24, 95))
-	var y := roundf(area.get_center().y - 0.5 * (height * (rows.size() - 1) + 42))
+	var area := Rect2(felt.position + Vector2(12, 30), felt.size - Vector2(24, 97))
+	var height := 53
+	var y := roundf(area.get_center().y - 0.5 * (height * (rows.size()-1) + 42))
 	for key in rows:
 		var row: Array = rows[key]
 		var step := minf(33.0, (area.size.x - 30) / maxf(1.0, row.size() - 1))
@@ -10484,20 +10601,12 @@ func _draw_deck_view(felt: Rect2) -> void:
 		for i in row.size():
 			_draw_card(row[i], Vector2(roundf(x0 + i * step), y))
 		y += height
-	var labels := _shoe_kinds(deck)
-	var span := 0.0
-	var pieces: Array[String] = []
-	for kv in labels:
-		var label: String = "%s %d" % [TableHud.word(str(kv[0]).to_upper()), kv[1]]
-		span += host.width(label,"label") + 12
-		pieces.append(label)
-	var scale_x := minf(1.0, area.size.x / maxf(1, span))
-	var x := roundf(felt.get_center().x - span * scale_x * 0.5)
-	for i in labels.size():
-		var item := pieces[i]
-		var width: float = (host.width(item,"label") + 12) * scale_x
-		TableHud.center(host, Rect2(x, felt.end.y - 51, width, 18), item,"label", Color(str(KIND_COL[labels[i][0]])))
-		x += width
+	var key_items: Array = []
+	for kv in _shoe_kinds(deck):
+		var key := str(kv[0])
+		var label := "%s %d" % [TableHud.word(key.to_upper()), kv[1]]
+		key_items.append(["clover" if key=="lucky" else key, label, Color(str(KIND_COL[key]))])
+	Finishes.deck_key(host, Rect2(area.position.x, felt.end.y-64, area.size.x, 35), key_items)
 	var back: String = host.click_word().to_upper() + Words.t(" ANYWHERE TO GO BACK")
 	host.txt_c(felt.get_center().x, felt.end.y - 24, back,"label", host.MUTED)
 
@@ -10697,16 +10806,39 @@ func _draw_back(r: Rect2, tint: Color, key: String = "") -> void:
 
 
 func _draw_pick(felt: Rect2) -> void:
-	_dim(felt, Words.t(CHARMS[pick_kind][0]).to_upper(), Words.t(CHARMS[pick_kind][1]).to_upper())
-	var x0 := felt.get_center().x - (pick_cards.size() * 56 - 26) / 2.0
+	_dim(felt, Words.t(CHARMS[pick_kind][0]).to_upper(), "")
+	var cv: CanvasItem = host.canvas
+	cv.draw_rect(Rect2(felt.position+Vector2(0,33),Vector2(felt.size.x,38)),Color(0.04,0.03,0.09))
+	Finishes.draw_description(host, Rect2(felt.position+Vector2(10,32),Vector2(felt.size.x-20,36)), Words.t(CHARMS[pick_kind][1]))
+	var step := minf(86.0, floorf((felt.size.x - 14) / 5.0))
+	var x0 := roundf(felt.get_center().x - (pick_cards.size()-1)*step*0.5)
 	for i in pick_cards.size():
-		var at := Vector2(x0 + i * 56, felt.position.y + 90)
-		_draw_card(pick_cards[i], at)
 		var c: Dictionary = pick_cards[i]
+		var id := "pick/%d" % i
+		var x := x0 + i * step
+		var top := felt.position.y + 81
+		var over: bool = host.hover == id
+		var art := Vector2(x-30,top - (4 if over else 0))
+		cv.draw_set_transform(art,0,Vector2(2,2))
+		_draw_card(c,Vector2.ZERO)
+		cv.draw_set_transform(Vector2.ZERO)
 		if not bool(c["star"]):
-			host.txt_c(at.x + 15, at.y + 46, Words.t(COURTS[int(c["suit"])]).to_upper(), "micro", host.SCREEN_TEXT)
-		TableButtons.draw(host, clock, "pick/%d" % i, Rect2(at.x - 5, at.y + 62, 40, 36 if host.touch else 18), "%d" % (i + 1), host.hover == "pick/%d" % i)
-	TableButtons.draw(host, clock, "skip", Rect2(felt.position.x + 114, felt.position.y + 258, 100, 38 if host.touch else 20), "Skip")   # (below your hand and left of the patrons: Z, 12 Dec)
+			Finishes.caption(host,Vector2(x,top+87),step-3,Words.t(COURTS[int(c.suit)]).to_upper(),"micro",host.SCREEN_TEXT)
+		var kind := Effects.finish(c)
+		var sealed := bool(c.get("rainbow",false))
+		if kind!="" or sealed:
+			var label := _finish_label(c) if kind!="" else Words.t("Rainbow")
+			var key := "rainbow" if kind=="" else ("lucky" if kind=="clover" else kind)
+			var mark := 11 if sealed and kind!="" else 0
+			if mark:
+				var text_width := minf(step-4-mark, host.width(label,"label"))
+				Finishes.stamp(cv,Vector2(roundf(x-(text_width+mark)*0.5),top+104),"rainbow")
+			Finishes.caption(host,Vector2(x+mark*0.5,top+101),step-4-mark,label,"label", Color(str(KIND_COL[key])))
+		var button := Rect2(x-32,top+121,64,36 if host.touch else 34)
+		TableButtons.draw(host,clock,id,button,"%d" % (i+1),over)
+		# The art and numbered button form one focus target on every input device.
+		host.hits.back()[1] = button.merge(Rect2(x-32,top-5,64,89))
+	TableButtons.draw(host,clock,"skip",Rect2(felt.position.x+114,felt.position.y+258,100,38 if host.touch else 20),"Skip")
 
 
 # The market can see the next dealer. Random borrowed powers come later, so this is an estimate.
