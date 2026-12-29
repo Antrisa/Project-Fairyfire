@@ -300,6 +300,10 @@ func _move(h, direction: Vector2) -> void:
 	for id in order:
 		var target: Rect2 = items[id]
 		var delta := target.get_center() - origin.get_center()
+		# The two title rows have different button widths. Keep left/right
+		# on the current row even if a diagonal button is closer.
+		if screen == "menu/" and direction.x != 0 and not is_zero_approx(delta.y):
+			continue
 		var forward := delta.dot(direction)
 		if forward < 2:
 			continue
