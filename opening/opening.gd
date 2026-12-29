@@ -1,5 +1,7 @@
 extends Node2D
 
+const CardFaces = preload("res://scripts/card_readout.gd")
+
 signal play_requested
 signal leave_requested
 @export var show_header := true
@@ -82,9 +84,11 @@ func subtitle(sub:float) -> void:
 func load_art() -> void:
     if tex.size(): return
     for key in KEYS:
-        var path := "res://art/arcade/title/" + str(key) + ".png"
-        if key == "title_card": path = "res://art/arcade/title_card.png"
-        tex.append(load(path))
+        match key:
+            "fan": tex.append(CardFaces.opening_fan())
+            # The title has its own reversible Fae and Fool. Only the four outside cards come from play.
+            "title_card": tex.append(preload("res://art/arcade/title/fae_fool.png"))
+            _: tex.append(load("res://art/arcade/title/" + str(key) + ".png"))
 
 func _ready() -> void:
     load_art()
@@ -444,7 +448,7 @@ func deal(t:float) -> void:
         if age<0: continue
         var f := fade(age,0.0,0.56)
         var theta := -2.73+age*1.04-i*0.41
-        var dest := Vector2([215,265,375,425][i], [141,122,122,141][i]+bob)
+        var dest := Vector2([194,248,392,446][i], [141,122,122,141][i]+bob)
         var open := 1.0-fade(t,16.8,17.96)
         var pos := CENTER+Vector2(171*cos(theta),88*sin(theta))*f
         pos = pos.lerp(dest,settle)
@@ -472,7 +476,8 @@ func deal(t:float) -> void:
     var x := 320.0+sin(t*4.1)*21*grow*(1-grow)
     var y := 185.0-74*grow+settle*bob
     light(x,y,136,158,GOLD,0.19*grow)
-    pic(10,x,y,size,1,Color.WHITE,rot)
+    # The title-only Jack uses exactly twice the native court grid.
+    op(10,x,y,60*size,84*size,rot,Color.WHITE)
     if hit>=0:
         spark(x-39,y-57,5*pulse(hit-0.34,4.5),WHITE,1)
         spark(x+39,y+58,4*pulse(hit-0.81,4.5),GOLD,1)

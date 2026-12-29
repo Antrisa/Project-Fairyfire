@@ -5,9 +5,13 @@ const SYMBOLS := {"deck_go":0,"keep":1,"again":2,"leave":3,"book":5,"leave_shop"
 
 static func _part(cv, at:Vector2, x:int, y:int, w:int, h:int) -> void:
 	if h>20:
-		# The two-row Free Play buttons stretch only the plain center strip.
-		cv.draw_texture_rect_region(ART,Rect2(at,Vector2(w,9)),Rect2(x,y,w,9))
-		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,9),Vector2(w,h-18)),Rect2(x,y+9,w,2))
+		# The sprite's side jewels are on row 9. Keep equal space on both
+		# sides of that row, stretching the slim rails separately from it.
+		var edge := 10 + floori((h - 20) * 0.25)
+		cv.draw_texture_rect_region(ART,Rect2(at,Vector2(w,8)),Rect2(x,y,w,8))
+		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,8),Vector2(w,edge-8)),Rect2(x,y+8,w,1))
+		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,edge),Vector2(w,h-2*edge)),Rect2(x,y+9,w,1))
+		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,h-edge),Vector2(w,edge-9)),Rect2(x,y+10,w,1))
 		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,h-9),Vector2(w,9)),Rect2(x,y+11,w,9))
 	elif h==20:
 		cv.draw_texture_rect_region(ART,Rect2(at,Vector2(w,h)),Rect2(x,y,w,h))

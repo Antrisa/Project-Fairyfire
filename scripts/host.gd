@@ -59,7 +59,16 @@ var top: Node2D                 # where the menus draw: above the table and abov
 signal left(from_phase: String)  # the game asked to close (Esc): main.gd decides what that means here
 
 
+# A practice table borrows the menu canvas. It needs no input handlers,
+# process loop, save manager or second set of controller connections.
+var practice := false
+
+
 func _ready() -> void:
+	if practice:
+		visible = false
+		set_process(false)
+		return
 	layer = 18
 	Input.joy_connection_changed.connect(_pad_connection)
 	for id in Input.get_connected_joypads():
@@ -83,7 +92,8 @@ func _notification(what: int) -> void:
 
 
 func _exit_tree() -> void:
-	pad.release(self)
+	if not practice:
+		pad.release(self)
 
 
 func start(_which: String = "cards") -> void:
@@ -470,7 +480,9 @@ func _draw_all() -> void:
 	canvas.draw_texture(preload("res://art/arcade/enchant/frame.png"), Vector2.ZERO)    # the enchanted frame (12 Dec)
 	# the title row
 	var tx := inner.position.x + 8
-	if pad.active and game.phase != "title":
+	if practice:
+		txt(Vector2(tx, inner.position.y + 2), "Practice", "strong", OCHRE)
+	elif pad.active and game.phase != "title":
 		pad.header(self)
 	elif touch and _pause_shown():
 		# fingers have no Esc: in a run the name makes way for a button to the pause menu (Z 12 Dec: on-screen

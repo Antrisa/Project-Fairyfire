@@ -226,7 +226,7 @@ func _allowed(id: String, enabled: bool) -> bool:
 			if not _matches(id, ["pack/", "offer/", "sweep/", "pack_reveal", "skip", "sell", "market_page", "market_cancel", "seat/", "cast/", "held/", "charm_page", "deckview", "route/"]):
 				return false
 	# Unaffordable items still have descriptions. Activation rechecks enabled.
-	return enabled or _matches(id, ["shoe_tip", "chips_tip", "route/", "power/", "pack/", "offer/", "buy/"])
+	return enabled or _matches(id, ["shoe_tip", "chips_tip", "limit/", "route/", "power/", "pack/", "offer/", "buy/"])
 
 
 func _default(g) -> String:
@@ -320,6 +320,9 @@ func pointer() -> Vector2:
 func _button(h, button: int) -> void:
 	var g = h.game
 	if button == JOY_BUTTON_START:
+		if h.menu != null and h.menu._in_practice():
+			h.menu.close()
+			return
 		if h.menu != null and h.menu.top() == "lesson":
 			h.menu.open("pause")
 			return
@@ -375,9 +378,10 @@ func _back(h) -> void:
 	elif g.phase == "turn" and g.armed >= 0:
 		g.press("held/%d" % g.armed)
 	elif g.phase in ["shop", "pack"] and not g.sell_what.is_empty():
+		g.mimic_preview = ""
 		pending = g.sell_what.replace("spell/", "cast/")
 		g.sell_what = ""
-	elif _matches(focus, ["power/", "route/", "look/", "shoe_tip", "chips_tip"]):
+	elif _matches(focus, ["power/", "route/", "look/", "shoe_tip", "chips_tip", "limit/"]):
 		_quick(h, false)
 	elif h.menu != null and g.phase != "title":
 		h.menu.cancel()
@@ -410,10 +414,12 @@ func _accept(h) -> void:
 			h.sfx(g.press_sound(was))
 			g.press(was)
 			_updated = false
-			if was == "sell":
+			if was in ["sell", "mimic_confirm"]:
 				pending = _default(g)
+			elif was == "mimic_feed":
+				pending = "market_cancel"
 			elif g.phase in ["shop", "pack"] and not g.sell_what.is_empty() and _matches(was, ["seat/", "cast/"]):
-				pending = "sell"
+				pending = "mimic_feed" if g.Feast.ready(g) else "sell"
 			elif was.begins_with("deck/") and g.phase == "decks" and g.DECKS.keys().find(g.deck_sel) == was.substr(5).to_int():
 				pending = "deck_go"
 			elif was.begins_with("book_leaf/"):

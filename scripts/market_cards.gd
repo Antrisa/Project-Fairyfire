@@ -1,6 +1,7 @@
 extends RefCounted
 # The shop, dealer reward, sweep and pack all share one set of display and input
 # rules. The table still owns the offers and validates every transaction.
+const Feast := preload("res://scripts/patron_feast.gd")
 const Buttons := preload("res://art/arcade/controls/table_buttons.gd")
 const Frame := preload("res://scripts/ui_frames.gd")
 const PatronMotion := preload("res://scripts/patron_motion.gd")
@@ -80,7 +81,7 @@ func _can(g, i: int, o: String) -> bool:
 	if g.phase == "shop":
 		return g._can_buy(g.shop_items[i])
 	if o.begins_with("patron/"):
-		return g._seats_used() < g.seats and not g.patrons.has(o.substr(7))
+		return g._seats_used() < g.seats and not g._owns_patron(o.substr(7))
 	return true
 
 
@@ -520,7 +521,7 @@ func _reason(g, i: int, o: String) -> String:
 			return "Shadow toll"
 		return "Keep %d for Low" % g._next_low_bet()
 	if o.begins_with("patron/"):
-		return "Already seated" if g.patrons.has(o.substr(7)) else "Sell a Patron"
+		return "Already seated" if g._owns_patron(o.substr(7)) else "Sell a Patron"
 	return "Wagers full"
 
 
@@ -569,6 +570,14 @@ func _details(g, r: Rect2, o: String, i: int, ready: bool) -> void:
 			status = hint + " in deck"
 	if g.phase == "shop" and sale.is_empty() and g._rental(g.shop_items[i]):
 		text = "Rental for 2 dealers. " + text
+	var feeding := Feast.previewing(g)
+	if feeding:
+		var meal := Feast.neighbor(g)
+		d[1] = g._patron_text("Eat %s?") % g._patron_text(g.PATRONS[meal][0])
+		status = g._patron_text("Slots %d to %d") % [g.seats, g.seats - 1]
+		text = g._patron_text(Feast.MEALS[meal])
+		if g._rent_left("patron", "mimic") >= 0:
+			text = g._patron_text("Rented chest. Slot loss lasts all run.") + " " + text
 	var meta := status if not status.is_empty() else str(d[0])
 	var name := str(d[1])
 	var face := _fit(h, name, width * 0.53)
@@ -580,7 +589,7 @@ func _details(g, r: Rect2, o: String, i: int, ready: bool) -> void:
 		text = meta + ". " + text
 		meta = ""
 	_star(cv, Vector2(x + name_w + 7, r.position.y + 13), 1, GOLD)
-	h.txt(Vector2(x + name_w + 14, r.position.y + 6), meta, meta_face, MINT if status != "" else h.MUTED)
+	h.txt(Vector2(x + name_w + 14, r.position.y + 6), meta, meta_face, WARN if feeding else (MINT if status != "" else h.MUTED))
 	_effect(h, Rect2(x, r.position.y + 21, width, r.size.y - 26), text)
 	cv.draw_rect(Rect2(divider, r.position.y + 6, 1, r.size.y - 12), Color("#594269"))
 	var caption: String = {"shop":"Buy", "pack":"Keep", "reward":"Take", "sweep":"Open"}[g.phase]
@@ -588,7 +597,12 @@ func _details(g, r: Rect2, o: String, i: int, ready: bool) -> void:
 	var note := ""
 	var can := true
 	var colour := MINT
-	if not sale.is_empty():
+	if feeding:
+		id = "mimic_confirm"
+		caption = g._patron_text("Devour")
+		note = g._patron_text("Slot lost for run")
+		colour = WARN
+	elif not sale.is_empty():
 		id = "sell"
 		caption = "Sell  +" + sale.get_slice("+", 1)
 		note = "Select to cancel"
@@ -696,7 +710,12 @@ func _footer(g, f: Rect2) -> void:
 		_next_panel(g, next)
 		var price: int = g._reroll_price()
 		var word := "Reroll  free" if price == 0 else "Reroll  %d" % price
-		Buttons.draw(h, g.clock, "reroll", left, word, false, g._market_allows(price))
+		if Feast.previewing(g):
+			Buttons.draw(h, g.clock, "market_cancel", left, g._patron_text("Cancel"))
+		elif Feast.selected(g):
+			Buttons.draw(h, g.clock, "mimic_feed", left, g._patron_text("Feed"), true, Feast.ready(g))
+		else:
+			Buttons.draw(h, g.clock, "reroll", left, word, false, g._market_allows(price))
 		Buttons.draw(h, g.clock, "leave_shop", right, next[3] if g._can_reach_bet() else "End run")
 	elif g._pack_revealing():
 		Buttons.draw(h, g.clock, "pack_reveal", right, "Reveal")

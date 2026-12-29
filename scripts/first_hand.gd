@@ -2,6 +2,7 @@ extends RefCounted
 ## Sorrel teaches the first real Classic deal. The existing menus take input
 ## while she talks. Never put a tutorial hand or a bonus item in the save.
 const KEY := "cards_first_hand"
+const REPLAY := ["basics", "badge", "purse", "bet", "cards", "actions", "double", "split", "spells", "patrons"]
 const WELCOME := ["badge", "purse", "bet"]
 const TURN := ["cards", "actions", "double", "spells", "patrons"]
 const NATURAL := ["natural", "next_hand", "spells", "patrons"]
@@ -77,7 +78,42 @@ func dealt(g) -> void:
 	_speak(g)
 
 
+# The replay owns a separate table. A fixed pair puts both Split and
+# Double in the lesson, even if the player's first run was a natural.
+func replay(g) -> void:
+	pages = REPLAY
+	index = 0
+	g.clock = 5.0
+	g.stack_shown = g.dealer_stack
+	g.gold_shown = g.gold
+	g.af_kind = ""
+	g.sounds_due.clear()
+	_speak(g)
+
+
+func _example(g) -> void:
+	g.hidden = false
+	g.open_hand = true
+	g.stake = 2
+	g.phase = "bet" if topic() in WELCOME else "turn"
+	g.mine = []
+	g.theirs = []
+	if g.phase == "bet":
+		return
+	if topic() == "basics":
+		g.mine = [g._card(1, 0), g._card(7, 3)]
+		g.theirs = [g._card(11, 1), g._card(7, 2)]
+	else:
+		g.mine = [g._card(8, 0), g._card(8, 3)]
+		g.theirs = [g._card(11, 1), g._card(8, 2)]
+		if topic() == "spells":
+			g.mine = [g._card(10, 0), g._card(10, 3), g._card(2, 1)]
+			g.theirs[1] = g._card(7, 2)
+
+
 func _speak(g) -> void:
+	if pages == REPLAY:
+		_example(g)
 	since = g.clock
 	g.host.hover = ""
 	# Use the actual dealer's mouth, voice and game clock. Listening for
@@ -130,6 +166,7 @@ func _pad(h) -> bool:
 
 func heading() -> String:
 	match topic():
+		"basics": return "Card values"
 		"badge": return "Open Hand"
 		"purse": return "Fairy gold"
 		"bet": return "Your bet"
@@ -146,6 +183,7 @@ func heading() -> String:
 
 func line(g) -> String:
 	match topic():
+		"basics": return "Beat my total without going over 21. Aces count as 1 or 11. J, Q and K count as 10."
 		"badge":
 			if read_badge or g.host.hover == "lesson_badge":
 				return "On your first turn, I'll show you both my cards. Gold badges are our own tricks. Pink ones are borrowed."
@@ -176,6 +214,8 @@ func line(g) -> String:
 		"split":
 			return "A pair! Split turns it into two hands. Each gets a new card and its own bet of %d gold." % g.stake
 		"spells":
+			if pages == REPLAY:
+				return "Flip turns your +2 into -2. Now your 18 beats my 17! Peek shows your next draw. Both refill at the next dealer."
 			if g.host.touch:
 				return "Flip swaps + and - on your last card. Peek shows the next one. Tap, then Confirm. One cast per dealer."
 			return "Flip swaps + and - on your last card. Peek shows your next draw. Each spell refills at the next dealer."
@@ -196,7 +236,7 @@ func _targets(g, table: Array) -> void:
 		"purse":
 			lit.append(Rect2(side.position + Vector2(4, 2), Vector2(floorf(side.size.x * 0.5) - 3, 35)))
 			lit.append(g.purse_label.grow(2))
-		"cards", "natural", "next_hand":
+		"basics", "cards", "natural", "next_hand":
 			for house in [true, false]:
 				var origin: Vector2 = g._theirs_center(0) if house else g._mine_center(0)
 				var last: Vector2 = g._theirs_center(1) if house else g._mine_center(1)
@@ -261,7 +301,7 @@ func _pointer(h, t: float) -> void:
 	var axis := Vector2.DOWN
 	match topic():
 		"badge": axis = Vector2.LEFT
-		"cards", "natural", "next_hand": axis = Vector2.LEFT
+		"basics", "cards", "natural", "next_hand": axis = Vector2.LEFT
 		"spells": axis = Vector2.RIGHT
 		"purse": return
 	var p := (r.get_center() - axis * (r.size / 2 + Vector2.ONE * (5 + roundf(1.5 * sin(5 * t))))).round()
@@ -273,7 +313,7 @@ func _pointer(h, t: float) -> void:
 
 func _sample(g, t: float) -> void:
 	var h = g.host
-	var center: Vector2 = g.felt_at.position + Vector2(362, 214)
+	var center: Vector2 = g.felt_at.position + Vector2(392 if pages == REPLAY and topic() == "spells" else 362, 214)
 	var r := Rect2(center - Vector2(57, 26), Vector2(114, 52))
 	sample = r
 	h.canvas.draw_colored_polygon(h.cut_rect(r.grow(2), 6), INK)
@@ -296,9 +336,9 @@ func _sample(g, t: float) -> void:
 		h.canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(6,0),p+Vector2(0,-4),p+Vector2(0,4)]), GOLD)
 
 
-func draw(menu, view: Rect2, table: Array) -> void:
+func draw(menu, view: Rect2, table: Array, example = null) -> void:
 	var h = menu.host
-	var g = h.game
+	var g = example if example != null else h.game
 	var cv: CanvasItem = h.canvas
 	var t: float = maxf(0, g.clock - since)
 	_targets(g, table)
@@ -314,7 +354,7 @@ func draw(menu, view: Rect2, table: Array) -> void:
 	# A left-hand speech bubble keeps Sorrel, the cards, and the controls on
 	# the table visible. Fit the text vertically even in translated layouts.
 	var body := line(g)
-	var wide := 172.0
+	var wide := 150.0 if pages == REPLAY and topic() == "spells" and h.touch else 172.0
 	var face := "body"
 	var step := 18 if face == "read" else 15
 	var count: int = h.lines(wide - 22, body, face)

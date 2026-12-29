@@ -307,7 +307,8 @@ static func _court_half(rank: int, suit: int, neg: bool, flip: bool) -> Image:
 	return im
 
 
-static func _court_texture(rank: int, suit: int, neg: bool) -> Texture2D:
+# The table and the opening use the same cached portraits.
+static func court_texture(rank: int, suit: int, neg: bool) -> Texture2D:
 	var id := (rank - 11) + 3 * suit + (12 if neg else 0)
 	if not court_textures.has(id):
 		var im := Image.create(30, 42, false, Image.FORMAT_RGBA8)
@@ -319,4 +320,20 @@ static func _court_texture(rank: int, suit: int, neg: bool) -> Texture2D:
 
 
 static func draw_court(cv: CanvasItem, at: Vector2, c: Dictionary) -> void:
-	cv.draw_texture(_court_texture(c.rank, c.suit, c.neg), at)
+	cv.draw_texture(court_texture(c.rank, c.suit, c.neg), at)
+
+# Preserve the four seasons and the original fan's slot order, including
+# its back. Build once at the same 30 x 42 grid as the cards on the felt.
+static var fan_texture: Texture2D
+
+static func opening_fan() -> Texture2D:
+	if fan_texture == null:
+		var source := preload("res://art/arcade/cards.png").get_image()
+		var fan := Image.create(150, 42, false, Image.FORMAT_RGBA8)
+		fan.blit_rect(source, Rect2i(0, 0, 30, 42), Vector2i.ZERO)
+		fan.blit_rect(court_texture(13, 1, false).get_image(), Rect2i(0, 0, 30, 42), Vector2i(30, 0))
+		fan.blit_rect(court_texture(12, 2, false).get_image(), Rect2i(0, 0, 30, 42), Vector2i(60, 0))
+		fan.blit_rect(source, Rect2i(180, 126, 30, 42), Vector2i(90, 0))
+		fan.blit_rect(source, Rect2i(0, 336, 30, 42), Vector2i(120, 0))
+		fan_texture = ImageTexture.create_from_image(fan)
+	return fan_texture
