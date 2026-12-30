@@ -107,14 +107,19 @@ static func modifiers(g, p: Rect2, counts: Array, shoe_visible: bool) -> void:
 		x += w + gap
 
 
+# Keep the dealer row clear even when the deck count changes digits or language.
+const SHOE_PLATE_W := 104.0
+const SHOE_PLATE_RIGHT := 45.0
+
+
 static func shoe(g, pos: Vector2, left: String, colour: Color) -> Rect2:
 	var h = g.host
 	var face := "label"
 	var view := word("View deck")
 	var view_w := clampf(ceilf(h.width(view,"label")) + 10, 44, 55)
-	var left_w := clampf(ceilf(h.width(left, face)) + 9, 41, 104 - view_w)
+	var left_w := clampf(ceilf(h.width(left, face)) + 9, 41, SHOE_PLATE_W - view_w)
 	var w := left_w + view_w
-	var ticket := Rect2(minf(pos.x + 45 - w, roundf(pos.x - w * 0.5)), pos.y + 21, w, 16)
+	var ticket := Rect2(minf(pos.x + SHOE_PLATE_RIGHT - w, roundf(pos.x - w * 0.5)), pos.y + 21, w, 16)
 	var focus: bool = h.hover == "deckview" and not g.deck_view
 	var sub := Rect2(ticket.end.x - view_w, ticket.position.y, view_w, 16)
 	plate(h, ticket, Color("#8068a2"), Color("#110e20"))

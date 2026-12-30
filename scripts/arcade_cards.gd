@@ -165,6 +165,9 @@ const DEALERS := {
 	"moth_empress": ["The Moth Empress", "She burns brightest last. She plays with four borrowed tricks, the Moth Queen's flame among them."],
 	# the final boss (the final table, below): not one of the run's ten
 	"queen": ["Queen Aurelith", "She holds your name. Bankrupt her to win it back."],
+	# Early rivals. Appended to preserve the order of the existing Grimoire entries.
+	"selkie": ["The Selkie", "Your first Hit takes the tide card. Leave it and it's her next draw."],
+	"lamplighter": ["The Lamplighter", "Her limit starts at 23. Each Hit puts out a lamp and lowers it by 1, down to 21."],
 }
 const RUN_LEN := 10             # dealers in a run before the Queen
 
@@ -203,6 +206,8 @@ const SPIN_CASTS := ["flip", "redraw", "trim", "wane", "echo"]
 # bosses having more special cards, and bosses even more and maybe unique special cards"). Each new shoe marks
 # that many of her 52 cards. id (a dealer, or a final boss) -> {kind: how many}. Crowned dealers add 2 gilt.
 const HOUSE_DECKS := {
+	"selkie": {"gilt": 3},
+	"lamplighter": {"gilt": 3},
 	"thorn_queen": {"gilt": 2, "shade": 1}, "winter_king": {"gilt": 2, "frost": 1}, "glamourer": {"gilt": 2, "mirror": 1},
 	"puck": {"gilt": 2, "shade": 1}, "moth_queen": {"gilt": 2, "flame": 1}, "piper": {"gilt": 3},
 	"spider": {"gilt": 2, "spindle": 1}, "coin_hag": {"gilt": 3}, "changeling": {"gilt": 2, "shade": 1},
@@ -267,7 +272,7 @@ const MINUS_21 := "Minus twenty-one! The table turns inside out."
 # The dealers in three tiers (Zachary, 10 Dec: "make some of the later dealers more powerful and/or interesting").
 # Dealers 2-4 come from the first tier, 5-7 the second, 8-10 the third, each tier in a random order. From dealer 6
 # each one also borrows a trick from another dealer; the tenth is Crowned: two borrowed tricks and a deeper purse.
-const DEALER_TIERS := [["thorn_queen", "piper", "moth_queen"], ["puck", "glamourer", "changeling", "brollachan"], ["winter_king", "spider", "coin_hag", "mirror_maid"]]
+const DEALER_TIERS := [["thorn_queen", "piper", "moth_queen", "selkie", "lamplighter"], ["puck", "glamourer", "changeling", "brollachan"], ["winter_king", "spider", "coin_hag", "mirror_maid"]]
 const TRICK_SHORT := {
 	"thorn_queen": "Thorns (her face cards raise the bet)",
 	"winter_king": "Frost (three actions a game)",
@@ -305,6 +310,8 @@ const TALK_HUNT := {
 }
 # Every other dealer's Hunt lines, mixed in with her usual ones (Z, 12 Dec: "a few extra lines for each about escaping").
 const TALK_HUNT_EXTRA := {
+	"selkie": {"sit": ["Hooves on the shingle. Choose quickly."], "out": ["Wade out. The water hides your tracks."]},
+	"lamplighter": {"sit": ["They follow the lights. Best put them out."], "out": ["I'll light the wrong road. Run!"]},
 	"thorn_queen": {"sit": ["Running for the edge of the realm? The thorns grow thickest there.", "No one leaves my garden. Not whole."],
 		"out": ["Go, then. The briars will remember you."]},
 	"winter_king": {"sit": ["Escape? Winter has no doors, little guest.", "The way out freezes over every night. I see to it."],
@@ -347,6 +354,8 @@ const TALK_HUNT_EXTRA := {
 # What a dealer says when you last her five games without emptying her purse (Z, 12 Dec: "a unique line from all of
 # them about outlasting them, or I've got other things to do, I'm sending another dealer").
 const TALK_OUTLAST := {
+	"selkie": ["Five hands. The tide has turned. I must go."],
+	"lamplighter": ["Five hands already? The bridge is still dark!"],
 	"sorrel": ["Five games and you're still standing? Go on, someone meaner is waiting for you."],
 	"thorn_queen": ["Still breathing? Fine. My roses need tending. Someone else can bleed you."],
 	"winter_king": ["You've lasted the cold. I have a kingdom to freeze. Another will deal."],
@@ -361,6 +370,8 @@ const TALK_OUTLAST := {
 	"mirror_maid": ["You held your own reflection five games. I'll find another face to wear."],
 }
 const TALK := {
+	"selkie": {"welcome": ["First Hit takes the tide card. Leave it and I draw it next."], "sit": ["Go on. Take it before the tide does.", "One card between us. Who needs it more?"], "lose": ["A fine catch.", "You read the current."], "win": ["You left me just what I needed.", "The sea collects."], "out": ["All my gold, and you left me my skin."]},
+	"lamplighter": {"welcome": ["My lamps let me go to 23. Each Hit puts one out."], "sit": ["Careful, darling. It's getting dark.", "Two lamps. Try to leave me one."], "lose": ["Who blew on that?", "Well, snuff me out!"], "win": ["Mind the step.", "A little gold for the oil."], "out": ["There goes a whole winter's oil."]},
 	"sorrel": {"sit": ["First time at my table? Sit. I'll be gentle.", "Fairy gold spends like any other. For now."],
 		# the Queen is dead, and the dealer from your first table comes back to keep you playing (Zachary, 10 Dec: "the
 		# flirting should be the original dealer from the first round flirting with you, the queen is dead")
@@ -858,6 +869,8 @@ var title_skip := false         # clicked before the title landed: show it now
 # unchanged over the cabinet while the title is up. The drawn title below is only the fallback if it's missing.
 const Waymarks = preload("res://scripts/waymarks.gd")
 var waymarks := Waymarks.new()
+const RivalTables := preload("res://scripts/rival_tables.gd")
+var rivals := RivalTables.new()
 var first_hand := preload("res://scripts/first_hand.gd").new()
 var first_badge := Rect2()
 var purse_label := Rect2()
@@ -990,6 +1003,7 @@ func hint() -> String:
 
 
 func _fresh_run() -> void:
+	rivals.reset()
 	rat_wins = 0
 	rat_due = 0
 	royal_open = false
@@ -1480,11 +1494,11 @@ func _dealer_limit(visible_only: bool = false) -> int:
 			continue
 		if _hk(theirs[i]) == "flame":
 			flames += 1
-	return (22 if _high_dealer_limit() else 21) + (1 if _hag_uses("moth") else 0) + flames
+	return (22 if _high_dealer_limit() else 21) + (1 if _hag_uses("moth") else 0) + flames + rivals.lights(dealer)
 
 
 func _show_limits() -> bool:
-	return _limit() != 21 or _dealer_limit(true) != 21 or _free_pressure()
+	return dealer == "lamplighter" or _limit() != 21 or _dealer_limit(true) != 21 or _free_pressure()
 
 
 func _limit_label(limit_value: int) -> String:
@@ -1509,7 +1523,10 @@ func _limit_note(cap: int, house_row: bool) -> String:
 			parts.append("1 (%s)" % (Words.t("The Moth Queen") if _trick("moth_queen") else Words.t("Queen")))
 		if stolen:
 			parts.append("1 (%s)" % Words.t("Moth"))
-		var flames := cap - 21 - int(queen) - int(stolen)
+		var lamps := rivals.lights(dealer)
+		if lamps > 0:
+			parts.append("%d (%s)" % [lamps, Words.t("Lamps")])
+		var flames := cap - 21 - int(queen) - int(stolen) - lamps
 		if flames > 0:
 			parts.append("%d (%s)" % [flames, Words.t("FLAME")])
 	else:
@@ -1818,6 +1835,7 @@ func _begin_round() -> void:
 		_chimes(["pixie"], 1.2)
 	if not preview_boot:
 		_reserve_next()
+	var welcome: bool = not _seen("dealer/" + dealer) and TALK.get(dealer, {}).has("welcome")
 	_saw("dealer/" + dealer)
 	for id in spells:
 		_saw("spell/" + str(id))
@@ -1836,7 +1854,7 @@ func _begin_round() -> void:
 		message = rent_note
 		rent_note = ""
 	if not first_hand.arrive(self):
-		_talk("sit")
+		_talk("welcome" if welcome else "sit")
 
 
 func _name() -> String:
@@ -2055,6 +2073,7 @@ var over_why := ""              # how the run ended, when it wasn't simply runni
 
 
 func _to_bet() -> void:
+	rivals.reset()
 	royal_open = false
 	double_draw = -1
 	rat_due = 0
@@ -2138,6 +2157,7 @@ func _bet(i: int) -> void:
 
 
 func _deal() -> void:
+	rivals.reset()
 	royal_open = false
 	double_draw = -1
 	rat_due = 0
@@ -2760,6 +2780,7 @@ func _naturals(note: String) -> void:
 			flip_at = clock
 			host.sfx("gt_flip", 1.0, -2.0)
 		open_hand = true
+	rivals.offer(self)
 	first_hand.dealt(self)
 
 
@@ -2846,7 +2867,8 @@ func _talk(what: String) -> void:
 # Each dealer's own voice (10 Dec; Zachary, later the same night: "each dealer should have a slightly different
 # voice"): their own six syllables (audio/gt_v_<dealer>_1..6.ogg, tools/dev/gloaming_sounds.py), and how quickly
 # they talk. Their laugh, gasp and "hmph" are gt_laugh_<dealer>, gt_gasp_<dealer> and gt_hmph_<dealer>.
-const SYLLABLE := {"sorrel": 0.075, "thorn_queen": 0.095, "winter_king": 0.125, "glamourer": 0.095, "puck": 0.06,
+const SYLLABLE := {"selkie": 0.11, "lamplighter": 0.079,
+	"sorrel": 0.075, "thorn_queen": 0.095, "winter_king": 0.125, "glamourer": 0.095, "puck": 0.06,
 	"moth_queen": 0.1, "piper": 0.08, "spider": 0.085, "coin_hag": 0.09, "changeling": 0.075, "queen": 0.085, "shadow_queen": 0.115,
 	"brollachan": 0.11, "mirror_maid": 0.09, "huntress": 0.085, "spinner": 0.1, "bean_nighe": 0.115, "glaistig": 0.085, "cailleach": 0.12, "morrigan": 0.1, "erl_queen": 0.105, "moth_empress": 0.1}
 
@@ -3029,6 +3051,8 @@ const REACT := {
 # How each dealer sits (10 Dec): breaths a second (as a rate), how far they bob, how far they sway, a habit now and
 # then while you play, and how often (seconds).
 const MOTION := {
+	"selkie": [1.3, 1.0, 0.0, "shrug", 12.0],
+	"lamplighter": [2.1, 1.0, 1.0, "laugh", 10.0],
 	"sorrel": [1.7, 1.0, 0.0, "laugh", 13.0],
 	"thorn_queen": [1.1, 1.0, 0.0, "", 0.0],
 	"winter_king": [0.7, 1.0, 0.0, "", 0.0],
@@ -3056,7 +3080,7 @@ const MOTION := {
 
 func _reaction(event: String) -> void:
 	var clip := str(SHEET_EVENT.get(event, ""))
-	if event == "lose" and total(house) == 21:
+	if event == "lose" and total(theirs, _dealer_limit()) == 21:
 		clip = "victory"           # she beat you on twenty-one
 	if clip != "":
 		_sheet_play(clip)
@@ -4899,7 +4923,7 @@ func _tally_step(st: Dictionary) -> void:
 			gold_hold += amt
 			_climb(amt, [0.5, 0.75, 1.05, 1.4][tier - 1])
 			_word(_hand_at() + Vector2(0, -34), "+%d" % amt, gold_col)
-			_coins(felt_at.position + Vector2(107, 146), _mountain_at() + Vector2(0, -10), clampi(amt, 3, 4 + 4 * tier), amt)
+			_coins(felt_at.position + Vector2(_rack_x(), 146), _mountain_at() + Vector2(0, -10), clampi(amt, 3, 4 + 4 * tier), amt)
 			_sparks(_hand_at(), 8 + 10 * tier, gold_col, 60.0 + 25.0 * tier)
 			if tier >= 3 or bool(st.get("natural", false)):
 				flash = 0.22 + 0.08 * (tier - 2)
@@ -4914,7 +4938,7 @@ func _tally_step(st: Dictionary) -> void:
 			flash = 0.3
 			flash_col = Color("#e0607a")
 			_word(_hand_at() + Vector2(0, -34), "-%d" % amt, Color("#e0607a"))
-			_coins(_mountain_at() + Vector2(0, -10), felt_at.position + Vector2(107, 146), clampi(amt, 2, 8), amt)
+			_coins(_mountain_at() + Vector2(0, -10), felt_at.position + Vector2(_rack_x(), 146), clampi(amt, 2, 8), amt)
 			host.sfx("gt_chip", 0.7, -6.0)
 
 
@@ -5261,8 +5285,9 @@ func _hit() -> void:
 	if not house_broken and _trick("glaistig") and mine.size() >= 2:
 		stake += int(_bets()[0])         # the Glaistig: every hit past your second card raises the bet
 		message = Words.t("The Glaistig's toll: the bet rises to %d.") % stake
-	_draw_mine()
-	peeked = false
+	if not rivals.hit(self):
+		_draw_mine()
+		peeked = false
 	_bust_check()
 
 
@@ -7256,8 +7281,7 @@ func _card_step(n: int, house_row: bool = false) -> float:
 	var w := _play_size(house_row).x
 	var span := HAND_SPAN
 	if house_row:
-		# Her last card and its total must stay clear of the shoe.
-		span = minf(span, 2.0 * (_shoe_at().x - 62.0 - felt_at.get_center().x))
+		span = _dealer_span()
 	elif host.touch:
 		span = minf(span, _player_right() - felt_at.position.x - 76)
 	return minf(w + 4.0, (span - w) / maxf(1.0, n - 1.0))
@@ -7266,6 +7290,9 @@ func _card_step(n: int, house_row: bool = false) -> float:
 func _hand_x0(n: int, house_row: bool = false) -> float:
 	var span := maxi(0, n - 1) * _card_step(n, house_row) + _play_size(house_row).x
 	var x := felt_at.get_center().x - span * 0.5
+	# With just the opening pair, the tide card may occupy the left side.
+	if house_row and n < 3:
+		return minf(x, _shoe_left() - ROW_PAD - _dealer_tag_space() - ROW_GAP - span)
 	return minf(x, _player_right() - span) if host.touch and not house_row else x
 
 
@@ -7287,6 +7314,38 @@ func _house_at() -> Vector2:
 # Your chips on the felt, bottom left: where winnings land and bets come from.
 func _mountain_at() -> Vector2:
 	return felt_at.position + Vector2(54, 256)
+
+
+# Center the cards between the two stacks. The total and its limit move as
+# one unit. Leave room for the widest shoe control, including its touch area.
+const ROW_PAD := 9.0
+const ROW_GAP := 6.0
+
+
+func _rack_x() -> float:
+	return 54.0
+
+
+func _shoe_left() -> float:
+	return _shoe_at().x + TableHud.SHOE_PLATE_RIGHT - TableHud.SHOE_PLATE_W
+
+
+func _dealer_tag_space() -> float:
+	return ceilf(_score_width("-99", _dealer_limit(true), "strong" if host.touch else "micro"))
+
+
+func _dealer_span() -> float:
+	var center := felt_at.get_center().x
+	var chips := felt_at.position.x + _rack_x() + 25.0
+	var left := chips + ROW_PAD + _dealer_tag_space() + ROW_GAP
+	var right := _shoe_left() - ROW_PAD
+	return minf(HAND_SPAN, 2.0 * minf(center - left, right - center))
+
+
+func _dealer_tag_x(first: float, last_edge: float, width: float) -> float:
+	if last_edge + ROW_GAP + width <= _shoe_left() - ROW_PAD:
+		return last_edge + ROW_GAP
+	return first - ROW_GAP - width
 
 
 func _shoe_at() -> Vector2:
@@ -7474,9 +7533,9 @@ func _draw_critter(f: Dictionary) -> void:
 # and little events behind the dealer. Motes: art/arcade/flourish/motes.png, 16 x 16 pairs, one pair per dealer in
 # AF_CAST order, then leaves (12), birds (13) and shards (14). Dealers after the pack (the Brollachan on) borrow the
 # Shadow Queen's motes (11) until the sheet has their own.
-const AF_CAST := ["sorrel", "winter_king", "glamourer", "puck", "moth_queen", "piper", "spider", "coin_hag", "changeling", "thorn_queen", "queen", "shadow_queen", "brollachan", "mirror_maid", "huntress", "spinner", "bean_nighe", "glaistig", "cailleach", "morrigan", "erl_queen", "moth_empress"]
-const AF_MOTE_OF := {12: 11, 13: 2, 14: 12, 15: 6, 16: 14, 17: 0, 18: 1, 19: 13, 20: 11, 21: 4}   # the Brollachan has the Shadow Queen's motes, the Mirror Maid the Glamourer's, the Huntress leaves, Habetrot the Weaver's threads, the Bean Nighe water drops (14), the Glaistig heather (Sorrel's flowers), the Cailleach snow, the Morrigan crows, the Erl-Queen moons (as on her wings), the Moth Empress moths
-const AF_TONES := ["#ffc2df", "#a1e7ff", "#ff8fd0", "#f0a050", "#ffdfa7", "#f0cc60", "#b995e8", "#d8aa3f", "#7fd6b4", "#ff7280", "#f0cc60", "#cb84ff", "#cc65ec", "#c8e0f0", "#9fd070", "#f0b8a0", "#9cc8dc", "#e0a0d8", "#dceeff", "#d04050", "#7fe0d0", "#ffb060"]
+const AF_CAST := ["sorrel", "winter_king", "glamourer", "puck", "moth_queen", "piper", "spider", "coin_hag", "changeling", "thorn_queen", "queen", "shadow_queen", "brollachan", "mirror_maid", "huntress", "spinner", "bean_nighe", "glaistig", "cailleach", "morrigan", "erl_queen", "moth_empress", "selkie", "lamplighter"]
+const AF_MOTE_OF := {12: 11, 13: 2, 14: 12, 15: 6, 16: 14, 17: 0, 18: 1, 19: 13, 20: 11, 21: 4, 22: 14, 23: 10}   # the Brollachan has the Shadow Queen's motes, the Mirror Maid the Glamourer's, the Huntress leaves, Habetrot the Weaver's threads, the Bean Nighe water drops (14), the Glaistig heather (Sorrel's flowers), the Cailleach snow, the Morrigan crows, the Erl-Queen moons (as on her wings), the Moth Empress moths
+const AF_TONES := ["#ffc2df", "#a1e7ff", "#ff8fd0", "#f0a050", "#ffdfa7", "#f0cc60", "#b995e8", "#d8aa3f", "#7fd6b4", "#ff7280", "#f0cc60", "#cb84ff", "#cc65ec", "#c8e0f0", "#9fd070", "#f0b8a0", "#9cc8dc", "#e0a0d8", "#dceeff", "#d04050", "#7fe0d0", "#ffb060", "#83ebde", "#ffb156"]
 var af_at := -10.0              # when the last farewell or entrance began
 var af_k := 0
 var af_kind := ""               # "farewell" or "encounter"
@@ -7626,6 +7685,8 @@ func _draw_af_farewell(felt: Rect2) -> void:
 				ang = side * 0.25
 			20: p += Vector2(side * 240 * a, 30 * a - 25 * sin(a * PI) + 8 * sin(i * 4 + 18 * a))   # the Erl-Queen: the Hunt riding off in an arc
 			21: p = p.lerp(Vector2(c.x, felt.position.y + 20), a) + Vector2.from_angle(i + 8 * a) * 40 * r   # the Moth Empress: moths spiralling up to the light
+			22: p += Vector2(side * 115 * a, -65 * a + 15 * sin(9 * a + i))  # spray off the surf
+			23: p += Vector2(16 * sin(7 * a + i), -105 * a)                 # fireflies
 		if not felt.grow(-2).has_point(p):
 			continue
 		if i % 3:
@@ -7917,6 +7978,8 @@ func _slide(c: Dictionary, to: Vector2) -> Vector2:
 			if int(m["id"]) == int(c["id"]):
 				mine_card = true
 	var from: Vector2 = _shoe_at() + DealRoute.SLOT if mine_card else Vector2(felt_at.get_center().x + 14, felt_at.position.y + 118)
+	if int(c["id"]) == rivals.tide_id:
+		from = RivalTables.card_center(felt_at)
 	return (from - _play_size(not mine_card) * 0.5).lerp(to, 1.0 - (1.0 - k) * (1.0 - k))
 
 
@@ -8459,13 +8522,19 @@ func draw(area: Rect2) -> void:
 	if not scenes.has(look_id):
 		scenes[look_id] = _texture("res://art/arcade/gloaming_%s.png" % look_id)
 	var scene: Texture2D = scenes.get(look_id)
+	# Modern native sheets include the whole dealer. They only need the stage
+	# and its table, without the old flattened scene or individual arm layers.
+	if not layers.has(look_id) and scene == null and _sheet(look_id) != null:
+		var native := _stage(look_id)
+		if native.get("table") != null:
+			layers[look_id] = {"table": native["table"]}
 	if not layers.has(look_id):
 		var got := {}
 		for part in ["back", "wings", "dealer", "table", "blink", "happy", "sad", "laugh", "gasp", "arms", "arms_laugh", "arms_cover", "arms_shrug"]:
 			got[part] = _texture("res://art/arcade/gloaming_%s_%s.png" % [look_id, part])
 		layers[look_id] = got if got["back"] != null and got["dealer"] != null and got["table"] != null else {}
 	var parts: Dictionary = layers[look_id]
-	if scene != null and not parts.is_empty():
+	if not parts.is_empty():
 		cv.draw_rect(felt.grow(2), Color("#0d0a18"))
 		cv.draw_rect(felt.grow(1), host.EDGE)
 		var stage := _stage_now(look_id)
@@ -8485,6 +8554,8 @@ func draw(area: Rect2) -> void:
 				cv.draw_texture_rect_region(ut, Rect2(felt.position + Vector2(0, 124) * uk, Vector2(466, 195) * uk), Rect2(ux, uy + 124, 466, 195))
 		elif not stage.is_empty():
 			cv.draw_texture_rect(stage["bg"], felt, false)
+			if look_id == "lamplighter":
+				rivals.canal(self, felt, stage["bg"])
 			if stage["amb"] != null:
 				var af := int(clock * 8.0) % 12                  # 12 frames of 466 x 144, 4 across, at 8 a second
 				var kk := felt.size.x / 466.0
@@ -8641,6 +8712,7 @@ func draw(area: Rect2) -> void:
 	var dx := _hand_x0(shown_cards, true)
 	var dstep := _card_step(shown_cards, true)
 	var preview_swap := CardReadout.showing_switch(self)
+	rivals.draw(self, felt, preview_swap, Words.t("Hit"), Words.t("Hers"))
 	var h_cards: int = host.hits.size()
 	for i in theirs.size():
 		if i == 0 and hidden and not glam_extra.is_empty():
@@ -8684,10 +8756,8 @@ func draw(area: Rect2) -> void:
 	if not theirs.is_empty():
 		var shown := "?" if (hidden and not open_hand) or _shades_dark() else str(total(theirs, _dealer_limit()))
 		var cap := _dealer_limit(true)
-		var total_x := dx + (shown_cards - 1) * dstep + ds.x + 4
 		var tag_width: float = _score_width(shown, cap, "strong" if host.touch else "micro")
-		if total_x + tag_width > _shoe_at().x - 36:
-			total_x = dx - tag_width - 4
+		var total_x := _dealer_tag_x(dx, dx + (shown_cards - 1) * dstep + ds.x, tag_width)
 		_score(Vector2(total_x, dy + ds.y * 0.5 - 7), shown, cap, host.SCREEN_TEXT, "strong" if host.touch else "micro", true)
 	var say := message
 	if switch_pick and phase == "turn":
@@ -10279,7 +10349,7 @@ func _trick_tile(r: Rect2, id: String, title: String, body: String, edge: Color)
 	cv.draw_colored_polygon(host.cut_rect(r.grow(1), 3), Color(0.03, 0.02, 0.07, 0.9))
 	cv.draw_colored_polygon(host.cut_rect(r, 3), edge.darkened(0.55))
 	var inner := r.grow(-2)
-	waymarks.trick(cv,inner,id)
+	waymarks.trick(cv,inner,"unlit" if id == "lamplighter" and rivals.lights(dealer) == 0 else id)
 	var rim: PackedVector2Array = host.cut_rect(r, 3)
 	rim.append(rim[0])
 	cv.draw_polyline(rim, edge.lightened(0.25) if hot else edge, 1.0)
@@ -10347,11 +10417,11 @@ func _draw_book(felt: Rect2) -> void:
 		for i in ids.size():
 			var id := str(ids[i])
 			var o := "dealer/" + id
-			var rs := 26 if ids.size() <= 12 else 17      # (sixteen dealers now: closer rows, clear of the plate)
-			var r := Rect2(felt.position.x + 14 + (i % 3) * (cw + 8), felt.position.y + (76 if rs == 26 else 72) + (i / 3) * rs, cw, rs - (5 if rs == 26 else 2))
+			# Eight rows leave room for two lines of rules below the last name.
+			var r := Rect2(felt.position.x + 14 + (i % 3) * (cw + 8), felt.position.y + 72 + (i / 3) * 15, cw, 14)
 			var known := _seen(o)
 			cv.draw_colored_polygon(host.cut_rect(r, 3), Color(0.12, 0.09, 0.2, 0.95) if known else Color(0.06, 0.05, 0.1, 0.9))
-			host.txt(r.position + Vector2(6, 6 if rs == 26 else 2), Words.t(DEALERS[id][0]) if known else "? ? ?", "label", host.GOLD if known else host.MUTED)
+			host.txt(r.position + Vector2(6, 1), Words.t(DEALERS[id][0]) if known else "? ? ?", "label", host.GOLD if known else host.MUTED)
 			host.hits.append(["book/" + o, r, false])
 			if r.has_point(host.pointer()):
 				hover_o = o
@@ -10390,7 +10460,7 @@ func _draw_book(felt: Rect2) -> void:
 			d = _describe(hover_o)
 	var pw: float = felt.size.x - 28
 	var ph: float = 28.0 if d.is_empty() else 16.0 + 12.0 * host.lines(pw - 16, str(d[2]), "label")
-	var plate := Rect2(felt.position.x + 14, felt.position.y + 223 - ph, pw, ph)
+	var plate := Rect2(felt.position.x + 14, felt.position.y + (233 if kind == "dealer" else 223) - ph, pw, ph)
 	cv.draw_colored_polygon(host.cut_rect(plate, 3), Color(0.04, 0.03, 0.09, 0.94))
 	if hover_o == "":
 		host.txt_c(plate.get_center().x, plate.position.y + 10, "POINT AT A PAGE", "micro", host.MUTED)
@@ -10402,7 +10472,7 @@ func _draw_book(felt: Rect2) -> void:
 	else:
 		host.txt(plate.position + Vector2(8, 3), str(d[1]).to_upper(), "micro", host.GOLD)
 		host.wrap(plate.position + Vector2(8, 13), pw - 16, str(d[2]), "label", host.SCREEN_TEXT, 12.0)
-	TableButtons.draw(host, clock, "book_close", Rect2(felt.get_center().x - 50, felt.position.y + 227, 100, 20), "Back", true)
+	TableButtons.draw(host, clock, "book_close", Rect2(felt.get_center().x - 50, felt.position.y + (237 if kind == "dealer" else 227), 100, 20), "Back", true)
 
 
 # A bargain, the Reflecting Pool or anything from a mega pack: it gets a little extra shine as it turns over.
@@ -10552,7 +10622,7 @@ func _draw_mountain() -> void:
 	for col in 3:
 		var height := clampi(qty - [7, 0, 13][col], 0, [6, 7, 5][col])
 		for j in height:
-			FeltFX.draw_chip(host.canvas, felt_at.position + Vector2(107 + (col - 1) * 16, 168 - j * 3), level, j > 0)
+			FeltFX.draw_chip(host.canvas, felt_at.position + Vector2(_rack_x() + (col - 1) * 16, 168 - j * 3), level, j > 0)
 	var shown := roundi(gold_shown)
 	if shown <= 0:
 		return

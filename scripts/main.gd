@@ -39,6 +39,8 @@ const SOUNDS := ["riders_horn", "gt_low_purse", "click", "deny", "hurt",
 	"gt_stamp", "gt_spell", "gt_ward", "gt_shatter", "gt_talk", "gt_shop", "gt_buy", "gt_pack", "gt_house", "gt_over", "gt_minus21",
 	"gt_hover", "gt_tick", "gt_patron", "gt_shuffle", "gt_arrive", "gt_glamour", "gt_reroll", "gt_sell", "gt_sparkle",
 	# (10 Dec, later) each dealer's voice (six takes), laugh, gasp and hmph; each spell, patron and table move its own
+	"gt_v_selkie", "gt_laugh_selkie", "gt_gasp_selkie", "gt_hmph_selkie",
+	"gt_v_lamplighter", "gt_laugh_lamplighter", "gt_gasp_lamplighter", "gt_hmph_lamplighter",
 	"gt_v_sorrel", "gt_laugh_sorrel", "gt_gasp_sorrel", "gt_hmph_sorrel", "gt_v_thorn_queen", "gt_laugh_thorn_queen",
 	"gt_gasp_thorn_queen", "gt_hmph_thorn_queen", "gt_v_winter_king", "gt_laugh_winter_king", "gt_gasp_winter_king",
 	"gt_hmph_winter_king", "gt_v_glamourer", "gt_laugh_glamourer", "gt_gasp_glamourer", "gt_hmph_glamourer",

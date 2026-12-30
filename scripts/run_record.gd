@@ -5,6 +5,8 @@ const Buttons := preload("res://art/arcade/controls/table_buttons.gd")
 const Frames := preload("res://scripts/ui_frames.gd")
 const PER_PAGE := 14
 const LINES := {
+	"selkie": "You watched the card. I watched the tide.",
+	"lamplighter": "I kept a light on for you. You never came home.",
 	"sorrel": "Keep the lesson, love. I'll keep the gold.",
 	"thorn_queen": "You reached for the rose again.",
 	"winter_king": "Even gold goes cold in my hands.",
