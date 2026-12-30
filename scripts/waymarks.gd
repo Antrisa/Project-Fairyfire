@@ -1,6 +1,7 @@
 extends RefCounted
 # Pixel coordinates are on the native 640 x 360 viewport.
 const IDS := ["sorrel","thorn_queen","winter_king","glamourer","puck","moth_queen","piper","spider","coin_hag","changeling","brollachan","mirror_maid","huntress","spinner","bean_nighe","glaistig","cailleach","morrigan","erl_queen","moth_empress","queen","shadow_queen","royal_glamour"]
+const Rivals := preload("res://scripts/rival_tables.gd")
 const TRICKS := preload("res://art/arcade/waymarks/tricks.png")
 const CORNERS := preload("res://art/arcade/waymarks/corners.png")
 const NODES := preload("res://art/arcade/waymarks/route.png")
@@ -16,15 +17,23 @@ var visible_last_frame := false
 func trick(cv: CanvasItem, inner: Rect2, id: String) -> void:
 	var i := maxi(0, IDS.find(id))
 	var at := (inner.get_center()-Vector2(10.5,10.5)).floor()
+	var icon := Rivals.symbol(id)
+	if icon != null:
+		cv.draw_texture(icon, at)
+		return
 	cv.draw_texture_rect_region(TRICKS, Rect2(at,Vector2(21,21)), Rect2(i * 21, 0, 21, 21))
 
 func corner(cv: CanvasItem, b: Rect2, id: String, fade: float) -> void:
 	var i := IDS.find(id)
-	if i < 0 or i >= 22:
+	var icon := Rivals.symbol(id)
+	if icon == null and (i < 0 or i >= 22):
 		return
 	var p := Vector2(b.end.x, b.position.y).round()
 	cv.draw_rect(Rect2(p + Vector2(-11,-2), Vector2(12,1)), Color("d9a551", fade))
 	cv.draw_rect(Rect2(p + Vector2(1,0), Vector2(1,11)), Color("d9a551", fade))
+	if icon != null:
+		cv.draw_texture_rect(icon, Rect2(p+Vector2(-4,-8), Vector2(13,13)), false, Color(Color.WHITE,fade))
+		return
 	cv.draw_texture_rect_region(CORNERS, Rect2(p+Vector2(-4,-8), Vector2(13,13)), Rect2(i*13,0,13,13), Color(Color.WHITE,fade))
 
 func found(label: String) -> void:
