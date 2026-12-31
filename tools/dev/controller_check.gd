@@ -174,6 +174,17 @@ func _run() -> void:
 	_check(h.menu.top() == "settings", "Settings")
 	_check(not pad.items.has("scale_up"), "Disabled scale skipped in fullscreen")
 	await _shot("settings")
+	var original: String = h.Words.locale
+	for code in ["es", "zh", "ko", "en"]:
+		await _pick("language")
+		_check(pad.focus == "locale/" + h.Words.locale, "Focus the current language")
+		await _pick("locale/" + code)
+		_check(h.Words.locale == code and pad.focus == "language", "Apply language and restore Settings focus")
+	await _pick("language")
+	_tap(JOY_BUTTON_B)
+	await _draw()
+	_check(h.menu.top() == "settings" and pad.focus == "language", "Back from language selection")
+	h.Words.choose(original)
 	await _pick("vol/master/5")
 	_check(is_equal_approx(m.volumes.master, 0.5), "Settings volume")
 	await _pick("music_toggle")

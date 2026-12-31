@@ -101,7 +101,7 @@ func _pair() -> void:
 func _type_check() -> void:
 	for id in Game.PATRONS:
 		var name: String = game._describe("patron/" + id)[1]
-		_check(name == Game.PATRONS[id][0] and host.width(name, "strong") <= 304, "Patron inspector " + id)
+		_check(name == Game.Words.t(Game.PATRONS[id][0]) and host.width(name, "strong") <= 304, "Patron inspector " + id)
 	for tab in Game.BOOK_TABS:
 		var kind: String = tab[1]
 		for id in game._book_ids(kind):
@@ -111,6 +111,33 @@ func _type_check() -> void:
 			_check(rows <= (2 if kind == "dealer" else 3), "Grimoire rule overlaps a row for " + page)
 			if Game.UNLOCKS.has(page):
 				_check(host.lines(412, "To unlock: " + str(Game.UNLOCKS[page]), "label") <= 1, "Long unlock for " + page)
+
+
+func _check_action_row() -> void:
+	var initial: String = Game.Words.locale
+	_pair()
+	game.patrons = ["cat", "moonhare", "harper", "echo", "spider", "moth"]
+	game.dark = ["patron/moth"]
+	for language in Game.Words.CODES:
+		Game.Words.choose(language)
+		host.canvas.queue_redraw()
+		await process_frame
+		await process_frame
+		var previous := Rect2()
+		var labels := {"hit":"Hit", "stand":"End turn", "double":"Double", "split":"Split"}
+		for id in labels:
+			var rect := Rect2()
+			for hit in host.hits:
+				if hit[0] == id:
+					rect = hit[1]
+			_check(rect.size.y >= 28 and game.felt_at.encloses(rect), "Action size: " + id)
+			_check(not rect.intersects(game.seat_row), "Action touches a Patron: " + id)
+			_check(host.width(labels[id], "action") * 0.8 <= rect.size.x - 8, "Label fit: " + language + "/" + id)
+			if previous.has_area():
+				_check(rect.position.x - previous.end.x == 4 and rect.position.y == previous.position.y, "Action spacing")
+			_check(host._hit_at(rect.position + Vector2(3,3)) == id and host._hit_at(rect.end - Vector2(3,3)) == id, "Click near top and bottom: " + id)
+			previous = rect
+	Game.Words.choose(initial)
 
 
 func _initialize() -> void:
@@ -128,6 +155,7 @@ func _run() -> void:
 	host.set_process(false)
 	_deal()
 	_type_check()
+	await _check_action_row()
 	_pair()
 	game.spells = ["swap"]
 	game.charges = {"swap": 1}

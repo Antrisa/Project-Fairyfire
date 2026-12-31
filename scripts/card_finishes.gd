@@ -2,6 +2,7 @@ extends RefCounted
 ## Animated finishes, drawn only after the front of a playing card is visible.
 ## Every frame uses the 30x42 card grid, including the corner cuts. No shaders,
 ## per-card textures or draws from the game RNG. See tools/dev/bake_card_finishes.gd.
+const Words := preload("res://scripts/words.gd")
 const Burn := preload("res://scripts/ember_burn.gd")
 const Effects := preload("res://scripts/card_effects.gd")
 const ATLAS := preload("res://art/arcade/enchant/card_finishes.png")
@@ -84,6 +85,18 @@ static func _damaged_ember(cv, card: Dictionary, at: Vector2, clock: float, step
 
 # Die, Even, Odd and Wild draw their own type. On scorched paper put
 # the chosen value above the charge counter, clear of the new diagonal.
+static func trick_name(h, at: Vector2, text: String, ink: Color, frost: bool = false) -> void:
+	# Preserve any transform already used by a reveal, hovered or split card.
+	var room := 18 if frost else 26
+	var label := Words.t(text)
+	if frost and h.width(label, "mark") > room:
+		label = label.left(3) + "."
+	for font in ["micro", "compact", "mark"]:
+		if h.width(label, font) <= room or font == "mark":
+			h.txt_c(at.x + (10 if frost else 15), at.y, label, font, ink)
+			return
+
+
 static func ember_trick(game, c: Dictionary, at: Vector2, ink: Color) -> void:
 	var h = game.host
 	var frost := bool(c.get("frozen",false))
@@ -102,9 +115,7 @@ static func ember_trick(game, c: Dictionary, at: Vector2, ink: Color) -> void:
 	elif c.has("d1"):
 		value = "%d %d" % [c.d1,c.d2]
 	if c.has("pick"): value = sign_text+str(int(c.pick))
-	var label_x := 10 if frost else 15
-	var face := "mark" if frost and h.width(name,"micro")>18 and h.get("mobile_type")!=null else "micro"
-	h.txt_c(at.x+label_x,at.y,name,face,ink)
+	trick_name(h, at, name, ink, frost)
 	if c.star:
 		game._suit(1,at+Vector2(center,15),4.0,Color("#be7928"))
 		return
@@ -263,10 +274,10 @@ static func caption(h, at: Vector2, room: float, content: String, font: String, 
 		h.canvas.draw_set_transform(Vector2.ZERO)
 
 
-# The CJK typeface can wrap between glyphs. The other versions use spaces.
+# Use the same shaped lines as the menu, including scripts without spaces.
 static func text_rows(h, value: String, font: String, room: float) -> Array:
-	if h.get("mobile_type") != null:
-		return Array(h.mobile_type.rows(value,font,room))
+	if Words.locale != "en":
+		return Array(h.typeface.rows(Words.t(value),font,room))
 	var result := []
 	var row := ""
 	for word in value.split(" ",false):

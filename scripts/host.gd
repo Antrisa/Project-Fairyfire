@@ -1,4 +1,5 @@
 extends CanvasLayer
+const Words := preload("res://scripts/words.gd")
 # Glimmerjack's host: the table the game (scripts/arcade_cards.gd) draws on and talks to. It started as Echo Landing's
 # arcade cabinet (Project-Deneb scripts/arcade.gd, art24) and keeps the same names, so the game script runs unchanged:
 # canvas, hits, hover, drag_id, dragging, txt/txt_c/wrap/width/lines, button, panel, cut_rect, scope, dot, sfx, best,
@@ -314,7 +315,7 @@ func _confirm_first(id: String) -> bool:
 
 # "Click" for a mouse, "Tap" for a finger, in the game's how-to lines.
 func click_word() -> String:
-	return "Select" if pad.active else ("Tap" if touch else "Click")
+	return Words.t("Select" if pad.active else ("Tap" if touch else "Click"))
 
 
 func _pause_shown() -> bool:
@@ -491,7 +492,9 @@ func _draw_all() -> void:
 	elif not game.waymarks.chase_shown(game):
 		txt(Vector2(tx, inner.position.y + 2), BRAND, "strong", OCHRE)
 		tx += width(BRAND, "strong") + 6
-		txt(Vector2(tx, inner.position.y + 5), "|  " + SUB, "micro", MUTED)
+		var subtitle := "|  " + Words.t(SUB)
+		var face := "compact" if game.waymarks.has_route(game) and tx + width(subtitle, "micro") > game.waymarks.LEFT - 22 else "micro"
+		txt(Vector2(tx, inner.position.y + 5), subtitle, face, MUTED)
 	if game.phase == "decks" and not pad.active:
 		var hint: String = "TAP TO CHOOSE   HOLD TO READ" if touch else game.hint()
 		txt(Vector2(inner.end.x - 8 - width(hint, "micro"), inner.position.y + 5), hint, "micro", MUTED)
@@ -510,11 +513,11 @@ func cut_rect(r: Rect2, c: float) -> PackedVector2Array:
 
 # Wrapping and drawing must use the same face and metrics.
 func txt(at: Vector2, s: String, font: String, col: Color) -> void:
-	typeface.draw(canvas, at, s, font, col, text_shadow)
+	typeface.draw(canvas, at, Words.t(s), font, col, text_shadow)
 
 
 func width(s: String, font: String) -> float:
-	return typeface.width(s, font)
+	return typeface.width(Words.t(s), font)
 
 
 func txt_c(center_x: float, y: float, s: String, font: String, col: Color) -> void:
@@ -524,6 +527,11 @@ func txt_c(center_x: float, y: float, s: String, font: String, col: Color) -> vo
 # Words wrapped to a width; returns the y under the last row.
 func wrap(at: Vector2, w: float, s: String, font: String, col: Color, gap: float = 11.0) -> float:
 	var y := at.y
+	if Words.locale != "en":
+		for row in typeface.rows(Words.t(s), font, w):
+			typeface.draw(canvas, Vector2(at.x, y), row, font, col, text_shadow)
+			y += gap
+		return y
 	var line := ""
 	for word in s.split(" ", false):
 		var t: String = word if line == "" else line + " " + word
@@ -541,6 +549,8 @@ func wrap(at: Vector2, w: float, s: String, font: String, col: Color, gap: float
 
 # How many lines wrap() would take for s at width w.
 func lines(w: float, s: String, font: String) -> int:
+	if Words.locale != "en":
+		return typeface.rows(Words.t(s), font, w).size()
 	var n := 0
 	var line := ""
 	for word in s.split(" ", false):

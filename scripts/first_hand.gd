@@ -1,6 +1,7 @@
 extends RefCounted
 ## Sorrel teaches the first real Classic deal. The existing menus take input
 ## while she talks. Never put a tutorial hand or a bonus item in the save.
+const Words := preload("res://scripts/words.gd")
 const KEY := "cards_first_hand"
 const REPLAY := ["basics", "badge", "purse", "bet", "cards", "actions", "double", "split", "spells", "patrons"]
 const WELCOME := ["badge", "purse", "bet"]
@@ -166,61 +167,59 @@ func _pad(h) -> bool:
 
 func heading() -> String:
 	match topic():
-		"basics": return "Card values"
-		"badge": return "Open Hand"
-		"purse": return "Fairy gold"
-		"bet": return "Your bet"
-		"cards": return "Your hand"
-		"natural": return "Twenty-one"
-		"next_hand": return "Next hand"
-		"actions": return "Hit or stay"
-		"double": return "Double"
-		"split": return "Split"
-		"spells": return "Spells"
-		"patrons": return "Patrons"
+		"basics": return Words.t("Card values")
+		"badge": return Words.t("Open Hand")
+		"purse": return Words.t("Fairy gold")
+		"bet": return Words.t("Your bet")
+		"cards": return Words.t("Your hand")
+		"natural": return Words.t("Twenty-one")
+		"next_hand": return Words.t("Next hand")
+		"actions": return Words.t("Hit or stay")
+		"double": return Words.t("Double")
+		"split": return Words.t("Split")
+		"spells": return Words.t("Spells")
+		"patrons": return Words.t("Patrons")
 	return ""
 
 
 func line(g) -> String:
 	match topic():
-		"basics": return "Beat my total without going over 21. Aces count as 1 or 11. J, Q and K count as 10."
+		"basics": return Words.t("Beat my total without going over 21. Aces count as 1 or 11. J, Q and K count as 10.")
 		"badge":
 			if read_badge or g.host.hover == "lesson_badge":
-				return "On your first turn, I'll show you both my cards. Gold badges are our own tricks. Pink ones are borrowed."
+				return Words.t("On your first turn, I'll show you both my cards. Gold badges are our own tricks. Pink ones are borrowed.")
 			if g.host.touch:
-				return "Every dealer has a trick, love. Hold a badge to read it. I show both my cards on your first turn."
+				return Words.t("Every dealer has a trick, love. Hold a badge to read it. I show both my cards on your first turn.")
 			if _pad(g.host):
-				return "Every dealer has a trick, love. Focus a badge to read it. I show both my cards on your first turn."
-			return "Every dealer has a trick, love. Hover over a badge to read it. I show both my cards on your first turn."
+				return Words.t("Every dealer has a trick, love. Focus a badge to read it. I show both my cards on your first turn.")
+			return Words.t("Every dealer has a trick, love. Hover over a badge to read it. I show both my cards on your first turn.")
 		"purse":
-			return "You've got %d gold. I have %d. Survive five hands to move on, or empty my purse for a reward." % [g.gold, g.dealer_stack]
+			return Words.t("You've got %d gold. I have %d. Survive five hands to move on, or empty my purse for a reward.") % [g.gold, g.dealer_stack]
 		"bet":
 			var bets: Array = g._bets()
-			return "Bet %d, %d or %d gold. Win and my purse shrinks. Lose and yours does. No gold, no game!" % bets
+			return Words.t("Bet %d, %d or %d gold. Win and my purse shrinks. Lose and yours does. No gold, no game!") % bets
 		"cards":
-			return "You've got %d. I have %d. Beat my total without going over 21. If we tie, you keep your bet." % [g._my_total(), g.total(g.theirs, g._dealer_limit())]
+			return Words.t("You've got %d. I have %d. Beat my total without going over 21. If we tie, you keep your bet.") % [g._my_total(), g.total(g.theirs, g._dealer_limit())]
 		"natural":
 			if g._my_total() == 21 and g.total(g.theirs, g._dealer_limit()) == 21:
-				return "We both got 21! That's a push, love. You keep your bet. Aces count as 1 or 11. Faces count as 10."
+				return Words.t("We both got 21! That's a push, love. You keep your bet. Aces count as 1 or 11. Faces count as 10.")
 			if g._my_total() == 21:
-				return "A perfect 21 on the deal! You win straight away. Aces count as 1 or 11. Faces count as 10."
-			return "I got 21 on the deal. That ends the hand straight away. Aces count as 1 or 11. Faces count as 10."
+				return Words.t("A perfect 21 on the deal! You win straight away. Aces count as 1 or 11. Faces count as 10.")
+			return Words.t("I got 21 on the deal. That ends the hand straight away. Aces count as 1 or 11. Faces count as 10.")
 		"next_hand":
-			return "Next hand, beat my total without going over 21. Hit draws a card. End turn lets me play."
+			return Words.t("Next hand, beat my total without going over 21. Hit draws a card. End turn lets me play.")
 		"actions":
-			return "Hit draws a card. Aces count as 1 or 11. J, Q and K count as 10. End turn lets me play."
+			return Words.t("Hit draws a card. Aces count as 1 or 11. J, Q and K count as 10. End turn lets me play.")
 		"double":
-			return "Double raises your bet from %d to %d for one last card. Over 21? You can still cast a spell!" % [g.stake, g.stake * 2]
+			return Words.t("Double raises your bet from %d to %d for one last card. Over 21? You can still cast a spell!") % [g.stake, g.stake * 2]
 		"split":
-			return "A pair! Split turns it into two hands. Each gets a new card and its own bet of %d gold." % g.stake
+			return Words.t("A pair! Split turns it into two hands. Each gets a new card and its own bet of %d gold.") % g.stake
 		"spells":
 			if pages == REPLAY:
-				return "Flip turns your +2 into -2. Now your 18 beats my 17! Peek shows your next draw. Both refill at the next dealer."
-			if g.host.touch:
-				return "Flip swaps + and - on your last card. Peek shows the next one. Tap, then Confirm. One cast per dealer."
-			return "Flip swaps + and - on your last card. Peek shows your next draw. Each spell refills at the next dealer."
+				return Words.t("Flip turns +2 into -2. Your 18 beats my 17! Peek shows your next draw. Each spell refills at the next dealer.")
+			return Words.t("Flip swaps + and - on your last card. Peek shows your next draw. Each spell refills at the next dealer.")
 		"patrons":
-			return "Patrons help from these seats. Win one or buy one at the Market. Spider gives each spell an extra cast!"
+			return Words.t("Patrons help from these seats. Win one or buy one at the Market. Spider gives each spell an extra cast!")
 	return ""
 
 
@@ -321,14 +320,14 @@ func _sample(g, t: float) -> void:
 	h.canvas.draw_colored_polygon(h.cut_rect(r, 5), NIGHT)
 	if topic() == "patrons":
 		g._draw_print("spider", Rect2(r.position+Vector2(4, 2), Vector2(34,48)), GOLD, clampf(t / g.PatronMotion.SPAN, 0, 1), g.PatronMotion.SEAT)
-		h.txt_c(center.x + 18, center.y - 17, "Spider", "strong", GOLD)
-		h.txt_c(center.x + 18, center.y + 1, "+1 cast", "body", MINT)
+		h.txt_c(center.x + 18, center.y - 17, Words.t("Spider"), "strong", GOLD)
+		h.txt_c(center.x + 18, center.y + 1, Words.t("+1 cast"), "body", MINT)
 	else:
 		# The spell preview must never touch the live card or advance the shoe.
 		var trial: Array = g.mine.duplicate(true)
 		trial[-1].neg = not trial[-1].neg
 		g._draw_card_face(trial[-1], r.position + Vector2(5, 5))
-		h.txt_c(center.x + 18, center.y - 18, "Flip", "strong", GOLD)
+		h.txt_c(center.x + 18, center.y - 18, Words.t("Flip"), "strong", GOLD)
 		h.txt_c(center.x, center.y, str(g._my_total()), "strong", PAPER)
 		h.txt_c(center.x + 36, center.y, str(g.total(trial, g._limit())), "strong", MINT)
 		var p := center + Vector2(18, 9)
@@ -356,11 +355,11 @@ func draw(menu, view: Rect2, table: Array, example = null) -> void:
 	var body := line(g)
 	var wide := 150.0 if pages == REPLAY and topic() == "spells" and h.touch else 172.0
 	var face := "body"
-	var step := 18 if face == "read" else 15
+	var step := 15
 	var count: int = h.lines(wide - 22, body, face)
-	if count * step > 108:
-		face = "body"
-		step = 15
+	if count * step > (108 if h.touch else 90):
+		face = "label"
+		step = 13
 		count = h.lines(wide - 22, body, face)
 	var bh := 34 if h.touch else 26
 	var height := 45 + (108 if h.touch else 90) + bh
@@ -389,4 +388,4 @@ func draw(menu, view: Rect2, table: Array, example = null) -> void:
 	var advance := "Next"
 	if index == pages.size() - 1:
 		advance = "Ready" if pages == WELCOME else "Got it"
-	menu._btn("lesson_next", Rect2(origin.x + 96, y, wide - 101, bh), advance, true)
+	menu._btn("lesson_next", Rect2(origin.x + 96, y, wide - 101, bh), Words.t(advance), true)

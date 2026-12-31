@@ -22,7 +22,7 @@ static func _part(cv, at:Vector2, x:int, y:int, w:int, h:int) -> void:
 static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:bool=false, enabled:bool=true, stacked:bool=false) -> void:
 	var w:=roundi(rect.size.x)
 	var h:=roundi(rect.size.y)
-	if w<30 or h not in [18,20,34]:
+	if w<30 or (h!=18 and h<20):
 		host.button(id,rect,caption,main,enabled)
 		return
 	host.hits.append([id,rect,enabled])
@@ -54,8 +54,10 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 	if not enabled: ink=amount
 	var s:=caption.strip_edges()
 	if id=="book": s=s.replace("  "," ")
-	var left:=20 if wager else 8
-	var avail:=w-left-8
+	var large := h >= 28
+	var margin := 4 if large else 8
+	var left := 20 if wager else margin
+	var avail := w - left - margin
 	var gap:=s.rfind("  ")
 	var has_price:=gap>0 and (wager or id.begins_with("bet/") or id.begins_with("buy/") or id in ["sell","reroll"])
 	var word:=s.left(gap) if has_price else s
@@ -74,29 +76,31 @@ static func draw(host, clock:float, id:String, rect:Rect2, caption:String, main:
 			host.txt(Vector2.ZERO, value, face, ink if row == 0 else amount)
 		cv.draw_set_transform(Vector2.ZERO)
 		return
+	var font := ("body" if has_price else "action") if large else "label"
+	var text_h := 17 if font == "action" else (16 if font == "body" else 14)
 	var spacer:=7 if has_price else 0
-	var total:float=host.width(word,"label")+spacer+host.width(price,"label")
+	var total:float=host.width(word,font)+spacer+host.width(price,font)
 	# Keep all the digits in free play. The layout only compresses when necessary.
 	if total>avail and has_price:
 		spacer=3
 		total-=4
 	if total>avail and id.begins_with("bet/") and price.length()>4:
 		word=word.left(1)
-		total=host.width(word,"label")+spacer+host.width(price,"label")
+		total=host.width(word,font)+spacer+host.width(price,font)
 	var symbol:int=SYMBOLS.get(id,-1)
 	if id=="leave_shop" and caption=="Face the Queen": symbol=4
 	var icon_space:=17 if symbol>=0 and enabled and total+17<=avail else 0
 	var scale_x:=minf(1.0,avail/maxf(total,1.0))
-	var at:=pos+Vector2(left+roundf((avail-total*scale_x-icon_space)*.5),roundf((h-14)*.5))
+	var at:=pos+Vector2(left+roundf((avail-total*scale_x-icon_space)*.5),roundf((h-text_h)*.5))
 	if icon_space>0:
 		cv.draw_texture_rect_region(ART,Rect2(at+Vector2(0,2),Vector2(13,11)),Rect2(symbol*13,100,13,11))
 		at.x+=icon_space
 	if scale_x<1:
 		cv.draw_set_transform(at,0.0,Vector2(scale_x,1))
 		at=Vector2.ZERO
-	host.txt(at,word,"label",ink)
+	host.txt(at,word,font,ink)
 	if has_price:
-		host.txt(at+Vector2(host.width(word,"label")+spacer,0),price,"label",amount)
+		host.txt(at+Vector2(host.width(word,font)+spacer,0),price,font,amount)
 	if scale_x<1: cv.draw_set_transform(Vector2.ZERO)
 	if hover:
 		# One passing glint confined to the trim. The text and hit box stay still.

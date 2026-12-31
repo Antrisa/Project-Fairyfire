@@ -1,4 +1,5 @@
 extends RefCounted
+const Words := preload("res://scripts/words.gd")
 # Gamepad navigation for the custom-drawn table. The buttons drawn this frame
 # are the source of truth. No virtual mouse, Steam client or fixed hit positions.
 const DIRECTIONS := {
@@ -238,6 +239,7 @@ func _default(g) -> String:
 		"menu/pause": preferred = ["resume"]
 		"menu/manage", "menu/controls": preferred = ["back"]
 		"menu/settings": preferred = ["fullscreen", "windowed"]
+		"menu/language": preferred = ["locale/" + Words.locale]
 		"decks": preferred = ["deck_go"]
 		"book": preferred = ["book_tab/%d" % g.book_tab, "book_close"]
 		"bet": preferred = ["bet/0", "bet/1", "bet/2"]
@@ -464,7 +466,7 @@ func manage_press(h, id: String) -> void:
 				pending = "seat/%d" % to
 		"item_discard":
 			pending = ""
-			h.menu.confirm("Discard %s for no gold?" % _item_name(g), _discard.bind(h, managed))
+			h.menu.confirm(Words.t("Discard %s for no gold?") % Words.t(_item_name(g)), _discard.bind(h, managed))
 
 
 func _item_name(g) -> String:
@@ -508,7 +510,7 @@ func draw_controls(h, view: Rect2) -> void:
 			_glyph(h, Vector2(x + 5, y + 7), line[0])
 		else:
 			h.txt(Vector2(x, y), line[0], "label", h.GOLD)
-		h.txt(Vector2(x + 85, y), line[1], "label", h.INK)
+		h.wrap(Vector2(x + 85, y), r.size.x - 118, line[1], "label", h.INK, 11)
 		y += 19
 	h.wrap(Vector2(x, y + 3), r.size.x - 44, "At the market or in a pack, select a Patron or spell, then choose Sell. You can also move Patrons with X.", "label", h.TEAL, 13.0)
 	h.menu._btn("back", Rect2(r.get_center().x - 50, r.end.y - 32, 100, 20), "Back", true)
@@ -596,4 +598,4 @@ func after_draw(h, hits: Array) -> void:
 		h.canvas.draw_colored_polygon(h.cut_rect(bar, 4), Color("#110e24", 0.92))
 		guide(h, at + Vector2(10, 9), [["A", "Select"], ["Y", "Controls"]])
 	elif screen == "title":
-		guide(h, Vector2(550, 342), [["A", "Skip intro"]])
+		guide(h, Vector2(612 - h.width("Skip intro", "label"), 342), [["A", "Skip intro"]])
