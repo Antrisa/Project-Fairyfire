@@ -140,6 +140,56 @@ func _check_action_row() -> void:
 	Game.Words.choose(initial)
 
 
+func _shop_hover(id: String) -> void:
+	host.hover = id
+	host.canvas.queue_redraw()
+	await process_frame
+	await process_frame
+
+
+func _check_shop_tips() -> void:
+	var initial: String = Game.Words.locale
+	_deal()
+	game._enter_shop()
+	game.next_dealer = "changeling"
+	game.patrons = ["horn", "harper", "echo", "bee", "spider"]
+	game.harp_stacks = 1
+	game.spells = ["nudge", "peek", "echo", "trim", "glimpse"]
+	game.dark = ["spell/glimpse"]
+	game.seals["glimpse"] = "gold"
+	game.held = [{"id":"silver", "dark":false}]
+	for language in Game.Words.CODES:
+		Game.Words.choose(language)
+		for id in ["seat/1", "seat/2", "cast/peek", "cast/glimpse", "held/0", "deckview"]:
+			await _shop_hover(id)
+			var box: Rect2 = game.market.shop_tip_rect(game)
+			var preview: Rect2 = game.market.next_panel_rect(game)
+			_check(not game.tip.is_empty() and game.side_at.encloses(box), "Framed shop tip " + language + "/" + id)
+			_check(box.end.y < preview.position.y, "Next dealer stays visible " + id)
+			for hit in host.hits:
+				if hit[0] == id:
+					_check(not box.intersects(hit[1]), "Focus stays visible " + id)
+			if id == "held/0":
+				_check(box.end.y < game.held_y, "Charm stays visible")
+		await _click("seat/1")
+		await _shop_hover("seat/1")
+		_check(game.sell_what == "seat/1" and game.tip.is_empty(), "No duplicate Harper description on sale")
+		_check(game._patron_status("harper").contains("1.5"), "Sale keeps current Harper multiplier")
+		await _shop_hover("seat/2")
+		_check(not game.tip.is_empty(), "Still inspect the next Patron")
+		await _click("seat/1")
+		await _click("cast/peek")
+		await _shop_hover("cast/peek")
+		_check(game.sell_what == "spell/peek" and game.tip.is_empty(), "No duplicate spell description on sale")
+		game.seals["peek"] = "red"
+		await _shop_hover("cast/peek")
+		_check(not game.tip.is_empty(), "Selected spell keeps its seal explanation")
+		game.seals.erase("peek")
+		await _click("cast/peek")
+	Game.Words.choose(initial)
+	host.hover = ""
+
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -156,6 +206,7 @@ func _run() -> void:
 	_deal()
 	_type_check()
 	await _check_action_row()
+	await _check_shop_tips()
 	_pair()
 	game.spells = ["swap"]
 	game.charges = {"swap": 1}

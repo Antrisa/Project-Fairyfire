@@ -666,13 +666,42 @@ func _next(g) -> Array:
 	return [name, rule, desc, button]
 
 
-func _next_panel(g, next: Array) -> void:
-	var h = g.host
+func next_panel_rect(g) -> Rect2:
 	var p: Rect2 = g.side_at
 	# The trash target stays beside the panel, even with four touch rows.
 	var bottom := p.end.y - 7
 	var y := maxf(g.charm_area.end.y + 3, bottom - 62)
-	var r := Rect2(p.position.x + 6, y, p.size.x - 41, bottom - y)
+	return Rect2(p.position.x + 6, y, p.size.x - 41, bottom - y)
+
+
+# The shop's footer is occupied even when a tooltip is only one line.
+func shop_tip_rect(g) -> Rect2:
+	var p: Rect2 = g.side_at
+	var bottom := next_panel_rect(g).position.y - 4
+	var height: float = 12.0 * g.host.lines(p.size.x - 18, g.tip, "label") + 10
+	if str(g.host.hover).begins_with("held/"):
+		bottom = minf(bottom, g.held_y - 4)
+	elif str(g.host.hover).begins_with("cast/"):
+		# Extra shadow spells can place the focused row near the bottom.
+		for hit in g.host.hits:
+			if hit[0] == g.host.hover:
+				var row: Rect2 = hit[1]
+				if bottom - height < row.end.y + 4:
+					bottom = row.position.y - 4
+				break
+	return Rect2(p.position.x + 3, bottom - height, p.size.x - 6, height)
+
+
+func draw_shop_tip(g) -> void:
+	var r := shop_tip_rect(g)
+	_plate(g.host, r, Color("#9978c7"), 3)
+	g.host.wrap(r.position + Vector2(6, 5), r.size.x - 12, g.tip, "label", INK, 12.0)
+
+
+func _next_panel(g, next: Array) -> void:
+	var h = g.host
+	var r := next_panel_rect(g)
+	var bottom := r.end.y
 	if r.size.y < 27:
 		return
 	_plate(h, r, Color("#583d76"), 3)

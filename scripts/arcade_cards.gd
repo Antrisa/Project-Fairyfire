@@ -8793,7 +8793,9 @@ func _draw_table_ui(felt: Rect2, area: Rect2, side: float) -> void:
 		_draw_peek(felt)
 	_draw_unlocks(felt)
 	waymarks.notice(host,panel,tip == "" and not deck_view and phase not in ["over","won","decks","book","title"] and not host.dragging)
-	if tip != "":
+	if phase == "shop" and tip != "":
+		market.draw_shop_tip(self)
+	elif tip != "":
 		# the tip sits above the BEST line; a long one grows upward on its own plate (over the charm slots if it must),
 		# so it never runs past the bottom (Zachary, 10 Dec: "charm text going past bottom")
 		var tw: float = side - 18
@@ -9428,6 +9430,9 @@ func _patron_card(i: int, r: Rect2, carried: bool = false) -> void:
 	if tilt != 0.0 or called > 0.0:
 		cv.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if host.hover == seat_id and phase not in ["bet", "turn", "insure", "result"]:
+		# A selected item already has its name, current bonus and effect in
+		# the sale window. Keep only extra conditions in the hover window.
+		var in_sale := phase in ["shop", "pack"] and sell_what == seat_id and not Feast.previewing(self)
 		var echo_note := ""
 		if taken:
 			echo_note = Words.t("  Held by the dealer this game.")
@@ -9436,15 +9441,21 @@ func _patron_card(i: int, r: Rect2, carried: bool = false) -> void:
 			if tgt2 == "":
 				echo_note = Words.t("  Incompatible: nothing to its right.")
 			elif ECHO_OK.has(tgt2):
-				echo_note = "  " + _patron_status("echo", false, i).strip_edges() + "."
+				if not in_sale:
+					echo_note = "  " + _patron_status("echo", false, i).strip_edges() + "."
 				if tgt2 == "cat":
 					echo_note += Words.t("  %d%% chance to win a tie.") % roundi(100.0 * (1.0 - pow(0.5, _n("cat"))))
 			else:
 				echo_note = Words.t("  Incompatible: %s doesn't stack, so a copy does nothing.") % Words.t(PATRONS[tgt2][0])
-		var status := "" if taken or id == "echo" else _patron_status(id)
-		tip = "%s%s: %s%s%s%s" % [Words.t(PATRONS[id][0]), "  /  " + status if status != "" else "", _describe("patron/" + id)[2], Words.t(" (Dark: takes no seat.)") if dark.has("patron/" + id) else "",
-			(Words.t("  READY: sell it or bin it now.") if _pool_ready() else Words.t("  Not yet: beat the next dealer first.")) if id == "pool" else "",
-			echo_note]
+		var extra := Words.t(" (Dark: takes no seat.)") if cursed else ""
+		if id == "pool":
+			extra += Words.t("  READY: sell it or bin it now.") if _pool_ready() else Words.t("  Not yet: beat the next dealer first.")
+		extra += echo_note
+		if in_sale:
+			tip = extra.strip_edges()
+		else:
+			var status := "" if taken or id == "echo" else _patron_status(id)
+			tip = "%s%s: %s%s" % [Words.t(PATRONS[id][0]), "  /  " + status if status != "" else "", _describe("patron/" + id)[2], extra]
 
 
 # A spell's button on the side: its colour and motif, its name, and how many casts are left this round.
@@ -9499,11 +9510,19 @@ func _spell_button(id: String, r: Rect2, n: int) -> void:
 		cv.draw_rect(Rect2(r.end.x - 46, r.get_center().y - 3, 6, 6), Color("#0d0a18"))
 		cv.draw_rect(Rect2(r.end.x - 46, r.get_center().y - 3, 6, 6), Color("#8f6fd0"), false, 1.0)
 	if host.hover == bid:
-		tip = Words.t(SPELLS[id][1]) + (Words.t(" Rainbow Seal adds one charge per refill.") if seal == "red" else (Words.t(" Glass seal: 1 in 4 to shatter.") if seal == "glass" else (Words.t(" Gold seal: each cast pays the low bet a card in hand.") if seal == "gold" else "")))
+		var in_sale := phase in ["shop", "pack"] and sell_what == "spell/" + id
+		tip = "" if in_sale else Words.t(SPELLS[id][1])
+		if seal == "red":
+			tip += Words.t(" Rainbow Seal adds one charge per refill.")
+		elif seal == "glass":
+			tip += Words.t(" Glass seal: 1 in 4 to shatter.")
+		elif seal == "gold":
+			tip += Words.t(" Gold seal: each cast pays the low bet a card in hand.")
 		if id == tied:
 			tip = Words.t("The Weaver has blocked this spell until the next dealer.") + " " + tip
 		elif id == spun:
 			tip = Words.t("Habetrot has this spell for the rest of this deal.") + " " + tip
+		tip = tip.strip_edges()
 
 
 var held_y := 0.0               # where the charm slots sit in the side panel this frame
