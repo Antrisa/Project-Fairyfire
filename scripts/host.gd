@@ -480,24 +480,28 @@ func _draw_all() -> void:
 	canvas.draw_colored_polygon(cut_rect(inner, 4), CREAM)
 	canvas.draw_texture(preload("res://art/arcade/enchant/frame.png"), Vector2.ZERO)    # the enchanted frame (12 Dec)
 	# the title row
-	var tx := inner.position.x + 8
+	# The lower trim starts at y=20 under the "a". Keep the name on
+	# baseline 17, including during the Hunt, with room for the "j".
+	var tx := inner.position.x + 9
+	var chasing: bool = game.waymarks.chase_shown(game)
 	if practice:
-		txt(Vector2(tx, inner.position.y + 2), "Practice", "strong", OCHRE)
+		txt(Vector2(tx, 3), "Practice", "brand", OCHRE)
 	elif pad.active and game.phase != "title":
 		pad.header(self)
 	elif touch and _pause_shown():
 		# fingers have no Esc: in a run the name makes way for a button to the pause menu (Z 12 Dec: on-screen
 		# buttons for keys). Top left, because the dealer crystals run along the rest of this row.
 		button("touch_pause", Rect2(inner.position.x + 3, inner.position.y + 1, 64, 17), "MENU")
-	elif not game.waymarks.chase_shown(game):
-		txt(Vector2(tx, inner.position.y + 2), BRAND, "strong", OCHRE)
-		tx += width(BRAND, "strong") + 6
-		var subtitle := "|  " + Words.t(SUB)
-		var face := "compact" if game.waymarks.has_route(game) and tx + width(subtitle, "micro") > game.waymarks.LEFT - 22 else "micro"
-		txt(Vector2(tx, inner.position.y + 5), subtitle, face, MUTED)
+	else:
+		txt(Vector2(tx, 3), "HUNT" if chasing and touch else BRAND, "brand", OCHRE)
+		if not chasing:
+			tx += width(BRAND, "brand") + 6
+			var subtitle := "|  " + Words.t(SUB)
+			var face := "compact" if game.waymarks.has_route(game) and tx + width(subtitle, "micro") > game.waymarks.LEFT - 22 else "micro"
+			txt(Vector2(tx, 8), subtitle, face, MUTED)
 	if game.phase == "decks" and not pad.active:
 		var hint: String = "TAP TO CHOOSE   HOLD TO READ" if touch else game.hint()
-		txt(Vector2(inner.end.x - 8 - width(hint, "micro"), inner.position.y + 5), hint, "micro", MUTED)
+		txt(Vector2(inner.end.x - 8 - width(hint, "micro"), 8), hint, "micro", MUTED)
 	canvas.draw_rect(Rect2(inner.position.x + 6, inner.position.y + 19, inner.size.x - 12, 1), RULE)
 	game.draw(Rect2(inner.position.x + 6, inner.position.y + 23, inner.size.x - 12, inner.size.y - 29))
 	game.waymarks.route(game, pointer())

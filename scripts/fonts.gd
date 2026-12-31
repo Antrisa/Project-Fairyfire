@@ -12,6 +12,7 @@ const STYLES := {
 	"label": Vector3i(11, 11, 550),
 	"body": Vector3i(13, 13, 550),
 	"action": Vector3i(14, 14, 650),
+	"brand": Vector3i(14, 14, 700),
 	"read": Vector3i(16, 16, 550),
 	"strong": Vector3i(15, 15, 700),
 	"title": Vector3i(22, 21, 700),

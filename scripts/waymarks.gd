@@ -326,9 +326,6 @@ func _draw_riders(g, step:float) -> void:
 	if held: tint=Color("#92d9ff")
 	elif saving or finished: tint=Color("#91f3c6")
 	var plaque:=Rect2(96,4,76,17)
-	if not h.pad.active and (not h.touch or not h._pause_shown()):
-		if not h.touch: h.txt(Vector2(11,4),"Glimmerjack","strong",h.OCHRE)
-		else: h.txt(Vector2(11,4),"HUNT","strong",h.OCHRE)
 	var fill:=Color("#37203f")
 	if urgent: fill=Color("#701e37").lerp(Color("#a4323a"),0.22*(1.0+sin(g.clock*5.5)))
 	elif held: fill=Color("#1b3356")
