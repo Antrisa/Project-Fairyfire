@@ -50,6 +50,7 @@ var canvas: Node2D
 var hits: Array = []            # [id, Rect2, enabled] for the buttons drawn this frame
 var hover := ""
 var pad := Controller.new()
+var achievements := preload("res://scripts/achievements.gd").new()
 var drag_id := ""               # a button held down that can be carried (patrons and spells)
 var drag_from := Vector2.ZERO
 var dragging := false           # ... and it has moved far enough to be a drag, not a click
@@ -93,6 +94,7 @@ func _notification(what: int) -> void:
 
 
 func _exit_tree() -> void:
+	achievements.sync.close()
 	if not practice:
 		pad.release(self)
 

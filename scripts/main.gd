@@ -96,6 +96,7 @@ func _ready() -> void:
 	host.main = self
 	host.best = _load_save()
 	_saved_text = var_to_str(host.best)
+	host.achievements.account = host.achievements.sync.open()
 	host.left.connect(_on_left)
 	music_director.host = host
 	menu = Menus.new(host, self)
@@ -187,6 +188,8 @@ func saved_run_line() -> String:
 
 
 func _process(delta: float) -> void:
+	if host != null and host.achievements.enabled:
+		host.achievements.sync.tick(delta)
 	# An integer-scaled viewport can stay 640 x 360 through a window resize.
 	# The viewport's size_changed signal can miss that change, especially on Web.
 	if get_window().size != _last_window_size:

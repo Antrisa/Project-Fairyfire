@@ -537,6 +537,8 @@ const WAGER_TIERS := {
 }
 
 var host
+var awards
+var hand_awards := {}  # cast evidence belongs to one hand, never the next deal
 var rng := RandomNumberGenerator.new()
 # Zachary's sheet edits, 9 Dec (the balance Sheet): the Kelpie's price is a dealer who plays freely; the Thorn Queen
 # raises the bet; the Winter King allows three actions; the Glamourer keeps the better of two hidden cards; the Hag
@@ -890,6 +892,8 @@ var side_at := Rect2(470, 0, 150, 300)
 
 func _init(h) -> void:
 	host = h
+	awards = host.achievements
+	awards.bind(self)
 	rng.randomize()
 	var saved = host.best.get("glimmerjack_market")
 	if saved is Dictionary and MARKET_FIELDS.all(func(field): return saved.has(field)):
@@ -1001,6 +1005,7 @@ func hint() -> String:
 
 
 func _fresh_run() -> void:
+	hand_awards = {}
 	rivals.reset()
 	rat_wins = 0
 	rat_due = 0
@@ -1372,6 +1377,8 @@ func _mimic_action(id: String) -> bool:
 	if id == "mimic_confirm":
 		if not Feast.feed(self):
 			host.sfx("deny")
+		else:
+			awards.give("GJ_TABLE_FOR_ONE_LESS")
 		mimic_preview = ""
 		market.page = 0
 		return true
@@ -1829,6 +1836,8 @@ func _begin_round() -> void:
 		_sheet_play("weaving")
 	if has("pixie"):
 		gold += 3 * _n("pixie")
+		if not preview_boot:
+			awards.bonus(self, "pixie")
 		_chimes(["pixie"], 1.2)
 	if not preview_boot:
 		_reserve_next()
@@ -2070,6 +2079,7 @@ var over_why := ""              # how the run ended, when it wasn't simply runni
 
 
 func _to_bet() -> void:
+	hand_awards = {}
 	rivals.reset()
 	royal_open = false
 	double_draw = -1
@@ -2154,6 +2164,7 @@ func _bet(i: int) -> void:
 
 
 func _deal() -> void:
+	hand_awards = {}
 	rivals.reset()
 	royal_open = false
 	double_draw = -1
@@ -2524,6 +2535,8 @@ func _run(action: String) -> void:
 				glam_extra[0] = theirs[0]
 				theirs[0] = keep
 			royal_open = _royal_pair()
+			if royal_open:
+				awards.give("GJ_ROYAL_MATCH")
 			var note := _wager_deal()
 			if _can_insure():
 				held_note = note
@@ -2909,7 +2922,8 @@ func _finish() -> void:
 	hidden = false
 	queue.clear()
 	dice_wait.clear()
-	var second := {"cards": mine, "stake": stake, "doubled": doubled, "draw_id": double_draw}
+	var second := {"cards": mine, "stake": stake, "doubled": doubled, "draw_id": double_draw, "awards": hand_awards}
+	var all_won := true
 	var before := gold
 	var won := false
 	var all_push := true
@@ -2922,12 +2936,17 @@ func _finish() -> void:
 		var o := _outcome()
 		var resolved := _resolve_hand(str(o[0]), str(o[1]), bool(o[2]))
 		var how := str(resolved[0])
+		all_won = all_won and how == "win"
+		if how == "win":
+			awards.win(self, h.get("awards", {}), str(resolved[1]))
 		var start := gold
 		_pay(how, str(resolved[1]), false, bool(resolved[2]))
 		_unlock_hand(how, false, bool(resolved[2]), gold - start)
 		won = won or how == "win"
 		all_push = all_push and how == "push"
 		words.append(Words.t({"win": "wins", "lose": "loses", "push": "pushes"}[how]))
+	if all_won:
+		awards.give("GJ_DOUBLE_TROUBLE")
 	# A win on either leg counts for the dialogue. Even Odds needs a push on every leg.
 	won_last = won
 	last_how = "push" if all_push else ("win" if won else "lose")
@@ -2982,6 +3001,8 @@ func _settle(how: String, why: String, natural: bool = false, bust: bool = false
 	won_last = how == "win"
 	last_how = how
 	var before := gold
+	if won_last:
+		awards.win(self, hand_awards, why)
 	_pay(how, why, natural, bust)
 	_unlock_hand(how, natural, bust, gold - before)
 	if why == MINUS_21:
@@ -3374,11 +3395,11 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 		if has("bee") and bee_stacks > 0:
 			var bm := _run_multiplier("bee")
 			base = ceili(base * bm)
-			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(snappedf(bm, 0.1)), "sum": base, "patron": "bee"})
+			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(snappedf(bm, 0.1)), "sum": base, "patron": "bee", "grew": su > 0})
 		if has("harper") and harp_stacks > 0:
 			var hp := _run_multiplier("harper")
 			base = ceili(base * hp)
-			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(snappedf(hp, 0.1)), "sum": base, "patron": "harper"})
+			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(snappedf(hp, 0.1)), "sum": base, "patron": "harper", "grew": natural})
 		if _my_total() == 21:
 			for seat in _seats_for("dragonfly"):
 				var dragon := 6 if patrons[seat] == "mimic" else 3
@@ -3417,9 +3438,11 @@ func _pay(how: String, why: String, natural: bool, bust: bool) -> void:
 			if has(str(pid)):
 				for k in int(prism[pid]):   # Rainbow Drops: the sealed patron's x1.5
 					base = ceili(base * 1.5)
-					_tally_add({"wait": 0.5, "do": "mult", "text": "x1.5", "sum": base, "patron": str(pid)})
+					_tally_add({"wait": 0.5, "do": "mult", "text": "x1.5", "sum": base, "patron": str(pid), "seal_bonus": true})
 		if has("moonhare") and moon_run > 0:
 			var m := _run_multiplier("moonhare")
+			if m >= 3.0:
+				awards.give("GJ_HARE_RAISING")
 			base = ceili(base * m)
 			_tally_add({"wait": 0.5, "do": "mult", "text": "x%s" % str(m), "sum": base, "patron": "moonhare", "moon_bound": true})
 		moon_run += 1
@@ -3662,6 +3685,7 @@ func _ride_finish() -> bool:
 
 # Score the main deal after ALL split hands and before any end wager or reward.
 func _score_final_deal(before: int) -> void:
+	awards.payout(gold - before, gold_power)
 	if won_last and gold > before and dealer_stack > 0 and not hunt_guard_used:
 		var drain := _free_drain() if house_broken else mini(dealer_stack, _hunt_drain())
 		if drain > 0:
@@ -4761,6 +4785,7 @@ func _tally_add(st: Dictionary) -> void:
 	if st.has("sum"):
 		var who := str(st.get("patron", ""))
 		if who != "" and tally_prev_sum >= 0 and int(st["sum"]) > tally_prev_sum:
+			awards.bonus(self, who, st)
 			mvp_gold[who] = int(mvp_gold.get(who, 0)) + int(st["sum"]) - tally_prev_sum
 		tally_prev_sum = int(st["sum"])
 		# Patron credit and multipliers belong to this hand only. The badge
@@ -5058,6 +5083,8 @@ func _wager_settle(hit: bool, tier: int = -1) -> String:
 		# The paid fee already includes every Hobgoblin at the time of the bet.
 		var win := maxi(1, ceili(float(stake) * pct * paid / (100.0 * low)))
 		gold += win
+		if paid > low and win > 1:
+			awards.bonus(self, "hobgoblin")
 		if has("ratking"):
 			rat_due = _rat_damage()
 			rat_wins += 1
@@ -5326,7 +5353,8 @@ func _stand() -> void:
 				message = Words.t("The Fox snatches your %s: %d.") % [_card_name(gone), _my_total()]
 	if not split_wait.is_empty():
 		# this hand is done (over or not): put it aside and play the next
-		split_done.append({"cards": mine, "stake": stake, "doubled": doubled, "draw_id": double_draw})
+		split_done.append({"cards": mine, "stake": stake, "doubled": doubled, "draw_id": double_draw, "awards": hand_awards})
+		hand_awards = {}
 		double_draw = -1
 		mine = split_wait.pop_front()
 		stake = split_stake
@@ -5400,6 +5428,7 @@ func _split() -> void:
 	if not _can_split():
 		return
 	_act()
+	hand_awards = {}
 	split_stake = stake
 	split_wait.push_front([mine.pop_back()])
 	peeked = false
@@ -5432,6 +5461,7 @@ func _can_cast(id: String) -> bool:
 func _cast(id: String) -> void:
 	if not _can_cast(id):
 		return
+	var over := id == "flip" and _my_total() > _limit()
 	_unlock_count("casts", 25, "charm/seal_moon")
 	match id:
 		"flip":
@@ -5542,6 +5572,7 @@ func _cast(id: String) -> void:
 			for g in mine:
 				_gild_face(g)
 	_act()
+	awards.cast(self, hand_awards, id, over)
 	host.sfx("gt_sp_" + id, 1.0, -2.0)     # each spell its own sound (10 Dec)
 	cast_id = id
 	cast_t = 0.6
@@ -6212,6 +6243,7 @@ func _enter_shop() -> void:
 	spun = ""
 	if house_broken:
 		_stat_max("free_play", fp_depth)
+		awards.free_clear(fp_depth)
 		_bundle_free_gold()
 	hag_took = ""
 	hag_seat = -1
@@ -6230,12 +6262,16 @@ func _enter_shop() -> void:
 		lep_pot = ceili(lep_pot * (1.2 if _mimics("leprechaun") else 1.1))         # the pot earns its interest
 		_chimes(["leprechaun"], 0.9)
 	if has("squirrel"):
-		gold += mini(100, int(gold / 5.0)) * _n("squirrel")
+		var interest := mini(100, int(gold / 5.0)) * _n("squirrel")
+		gold += interest
+		if interest > 0:
+			awards.bonus(self, "squirrel")
 		_chimes(["squirrel"], 0.6)
 	if has("knocker"):
 		var gilt := deck.filter(func(c): return bool(c["gilt"])).size()
 		if gilt > 0:
 			gold += gilt * _n("knocker")
+			awards.bonus(self, "knocker")
 			_chimes(["knocker"], 0.7)
 	rerolls = 0
 	sell_what = ""
@@ -6772,6 +6808,7 @@ func _queen_falls() -> void:
 
 # The Hunt is won: the final boss is bankrupt. On to the victory screen, then free play.
 func _hunt_won() -> void:
+	awards.hunt_won(oath)
 	_unlock("charm/drops")
 	rounds_done += 1
 	_stat_add("dealers")
@@ -6785,6 +6822,7 @@ func _hunt_won() -> void:
 
 
 func _record_queen_win() -> void:
+	awards.give("GJ_NAME_RECLAIMED")
 	rounds_done += 1
 	beaten.append(Words.t("Queen Aurelith"))
 	house_broken = true
@@ -6799,6 +6837,7 @@ func _record_win() -> void:
 	var best_oath := maxi(_oath_won(deck_id), oath)
 	host.best["cards_wins"] = _wins() + 1          # each win opens the next deck
 	host.best["cards_won_" + deck_id] = 1
+	awards.deck_won(deck_id)
 	_stat_add("queens")
 	if crown_losses < CROWN_LIMIT:
 		_stat_add("crowns")
@@ -9919,10 +9958,11 @@ func _dim(felt: Rect2, title: String, sub: String) -> void:
 
 # The Grimoire (Zachary, 10 Dec: a collection book): every patron, spell, charm, wager and dealer you've come across,
 # the rest as shadows. Opened from the deck screen. What you've seen is kept in best["cards_seen"].
-const BOOK_TABS := [["PATRONS", "patron"], ["SPELLS", "spell"], ["CHARMS", "charm"], ["WAGERS", "wager"], ["DEALERS", "dealer"], ["STATS", "stats"]]
+const BOOK_TABS := [["PATRONS", "patron"], ["SPELLS", "spell"], ["CHARMS", "charm"], ["WAGERS", "wager"], ["DEALERS", "dealer"], ["STATS", "stats"], ["AWARDS", "awards"]]
+var award_page := preload("res://scripts/achievement_page.gd").new()
 
 
-# Lifetime stats (the full version, 12 Dec), kept in the save as best["cards_stats"], shown on the Grimoire's last page.
+# Lifetime stats, kept in the save as best["cards_stats"] and shown in the Grimoire.
 func _stats() -> Dictionary:
 	if not (host.best.get("cards_stats") is Dictionary):
 		host.best["cards_stats"] = {}
@@ -10025,7 +10065,7 @@ func _book_ids(kind: String) -> Array:
 		"spell": return SPELLS.keys()
 		"charm": return CHARMS.keys()
 		"wager": return WAGERS.keys()
-		"stats": return []
+		"stats", "awards": return []
 	return DEALERS.keys()
 
 
@@ -10105,9 +10145,10 @@ func _album_card(id: String, r: Rect2, selected: bool) -> void:
 
 func _draw_book(felt: Rect2) -> void:
 	var cv: CanvasItem = host.canvas
-	_dim(felt, "THE GRIMOIRE", Words.t("%d OF %d FOUND") % [_book_found(), _book_total()])
+	var progress := award_page.subtitle(awards.earned) if BOOK_TABS[book_tab][1] == "awards" else Words.t("%d OF %d FOUND") % [_book_found(), _book_total()]
+	_dim(felt, "THE GRIMOIRE", progress)
 	# the pages, as tabs
-	var tw := 66.0
+	var tw := 60.0
 	var tx := felt.get_center().x - (tw * BOOK_TABS.size() + 4.0 * (BOOK_TABS.size() - 1)) / 2.0
 	for i in BOOK_TABS.size():
 		var kind := str(BOOK_TABS[i][1])
@@ -10115,7 +10156,7 @@ func _draw_book(felt: Rect2) -> void:
 		for id in _book_ids(kind):
 			if _seen("%s/%s" % [kind, id]):
 				found += 1
-		var cap := Words.t(str(BOOK_TABS[i][0]).capitalize()) + ("" if kind == "stats" else " %d" % found)
+		var cap := Words.t(str(BOOK_TABS[i][0]).capitalize()) + ("" if kind in ["stats", "awards"] else " %d" % found)
 		TableButtons.draw(host, clock, "book_tab/%d" % i, Rect2(tx + i * (tw + 4), felt.position.y + 48, tw, 18), cap, i == book_tab)
 	var kind := str(BOOK_TABS[book_tab][1])
 	var prints := kind == "patron"
@@ -10123,8 +10164,11 @@ func _draw_book(felt: Rect2) -> void:
 		album_focus = ""
 	# Keep room for the longest three-line rules below the last row of portraits.
 	var nav_y := felt.position.y + 237
-	if kind == "stats":
-		_draw_stats(felt)
+	if kind in ["stats", "awards"]:
+		if kind == "awards":
+			award_page.draw(host, felt, awards.earned)
+		else:
+			_draw_stats(felt)
 		TableButtons.draw(host, clock, "book_close", Rect2(felt.get_center().x - 50, nav_y, 100, 20), "Back", true)
 		return
 	var ids := _book_ids(kind)
@@ -10792,6 +10836,8 @@ func _throw_trail(i:int) -> void:
 	ride_time = clock
 	ride_from = ride_left
 	ride_left += TRAIL_DEALS
+	if ride_from == 1 and ride_left == 9:
+		awards.give("GJ_WRONG_WAY")
 	ride_gain = TRAIL_DEALS
 	message = Words.t("False Trail! The riders fall back one tile. +8 deals.")
 	if phase == "bet": hand_save = _snapshot("bet")
