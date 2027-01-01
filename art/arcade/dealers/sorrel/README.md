@@ -40,6 +40,6 @@ Each PNG in sorrel is a 2048 × 1024 sheet of 128 × 128 cells, with 16 columns 
 
 The layers/table_animated and layers/folded_animated folders use the same layout and timing as the combined sheets. Stack sheets 1 through 6 in order, with sheet 1 at the back. Left and right refer to the screen. The hand_poses folder contains isolated sleeve and hand examples. The numbered sheets include both hands in every pose.
 
-The seated and portraits folders contain stills. The two 466 × 319 transparent scene layers are already aligned for direct placement. Each seated atlas uses 27 opaque colors from palette.hex plus transparency. The GIF and stage are previews only.
+The seated and portraits folders contain stills. The two 466 × 319 transparent scene layers are already aligned for direct placement. Each seated atlas uses 28 opaque colors from palette.hex plus transparency. The GIF and stage are previews only.
 
 Tested with Godot 4.7.2 in a separate project. The Echo Landing repository was not changed.
