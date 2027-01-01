@@ -9,6 +9,8 @@ const Rims := preload("res://art/arcade/ui/deck_select/rims.png")
 const Lock := preload("res://art/arcade/ui/deck_select/lock.png")
 const Details := preload("res://art/arcade/ui/deck_select/details.png")
 const Badges := preload("res://art/arcade/ui/deck_select/badges.png")
+const LAMPS := [Vector2(55, 10), Vector2(132, 3)]
+const DROPS := [Vector2(14, 27), Vector2(30, 12), Vector2(95, 18)]
 const GOLD := Color("#ffda72")
 const WHITE := Color("#fff9ed")
 const COOL := Color("#d6d0f0")
@@ -42,6 +44,34 @@ static func _shine(cv: CanvasItem, at: Vector2, col: Color, t: float) -> void:
 	cv.draw_rect(Rect2(at - Vector2(r, 0), Vector2(2*r+1, 1)), col)
 	cv.draw_rect(Rect2(at - Vector2(0, r), Vector2(1, 2*r+1)), col)
 	cv.draw_rect(Rect2(at, Vector2.ONE), WHITE)
+
+
+# Keep the sky gradient, original lanterns and title rule at native scale.
+# The open sky in the middle of the backdrop fills both outer ends.
+static func _canopy(cv: CanvasItem, at: Vector2, span: float) -> void:
+	for side in 2:
+		var edge := at + Vector2((span - 1) * side, 0)
+		var dir := 1 - 2 * side
+		var corner := at + Vector2((span - 147) * side, 0)
+		cv.draw_texture_rect_region(Backdrop, Rect2(corner, Vector2(147, 43)), Rect2(310, 0, 1, 43))
+		# Each lamp includes the start of the rule on its own side.
+		for lamp: Vector2 in LAMPS:
+			var pin := edge + Vector2(dir * lamp.x, lamp.y)
+			var x := lamp.x if side == 0 else Backdrop.get_width() - 1 - lamp.x
+			cv.draw_rect(Rect2(pin.x, at.y, 1, lamp.y), Color("#a07255"))
+			cv.draw_texture_rect_region(Backdrop, Rect2(pin.x - 3, pin.y, 7, 4), Rect2(x - 3, lamp.y, 7, 4))
+			cv.draw_texture_rect_region(Backdrop, Rect2(pin.x - 15, pin.y + 4, 31, 29), Rect2(x - 15, lamp.y + 4, 31, 29))
+		for drop: Vector2 in DROPS:
+			var p := edge + Vector2(drop.x * dir, drop.y)
+			var gem := GOLD if drop.x == 30 else Color("#cda0ff")
+			cv.draw_rect(Rect2(p.x, at.y, 1, drop.y - 3), Color("#62466b"))
+			cv.draw_rect(Rect2(p.x - 1, p.y - 6, 3, 1), Color("#bd9065"))
+			cv.draw_rect(Rect2(p.x - 1, p.y - 2, 3, 5), gem.darkened(0.25))
+			cv.draw_rect(Rect2(p.x - 2, p.y - 1, 5, 3), gem)
+			cv.draw_rect(Rect2(p.x, p.y - 3, 1, 7), gem)
+			cv.draw_rect(Rect2(p.x, p.y - 1, 1, 3), WHITE)
+		_shine(cv, edge + Vector2(72 * dir, 8), Color("#b698df"), 0.0)
+		_shine(cv, edge + Vector2(113 * dir, 32), Color("#ae85dc"), 0.0)
 
 
 static func _tile(g, at: Vector2, i: int, id: String, wins: int) -> void:
@@ -89,9 +119,16 @@ static func _tile(g, at: Vector2, i: int, id: String, wins: int) -> void:
 		text = Words.t("Oath %d won") % g._oath_won(id)
 	elif won:
 		text = Words.t("Won")
+	var face := "label" if h.width(text, "label") <= (50 if picked else 62) else "compact"
+	var y := at.y + 106
 	if picked:
-		cv.draw_colored_polygon(h.cut_rect(Rect2(at + Vector2(5, 107), Vector2(62, 18)), 3), Color("#55331e"))
-	h.txt_c(at.x+36, at.y+106, text, "label" if h.width(text, "label") <= 62 else "compact", GOLD if picked else (tint if active else WHITE))
+		# Centre the check and its translation together inside the gold rim.
+		var x := roundf(at.x + 36 - (h.width(text, face) + 12) / 2.0)
+		var tick := Vector2(x + 1, at.y + 113)
+		cv.draw_polyline(PackedVector2Array([tick, tick + Vector2(3, 3), tick + Vector2(8, -3)]), GOLD, 2.0)
+		h.txt(Vector2(x + 12, y), text, face, GOLD)
+	else:
+		h.txt_c(at.x + 36, y, text, face, tint if active else WHITE)
 
 
 static func _panel(g, pos: Vector2, badge: int, title: String, rules: String, color: Color) -> void:
@@ -148,6 +185,7 @@ static func draw(g, area: Rect2) -> void:
 	var cv: CanvasItem = h.canvas
 	var at := (area.get_center()-Vector2(310,161.5)).round()
 	cv.draw_texture(Backdrop,at)
+	_canopy(cv, at, Backdrop.get_width())
 	var ids: Array = g.DECKS.keys()
 	var wins: int = g._wins()
 	var count := mini(ids.size(),wins+1)
@@ -156,7 +194,9 @@ static func draw(g, area: Rect2) -> void:
 	var top: int = g._oath_open()
 	if g.oath_sel > 0 and top > 0:
 		sub = Words.t("All unlocked decks can play up to Oath %d.") % top
-	h.txt_c(at.x+310,at.y+25,sub,"label",WHITE)
+	# Long translations need to sit below the tips of the title ornament.
+	var sub_y := 27 if h.width(sub, "label") > 228 else 25
+	h.txt_c(at.x + 310, at.y + sub_y, sub, "label", WHITE)
 	var show: String = g.deck_sel
 	for i in ids.size():
 		var id := str(ids[i])
