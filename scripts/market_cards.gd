@@ -22,6 +22,8 @@ const WARN := Color("#ff9ba9")
 const NIGHT := Color("#110d20")
 const PREFIX := {"shop":"buy", "pack":"pack", "reward":"offer", "sweep":"sweep"}
 const BURST := 0.62
+# These strips animate once on focus and return to their resting tile.
+const CHARM_STRIPS := ["charm/false_trail", "charm/even", "charm/odd"]
 const HARE_FRAMES := [0, 1, 2, 3, 4, 5, 7, 1, 0, 8, 9, 10, 11, 12, 13, 0]
 
 var focus := -1
@@ -364,8 +366,8 @@ func art_window(g, o: String, r: Rect2, colour: Color, beat: float) -> void:
 	var frame := 0
 	var motion := ""
 	if beat > 0.0 and beat < 1.0:
-		if o == "charm/false_trail":
-			motion = "shop_motion/charm_false_trail"
+		if o in CHARM_STRIPS:
+			motion = "shop_motion/" + key
 			frame = clampi(floori(beat * 16), 0, 15)
 		elif o == "patron/moonhare":
 			motion = "patrons/moonhare_idle_big"
@@ -397,8 +399,8 @@ func art_window(g, o: String, r: Rect2, colour: Color, beat: float) -> void:
 				cv.draw_rect(Rect2(mid + Vector2(9 if d == 1 else 9 - r.size.x / 2, 0), Vector2(r.size.x / 2 - 18, 1)), Color(colour, 0.66))
 				_star(cv, mid + Vector2(d * (r.size.x / 2 - 5), 0), 1, colour)
 			_star(cv, mid, 2, colour)
-	if beat > 0.0 and beat < 1.0:
-		if o != "charm/false_trail": accent(cv, dst, o, beat, colour)
+	if beat > 0.0 and beat < 1.0 and o not in CHARM_STRIPS:
+		accent(cv, dst, o, beat, colour)
 
 
 func _coin(h, p: Vector2) -> void:
@@ -416,7 +418,7 @@ func _card(g, r: Rect2, i: int, o: String, selected: bool) -> void:
 	var mid := r.get_center()
 	var sold := _sold(g, i)
 	var lit := selected and not sold
-	var duration := 0.96 if o == "charm/false_trail" else BURST
+	var duration := 0.96 if o in CHARM_STRIPS else BURST
 	if o.begins_with("patron/"):
 		duration = PatronMotion.SPAN
 	var beat := clampf((g.clock - started) / duration, 0.0, 1.0) if lit else 0.0

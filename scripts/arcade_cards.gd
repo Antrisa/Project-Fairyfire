@@ -40,6 +40,8 @@ const CardReadout := preload("res://scripts/card_readout.gd")
 const Effects := preload("res://scripts/card_effects.gd")
 const Finishes := preload("res://scripts/card_finishes.gd")
 const Burn := preload("res://scripts/ember_burn.gd")
+const TrickFaces := preload("res://scripts/trick_faces.gd")
+const NameHint := preload("res://scripts/name_hint.gd")
 const CharmBar := preload("res://scripts/charm_bar.gd")
 const DealRoute := preload("res://art/arcade/felt_fx/deal_route.gd")
 const SHOE_LEVELS := preload("res://art/arcade/felt_fx/shoe_levels.png")
@@ -869,6 +871,7 @@ var title_skip := false         # clicked before the title landed: show it now
 # unchanged over the cabinet while the title is up. The drawn title below is only the fallback if it's missing.
 const Waymarks = preload("res://scripts/waymarks.gd")
 var waymarks := Waymarks.new()
+var name_hint := NameHint.new()
 const RivalTables := preload("res://scripts/rival_tables.gd")
 var rivals := RivalTables.new()
 var first_hand := preload("res://scripts/first_hand.gd").new()
@@ -7923,6 +7926,7 @@ func update(delta: float) -> void:
 		_opening_close()
 	_fx_tick(delta)
 	waymarks.tick(self,delta)
+	name_hint.tick(self, delta)
 	if _af_busy():
 		if clock - af_at >= AF_EXIT_SECONDS:
 			af_kind = ""
@@ -8367,6 +8371,7 @@ func key(code: int) -> void:
 
 # ---------------------------------------------------------------- drawing
 func draw(area: Rect2) -> void:
+	name_hint.visible_card = false
 	var cv: CanvasItem = host.canvas
 	tip = ""
 	var side := 150.0
@@ -8852,6 +8857,7 @@ func _draw_table_ui(felt: Rect2, area: Rect2, side: float) -> void:
 		return
 	_draw_fx()
 	_draw_af_encounter(felt)
+	name_hint.draw(self, felt)
 	_inspector(felt)
 	if deck_view:
 		_draw_deck_view(felt)
@@ -8979,7 +8985,7 @@ func _card_tip(c: Dictionary) -> String:
 		return Words.t("This card was destroyed.")
 	var bits: Array = []
 	if bool(c.get("name", false)):
-		bits.append(Words.t("Your name: a wild card. Win with it in your hand for x3."))
+		bits.append(NameHint.wild() + " " + NameHint.bonus())
 	elif bool(c["star"]):
 		bits.append(Words.t("Wild: counts as whatever makes your best hand."))
 	if bool(c.get("die", false)):
@@ -9074,15 +9080,18 @@ func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: 
 		return
 	var neg: bool = bool(c["neg"])
 	var star: bool = bool(c["star"])
-	# Courts have their own reversible portraits. Number cards use the original sprite sheet.
-	# a die card, an Even Steven and an Odd Todd get the sheet's blank card and their words drawn on it
-	var special: bool = star or bool(c.get("die", false)) or c.has("opts")
+	# Resolve the face only after the back has had its chance to draw.
+	var trick := TrickFaces.kind(c)
+	if trick >= 0:
+		if trick == TrickFaces.NAME:
+			name_hint.observe(self, c)
+		TrickFaces.draw(host, c, at, step, trick)
+		return
 	if step>0 and sheet != null:
-		if special:
+		if star:
 			Burn.paper(cv,sheet,at,Vector2(60 if neg else 30,336),step)
 			if not c.has("spent"):
-				var ink := Color(str(COURT_INK[int(c.suit)]))
-				Finishes.ember_trick(self,c,at,ink.lightened(0.45) if neg else ink)
+				Finishes.ember_wild(self, c, at)
 			return
 		elif int(c.rank)>=11:
 			Burn.paper(cv,CardReadout.court_texture(c.rank,c.suit,neg),at,Vector2.ZERO,step)
@@ -9093,7 +9102,7 @@ func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: 
 			if not c.has("spent"):
 				_draw_rank(c,at)
 			return
-	if sheet != null and not special:
+	if sheet != null and not star:
 		if int(c.rank) >= 11:
 			CardReadout.draw_court(cv, at, c)
 		else:
@@ -9106,36 +9115,17 @@ func _draw_card_face(c: Dictionary, at: Vector2, face_down: bool = false, back: 
 		face = Color("#f7ecc9")
 	elif neg:
 		face = Color("#2a2238")
-	if sheet != null and not star:
-		cv.draw_texture_rect_region(sheet, r, Rect2((2 if neg else 1) * 30, 8 * 42, 30, 42))
-	else:
-		cv.draw_colored_polygon(host.cut_rect(r, 3), face)
+	cv.draw_colored_polygon(host.cut_rect(r, 3), face)
 	if star:
 		var edge: PackedVector2Array = host.cut_rect(r.grow(-1), 3)
 		edge.append(edge[0])
 		cv.draw_polyline(edge, Color("#d8aa3f"), 1.0)
-	if star:
 		_suit(1, r.get_center() + Vector2(0, 4), 9.0, Color("#d8aa3f"))
-		Finishes.trick_name(host, at + Vector2(0, 2), "NAME" if bool(c.get("name", false)) else "WILD", Color("#7a3fa0") if bool(c.get("name", false)) else Color("#a45736"))
+		Finishes.trick_name(host, at + Vector2(0, 2), "WILD", Color("#a45736"))
 		return
 	var col := Color(str(COURT_INK[int(c["suit"])]))
 	if neg:
 		col = col.lightened(0.45)
-	if bool(c.get("die", false)):
-		Finishes.trick_name(host, at + Vector2(0, 1), "DIE", col)
-		if c.has("pick"):
-			host.txt_c(r.get_center().x, at.y + 14, ("-" if neg else "") + str(int(c["pick"])), "strong", col)
-		else:
-			host.txt_c(r.get_center().x, at.y + 15, "?" if not c.has("d1") else "%d  %d" % [int(c["d1"]), int(c["d2"])], "label", col)
-		return
-	if c.has("opts"):
-		var nums: Array = c["opts"]
-		Finishes.trick_name(host, at + Vector2(0, 1), "EVEN" if int(nums[0]) == 2 else "ODD", col)
-		if c.has("pick"):
-			host.txt_c(r.get_center().x, at.y + 14, ("-" if neg else "") + str(int(c["pick"])), "strong", col)
-		else:
-			host.txt_c(r.get_center().x, at.y + 15, ("-" if neg else "") + "%d %d %d" % [int(nums[0]), int(nums[1]), int(nums[2])], "label", col)
-		return
 	host.txt(at + Vector2(3, 1), ("-" if neg else "") + str(RANKS[int(c["rank"])]), "strong", col)
 	_suit(int(c["suit"]), r.get_center() + Vector2(2, 7), 6.0, col)
 
@@ -9773,6 +9763,12 @@ func _tile_art(o: String, a: Rect2, hint_text: String = "") -> void:
 	var c := a.get_center()
 	cv.draw_rect(a, Color("#0d0a18"))
 	cv.draw_rect(a.grow(-1), Color("#17122a"))
+	# The Grimoire's small window would crop the pans and bells off the wide tiles.
+	if a.size.x <= 36 and o in ["charm/even", "charm/odd"]:
+		var emblem := market._texture(self, "charm_icons/" + o.substr(6))
+		if emblem != null:
+			cv.draw_texture(emblem, (c - emblem.get_size() * 0.5).round())
+			return
 	cv.draw_colored_polygon(PackedVector2Array([Vector2(a.position.x + 2, c.y), Vector2(c.x, a.position.y + 1), Vector2(a.end.x - 2, c.y), Vector2(c.x, a.end.y - 1)]), Color(col, 0.1))
 	cv.draw_colored_polygon(PackedVector2Array([Vector2(c.x - a.size.x * 0.28, c.y), Vector2(c.x, a.position.y + 6), Vector2(c.x + a.size.x * 0.28, c.y), Vector2(c.x, a.end.y - 6)]), Color(col, 0.1))
 	# a finished picture (118 x 58, art/arcade/tiles/) takes the code-drawn one's place; a smaller window shows its middle
