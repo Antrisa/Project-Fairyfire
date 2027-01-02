@@ -5,6 +5,8 @@ const Words := preload("res://scripts/words.gd")
 const FACE := preload("res://art/fonts/Signika.ttf")
 # Font size, baseline from top of the old label cell, weight.
 const STYLES := {
+	"card_tag": Vector3i(8, 7, 650),
+	"card_small": Vector3i(6, 6, 650),
 	"micro": Vector3i(10, 10, 550),
 	"rank": Vector3i(11, 9, 700),
 	"mark": Vector3i(8, 8, 550),

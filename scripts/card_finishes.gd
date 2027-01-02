@@ -82,48 +82,15 @@ static func _damaged_ember(cv, card: Dictionary, at: Vector2, clock: float, step
 		stamp(cv,at+frost,"frozen")
 
 
-# Die, Even, Odd and Wild draw their own type. On scorched paper put
-# the chosen value above the charge counter, clear of the new diagonal.
-static func ember_trick(game, c: Dictionary, at: Vector2, ink: Color) -> void:
+# Plain wilds keep their original star. Your Name has its own face.
+static func ember_wild(game, c: Dictionary, at: Vector2) -> void:
 	var h = game.host
-	var frost := bool(c.get("frozen",false))
-	var seal := bool(c.get("rainbow",false))
-	var center := 10 if seal else 14
-	var name := "DIE"
-	var value := "?"
-	var sign_text := "-" if c.neg else ""
-	if c.star:
-		name = "NAME" if c.get("name",false) else "WILD"
-		ink = Color("#ffe7a1") if c.neg else Color("#954a32")
-	elif c.has("opts") and not c.get("die",false):
-		var opts: Array = c.opts
-		name = "EVEN" if int(opts[0])==2 else "ODD"
-		value = sign_text + "%d %d %d" % [opts[0],opts[1],opts[2]]
-	elif c.has("d1"):
-		value = "%d %d" % [c.d1,c.d2]
-	if c.has("pick"): value = sign_text+str(int(c.pick))
-	var label_x := 10 if frost else 15
-	var face := "mark" if frost and h.width(name,"micro")>18 and h.get("mobile_type")!=null else "micro"
-	h.txt_c(at.x+label_x,at.y,name,face,ink)
-	if c.star:
-		game._suit(1,at+Vector2(center,15),4.0,Color("#be7928"))
-		return
-	var max_width := 17 if seal else 24
-	if value.contains(" "):
-		# Keep the alternatives distinct even when only a narrow corner
-		# remains. Three digits separated by two visible gaps fit in 15px.
-		var minus := value.begins_with("-")
-		var rolls := value.trim_prefix("-").split(" ",false)
-		var origin := at + Vector2(center-(3 if rolls.size()==2 else 7),13)
-		if minus:
-			h.canvas.draw_rect(Rect2(origin+Vector2(-2,2),Vector2(2,1)),ink)
-			origin.x+=1
-		for j in rolls.size():
-			var glyph := Rect2(4*int(rolls[j]),ICON_Y+10,3,5)
-			h.canvas.draw_texture_rect_region(ATLAS,Rect2(origin+Vector2(6*j,0),Vector2(3,5)),glyph,ink)
-		return
-	var number := "label" if h.width(value,"label")<=max_width else "micro"
-	h.txt_c(at.x+center,at.y+7,value,number,ink)
+	var frost := bool(c.get("frozen", false))
+	var ink := Color("#ffe7a1") if c.neg else Color("#954a32")
+	var face := "mark" if frost and h.width("WILD", "micro") > 18 and h.mobile_type != null else "micro"
+	h.txt_c(at.x + (10 if frost else 15), at.y, "WILD", face, ink)
+	var center := 10 if c.get("rainbow", false) else 14
+	game._suit(1, at + Vector2(center, 15), 4.0, Color("#be7928"))
 
 
 # A seal goes over the print. A freeze is temporary and never hides its identity.
